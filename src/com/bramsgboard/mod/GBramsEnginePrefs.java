@@ -1,0 +1,369 @@
+package com.bramsgboard.mod;
+
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.os.Build;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.preference.PreferenceManager;
+import android.provider.Settings;
+import android.view.inputmethod.InputMethodInfo;
+import android.view.inputmethod.InputMethodManager;
+import android.view.inputmethod.InputMethodSubtype;
+import java.util.List;
+
+/**
+ * Unified preference & navigation bridge synchronizing GBrams visual/audio settings with
+ * Gboard's live engine preferences (qvt) so zero duplicate or out-of-sync settings exist.
+ */
+public final class GBramsEnginePrefs {
+    public interface Backend {
+        boolean getBoolean(Context ctx, String key, boolean defVal);
+        void putBoolean(Context ctx, String key, boolean val);
+        int getStringInt(Context ctx, String key, int defVal);
+        void putStringInt(Context ctx, String key, int val);
+        void remove(Context ctx, String key);
+    }
+
+    // Exact Gboard preference keys from res/0CM.xml, res/OjD.xml, res/J_u.xml
+    public static final String KEY_NUMBER_ROW = "enable_number_row";
+    public static final String KEY_SUGGESTION_STRIP = "show_suggestion_strip";
+    public static final String KEY_SECONDARY_DIGITS = "enable_secondary_digits";
+    public static final String KEY_SECONDARY_SYMBOLS = "enable_secondary_symbols";
+    public static final String KEY_LANG_SWITCH = "show_language_switch_key";
+    public static final String KEY_EMOJI_SWITCH = "show_emoji_switch_key";
+    public static final String KEY_COMMA = "show_comma_key";
+    public static final String KEY_PERIOD = "show_period_key";
+    public static final String KEY_AUTO_CORRECTION = "pref_key_auto_correction";
+    public static final String KEY_AUTO_CAP = "enable_auto_capitalization";
+    public static final String KEY_DOUBLE_SPACE_PERIOD = "enable_double_space_period";
+    public static final String KEY_GLIDE = "enable_gesture_input";
+    public static final String KEY_SCRUB_MOVE = "enable_scrub_move";
+    public static final String KEY_SCRUB_DELETE = "enable_scrub_delete";
+    public static final String KEY_VIBRATE_ON = "enable_vibrate_on_keypress";
+    public static final String KEY_VIBRATION_MS = "vibration_duration";
+    public static final String KEY_KEY_POPUP = "enable_popup_on_keypress";
+    public static final String KEY_LONG_PRESS_DELAY = "key_long_press_delay";
+    public static final String KEY_SHOW_LAUNCHER_ICON = "show_launcher_icon";
+    public static final String KEY_SYSTEM_FONT = "use_system_font";
+    public static final String KEY_GBOARD_SOUND = "enable_sound_on_keypress";
+
+    // Gboard SettingsActivity sub-page resource IDs (ENTER_PREF_HEADER)
+    public static final int HEADER_LANGUAGE = 0x7f140a74;
+    public static final int HEADER_PREFERENCES = 0x7f140a79;
+    public static final int HEADER_CORRECTION = 0x7f140a6c;
+    public static final int HEADER_GESTURE = 0x7f140a71;
+    public static final int HEADER_VOICE = 0x7f140a81;
+    public static final int HEADER_CLIPBOARD = 0x7f140a6b;
+    public static final int HEADER_DICTIONARY = 0x7f140a6e;
+    public static final int HEADER_EXPRESSION = 0x7f140a6f;
+    public static final int HEADER_TRANSLATE = 0x7f140a80;
+    public static final int HEADER_PRIVACY = 0x7f140a7a;
+    public static final int HEADER_THEME = 0x7f140a7e;
+
+    private static final String GBOARD_SETTINGS_CLS =
+            "com.google.android.apps.inputmethod.latin.preference.SettingsActivity";
+    private static final String PATCHES_SETTINGS_CLS =
+            "dev.jason.gboardpatches.extension.settings.GboardPatchesSettingsActivity";
+    private static final String LAUNCHER_CLS =
+            "com.google.android.libraries.inputmethod.launcher.LauncherActivity";
+
+    private static volatile Backend sBackend;
+    private static volatile boolean sBackendResolved;
+
+    private GBramsEnginePrefs() {}
+
+    private static Backend backend() {
+        if (!sBackendResolved) {
+            synchronized (GBramsEnginePrefs.class) {
+                if (!sBackendResolved) {
+                    try {
+                        sBackend = (Backend) Class.forName("GBramsDefaultBridge").newInstance();
+                    } catch (Throwable ignore) {
+                        sBackend = null;
+                    }
+                    sBackendResolved = true;
+                }
+            }
+        }
+        return sBackend;
+    }
+
+    private static SharedPreferences fallbackSp(Context ctx) {
+        if (ctx == null) return null;
+        Context target = ctx.getApplicationContext() != null ? ctx.getApplicationContext() : ctx;
+        if (Build.VERSION.SDK_INT >= 24) {
+            try {
+                Context dp = target.createDeviceProtectedStorageContext();
+                if (dp != null) target = dp;
+            } catch (Throwable ignore) {}
+        }
+        try {
+            return PreferenceManager.getDefaultSharedPreferences(target);
+        } catch (Throwable ignore) {
+            return null;
+        }
+    }
+
+    public static boolean getBool(Context ctx, String key, boolean defVal) {
+        if (ctx == null) return defVal;
+        try {
+            Backend b = backend();
+            if (b != null) return b.getBoolean(ctx, key, defVal);
+        } catch (Throwable ignore) {}
+        SharedPreferences sp = fallbackSp(ctx);
+        return sp != null ? sp.getBoolean(key, defVal) : defVal;
+    }
+
+    public static void putBool(Context ctx, String key, boolean val) {
+        if (ctx == null) return;
+        try {
+            Backend b = backend();
+            if (b != null) {
+                b.putBoolean(ctx, key, val);
+                return;
+            }
+        } catch (Throwable ignore) {}
+        SharedPreferences sp = fallbackSp(ctx);
+        if (sp != null) sp.edit().putBoolean(key, val).apply();
+    }
+
+    public static int getStringInt(Context ctx, String key, int defVal) {
+        if (ctx == null) return defVal;
+        try {
+            Backend b = backend();
+            if (b != null) return b.getStringInt(ctx, key, defVal);
+        } catch (Throwable ignore) {}
+        SharedPreferences sp = fallbackSp(ctx);
+        if (sp == null) return defVal;
+        try {
+            return Integer.parseInt(sp.getString(key, Integer.toString(defVal)));
+        } catch (Throwable ignore) {
+            return defVal;
+        }
+    }
+
+    public static void putStringInt(Context ctx, String key, int val) {
+        if (ctx == null) return;
+        try {
+            Backend b = backend();
+            if (b != null) {
+                b.putStringInt(ctx, key, val);
+                return;
+            }
+        } catch (Throwable ignore) {}
+        SharedPreferences sp = fallbackSp(ctx);
+        if (sp != null) sp.edit().putString(key, Integer.toString(val)).apply();
+    }
+
+    public static void removeKey(Context ctx, String key) {
+        if (ctx == null) return;
+        try {
+            Backend b = backend();
+            if (b != null) {
+                b.remove(ctx, key);
+                return;
+            }
+        } catch (Throwable ignore) {}
+        SharedPreferences sp = fallbackSp(ctx);
+        if (sp != null) sp.edit().remove(key).apply();
+    }
+
+    // =========================================================================
+    // UNIFIED TWO-WAY SYNCHRONIZED PREFERENCES (ZERO GBOARD <-> BRAMS DRIFT!)
+    // =========================================================================
+
+    public static boolean isDigitHintsUnified(Context ctx) {
+        return BramsThemes.isDigitHints(ctx);
+    }
+
+    public static void setDigitHintsUnified(Context ctx, boolean enabled) {
+        SharedPreferences bsp = BramsPrefs.get(ctx);
+        if (bsp != null) bsp.edit().putBoolean(BramsThemes.PREF_DIGIT_HINTS, enabled).apply();
+        putBool(ctx, KEY_SECONDARY_DIGITS, enabled);
+        BramsThemes.onAppearancePrefsChanged();
+    }
+
+    public static boolean isSymbolHintsUnified(Context ctx) {
+        return BramsThemes.isSymbolHints(ctx);
+    }
+
+    public static void setSymbolHintsUnified(Context ctx, boolean enabled) {
+        SharedPreferences bsp = BramsPrefs.get(ctx);
+        if (bsp != null) bsp.edit().putBoolean(BramsThemes.PREF_SYMBOL_HINTS, enabled).apply();
+        putBool(ctx, KEY_SECONDARY_SYMBOLS, enabled);
+        BramsThemes.onAppearancePrefsChanged();
+    }
+
+    public static boolean isSystemFontUnified(Context ctx) {
+        return BramsThemes.isSystemFont(ctx);
+    }
+
+    public static void setSystemFontUnified(Context ctx, boolean useSysFont) {
+        BramsThemes.setSystemFont(ctx, useSysFont);
+        putBool(ctx, KEY_SYSTEM_FONT, useSysFont);
+    }
+
+    public static int getSwitchKeyMode(Context ctx) {
+        boolean lang = getBool(ctx, KEY_LANG_SWITCH, true);
+        boolean emoji = getBool(ctx, KEY_EMOJI_SWITCH, false);
+        return BramsEffects.resolveSwitchKeyMode(lang, emoji);
+    }
+
+    public static void setSwitchKeyMode(Context ctx, int mode) {
+        boolean[] flags = BramsEffects.computeSwitchKeyFlags(mode);
+        putBool(ctx, KEY_LANG_SWITCH, flags[0]);
+        putBool(ctx, KEY_EMOJI_SWITCH, flags[1]);
+    }
+
+    public static int getPressColorSource(Context ctx) {
+        return BramsEffects.resolvePressSource(
+                BramsEffects.isReflectAccent(ctx),
+                BramsEffects.isReflectApp(ctx));
+    }
+
+    public static void setPressColorSource(Context ctx, int src) {
+        boolean[] flags = BramsEffects.computePressSourceFlags(src);
+        SharedPreferences bsp = BramsPrefs.get(ctx);
+        if (bsp != null) {
+            bsp.edit()
+                    .putBoolean(BramsEffects.PREF_REFLECT_ACCENT, flags[0])
+                    .putBoolean(BramsEffects.PREF_REFLECT_APP, flags[1])
+                    .apply();
+        }
+        BramsEffects.reloadPrefs(ctx);
+        BramsThemes.onAppearancePrefsChanged();
+    }
+
+    public static int getVibrationDurationMs(Context ctx) {
+        int raw = getStringInt(ctx, KEY_VIBRATION_MS, -1);
+        return raw <= 0 ? 0 : Math.min(100, raw);
+    }
+
+    public static void setVibrationDurationMs(Context ctx, int ms) {
+        if (ms <= 0) {
+            removeKey(ctx, KEY_VIBRATION_MS);
+        } else {
+            putStringInt(ctx, KEY_VIBRATION_MS, Math.min(100, ms));
+        }
+    }
+
+    public static void previewHapticTick(Context ctx, int ms) {
+        if (ctx == null) return;
+        try {
+            Vibrator vib = (Vibrator) ctx.getSystemService(Context.VIBRATOR_SERVICE);
+            if (vib != null && vib.hasVibrator()) {
+                long dur = ms <= 0 ? 14L : Math.max(5L, Math.min(80L, ms));
+                if (Build.VERSION.SDK_INT >= 26) {
+                    vib.vibrate(VibrationEffect.createOneShot(dur, VibrationEffect.DEFAULT_AMPLITUDE));
+                } else {
+                    vib.vibrate(dur);
+                }
+            }
+        } catch (Throwable ignore) {}
+    }
+
+    public static int getLongPressDelayMs(Context ctx) {
+        int v = getStringInt(ctx, KEY_LONG_PRESS_DELAY, 300);
+        if (v <= 0) return 300;
+        return Math.max(100, Math.min(700, v));
+    }
+
+    public static void setLongPressDelayMs(Context ctx, int ms) {
+        int snapped = Math.max(100, Math.min(700, Math.round(ms / 10f) * 10));
+        putStringInt(ctx, KEY_LONG_PRESS_DELAY, snapped);
+    }
+
+    public static boolean isLauncherIconEnabled(Context ctx) {
+        return getBool(ctx, KEY_SHOW_LAUNCHER_ICON, true);
+    }
+
+    public static void setLauncherIconEnabled(Context ctx, boolean enabled) {
+        putBool(ctx, KEY_SHOW_LAUNCHER_ICON, enabled);
+        if (ctx == null) return;
+        try {
+            PackageManager pm = ctx.getPackageManager();
+            if (pm != null) {
+                ComponentName cn = new ComponentName(ctx.getPackageName(), LAUNCHER_CLS);
+                pm.setComponentEnabledSetting(
+                        cn,
+                        enabled ? PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
+                                : PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                        PackageManager.DONT_KILL_APP);
+            }
+        } catch (Throwable ignore) {}
+    }
+
+    // =========================================================================
+    // IME STATUS & SEAMLESS SUB-SCREEN NAVIGATION
+    // =========================================================================
+
+    public static boolean isImeEnabled(Context ctx) {
+        if (ctx == null) return true;
+        try {
+            InputMethodManager imm = (InputMethodManager) ctx.getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (imm == null) return true;
+            String pkg = ctx.getPackageName();
+            List<InputMethodInfo> list = imm.getEnabledInputMethodList();
+            if (list != null) {
+                for (int i = 0; i < list.size(); i++) {
+                    if (pkg.equals(list.get(i).getPackageName())) return true;
+                }
+            }
+            return false;
+        } catch (Throwable ignore) {
+            return true;
+        }
+    }
+
+    public static boolean isImeSelected(Context ctx) {
+        if (ctx == null) return true;
+        try {
+            String cur = Settings.Secure.getString(ctx.getContentResolver(), Settings.Secure.DEFAULT_INPUT_METHOD);
+            return cur == null || cur.startsWith(ctx.getPackageName() + "/");
+        } catch (Throwable ignore) {
+            return true;
+        }
+    }
+
+    public static String activeLanguageSummary(Context ctx) {
+        if (ctx == null) return "Tiếng Việt (Telex)";
+        try {
+            InputMethodManager imm = (InputMethodManager) ctx.getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (imm != null) {
+                InputMethodSubtype sub = imm.getCurrentInputMethodSubtype();
+                if (sub != null) {
+                    CharSequence dn = sub.getDisplayName(ctx, ctx.getPackageName(), ctx.getApplicationInfo());
+                    if (dn != null && dn.length() > 0) {
+                        return dn.toString();
+                    }
+                }
+            }
+        } catch (Throwable ignore) {}
+        return "Tiếng Việt (Telex)";
+    }
+
+    public static void openGboardSubPage(Context ctx, int headerResId) {
+        if (ctx == null) return;
+        try {
+            Intent it = new Intent();
+            it.setClassName(ctx.getPackageName(), GBOARD_SETTINGS_CLS);
+            it.putExtra("ENTER_PREF_HEADER", headerResId);
+            it.putExtra("gbrams_subpage", true);
+            it.putExtra("exit_activity_when_back", true);
+            ctx.startActivity(it);
+        } catch (Throwable ignore) {}
+    }
+
+    public static void openAdvancedExtensions(Context ctx) {
+        if (ctx == null) return;
+        try {
+            Intent it = new Intent();
+            it.setClassName(ctx.getPackageName(), PATCHES_SETTINGS_CLS);
+            ctx.startActivity(it);
+        } catch (Throwable ignore) {}
+    }
+}

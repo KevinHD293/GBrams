@@ -1,0 +1,2242 @@
+package com.bramsgboard.mod;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.content.res.ColorStateList;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.ColorFilter;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.PixelFormat;
+import android.graphics.PorterDuff;
+import android.graphics.Rect;
+import android.graphics.RectF;
+import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
+import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.Process;
+import android.os.SystemClock;
+import android.preference.PreferenceManager;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
+import android.view.Window;
+import android.widget.EditText;
+import android.widget.ImageView;
+import android.widget.TextView;
+import com.brams.orig.L1.O0;
+import com.brams.orig.L1.S0;
+import com.brams.orig.L1.d;
+import com.brams.orig.L1.q0;
+import com.brams.orig.P1.C1;
+import com.brams.orig.P1.H1;
+import com.brams.orig.P1.U0;
+import com.brams.orig.P1.W;
+import com.brams.orig.P1.a1;
+import com.brams.orig.P1.g1;
+import com.brams.orig.P1.x0;
+import com.brams.orig.P1.y0;
+import com.liquidglass.kb.LiquidBridge;
+import java.lang.ref.WeakReference;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.Locale;
+import java.util.Set;
+
+/**
+ * Verbatim Brams Keyboard Theme & Renderer Bridge for GBrams (v1.0.1 Crash-Proof & Battery-Tuned):
+ * - Serializes all native Skia/Path/Paint/Shader/Texture work under BRAMS_RENDER_LOCK.
+ * - Eliminates per-frame View invalidation loops & JNI/GC churn via tag-guarded styling and
+ *   fast layout dirty-checking.
+ * - Uses a single low-priority LIFO thumbnail worker with a shared offscreen a1 instance,
+ *   RGB_565 bitmaps, and immediate S0 texture eviction.
+ */
+public final class BramsThemes {
+    /** Global lock protecting transplanted Brams static Skia Path/Paint/Matrix/Texture singletons. */
+    public static final Object BRAMS_RENDER_LOCK = new Object();
+
+    public static final String PREF_THEME_ID = "brams_theme_id";
+    public static final String PREF_THEME_MODE = "brams_theme_mode"; // system | light | dark | amoled
+    public static final String PREF_KEYCAP_ID = "brams_keycap_id";   // 18 Brams W ids
+    public static final String PREF_KEYCAP_SHAPE_LEGACY = "brams_keycap_shape";
+    public static final String PREF_TOP_RADIUS = "brams_top_radius";
+    public static final String PREF_GAP_H = "brams_gap_h";
+    public static final String PREF_GAP_V = "brams_gap_v";
+    public static final String PREF_LEGEND_SCALE = "brams_legend_scale";
+    public static final String PREF_LEGEND_CAPS = "brams_legend_caps";
+    public static final String PREF_DIGIT_HINTS = "brams_digit_hints";
+    public static final String PREF_SYMBOL_HINTS = "brams_symbol_hints";
+    public static final String PREF_BLANK_KEYS = "brams_blank_keys";
+    public static final String PREF_THEME_WAVE = "brams_theme_wave";
+    public static final String PREF_SYSTEM_FONT = "brams_system_font";
+    public static final String PREF_APPEARANCE_ENGINE = "gbrams_appearance_engine";
+    public static final String PREF_LIQUID_SAVED_GLASS_ON = "gbrams_liquid_saved_glass_on";
+
+    public static final String[] ENGINE_IDS = {"brams", "liquid"};
+    public static final String[] ENGINE_LABELS = {"Brams", "Liquid"};
+
+    public static final String[] MODE_IDS = {"system", "light", "dark", "amoled"};
+    public static final String[] MODE_LABELS_VI = {"Tự động", "Sáng", "Tối", "OLED"};
+
+    // Compatibility constants for BramsLightsUi spring preview accent lookup
+    public static final int C_KEY_ACCENT = 0;
+    public static final int C_ACCENT_SKIRT_BOT = 1;
+    public static final int C_LEGEND_ACCENT = 2;
+
+    // Brams R.drawable.ic_k_* IDs (resolved from assets/brams_res.apk via BramsResContext)
+    public static final int IC_K_ARROW = 0x7f0800a2;
+    public static final int IC_K_DONE = 0x7f0800a8;
+    public static final int IC_K_ENTER = 0x7f0800ab;
+    public static final int IC_K_SEARCH = 0x7f0800b7;
+
+    // Clean Gboard view & theme resource IDs
+    public static final int ID_HEADER_HOLDER = 0x7f0b05ea;
+    public static final int ID_BODY_HOLDER = 0x7f0b05c8;
+    public static final int ID_SOFTKEY_HOST = 0x7f0b03c0;
+    private static final int GBOARD_PREF_ADD_THEME_RES = 0x7f140a00;
+    private static final int GBOARD_SILK_DARK_RES = 0x7f1408d9;
+    private static final int GBOARD_SILK_LIGHT_RES = 0x7f1408da;
+    private static final int GBOARD_THEME_DARK_RES = 0x7f1408db;
+    private static final int GBOARD_THEME_LIGHT_RES = 0x7f1408dc;
+
+    private static final int TAG_KEY_BINDING = 0x62720301;
+    private static final int TAG_APPLIED_TXT_COL = 0x62720304;
+    private static final int TAG_APPLIED_HINT_COL = 0x62720305;
+    private static final int TAG_APPLIED_ICON_TINT = 0x62720306;
+    private static final int TAG_APPLIED_BG_COL = 0x62720307;
+    private static final int TAG_ATTACH_HOOK = 0x62720308;
+    private static final int TAG_SORT_COORD = 0x62720309;
+    private static final int TAG_BRAMS_MUTATED = 0x6272030A;
+    private static final int TAG_LIQUID_CLEANED_EPOCH = 0x6272030B;
+    private static final int TAG_WIN_VIS_HOOK = 0x6272030C;
+    private static final int TAG_ORIG_CSL = 0x6272030D;
+
+    private static volatile boolean prefsLoaded;
+    private static SharedPreferences.OnSharedPreferenceChangeListener prefListener;
+
+    private static volatile String sThemeId = "braun";
+    private static volatile String sThemeMode = "system";
+    private static volatile String sKeycapId = "braun";
+    private static volatile int sTopRadiusDp = 0;
+    private static volatile int sGapHDp = 5;
+    private static volatile int sGapVDp = 7;
+    private static volatile int sLegendScalePct = 100;
+    private static volatile boolean sLegendCaps = false;
+    private static volatile boolean sDigitHints = true;
+    private static volatile boolean sSymbolHints = true;
+    private static volatile boolean sBlankKeys = false;
+    private static volatile boolean sThemeWave = true;
+    private static volatile boolean sSystemFont = false;
+    private static volatile String sAppearanceEngine = "brams";
+    private static volatile boolean sLiquidSavedGlassOn = true;
+    private static volatile WeakReference<View> sActiveInputViewRef;
+    private static volatile String sLastEngineAppliedOnInputView = "";
+    private static volatile int sEngineSwitchEpoch = 1;
+    private static volatile int sGen = 1;
+    private static volatile Boolean sLastKnownDark = null;
+    private static volatile String sLastKnownThemeSpec = null;
+
+    // Live BramsCanvasView instance driving InputView
+    private static BramsCanvasView sLiveCanvas;
+    private static int sAppliedGen = -1;
+    private static int sLastChassisW = -1;
+    private static int sLastChassisH = -1;
+    private static int sLastNavColor = 0;
+    private static float sKeyboardTopHint = -1f;
+
+    private static final Rect tmpRect = new Rect();
+    private static final Rect tmpChildRect = new Rect();
+    private static final RectF tmpChassis = new RectF();
+    private static final RectF tmpHdrRectF = new RectF();
+    private static final float[] tmpHdrBot = new float[1];
+    private static final Paint hdrStripPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private static final Path hdrStripPath = new Path();
+    private static final float[] hdrRadii = new float[8];
+
+    private static final ArrayList<View> tmpSoftKeys = new ArrayList<View>(64);
+    private static final ArrayList<ArrayList<View>> tmpRows = new ArrayList<ArrayList<View>>(8);
+    private static final ArrayList<ArrayList<View>> sRowPool = new ArrayList<ArrayList<View>>(8);
+    private static final ArrayList<Float> tmpWidths = new ArrayList<Float>(16);
+
+    // Pre-allocated comparators (zero per-frame allocations & zero JNI calls inside compare!)
+    private static final Comparator<ArrayList<View>> ROW_TOP_COMPARATOR = new Comparator<ArrayList<View>>() {
+        @Override
+        public int compare(ArrayList<View> a, ArrayList<View> b) {
+            int ta = getPackedTop(a.get(0));
+            int tb = getPackedTop(b.get(0));
+            return ta < tb ? -1 : (ta > tb ? 1 : 0);
+        }
+    };
+    private static final Comparator<View> KEY_LEFT_COMPARATOR = new Comparator<View>() {
+        @Override
+        public int compare(View a, View b) {
+            int la = getPackedLeft(a);
+            int lb = getPackedLeft(b);
+            return la < lb ? -1 : (la > lb ? 1 : 0);
+        }
+    };
+
+    // Pointer tracking -> Brams U0 / O0 for 0ms native spring + RGB reactive/ripple + interactive wear
+    private static final U0[] sPtrU0 = new U0[16];
+    private static final com.brams.orig.P1.O0[] sPtrKey = new com.brams.orig.P1.O0[16];
+
+    // Single-threaded LIFO thumbnail cache & shared offscreen renderer (prevents native Skia races & OOM!)
+    private static final int MAX_THUMB_BYTES = 10 * 1024 * 1024;
+    private static final int MAX_PENDING_THUMBS = 18;
+    private static int sThumbBytes = 0;
+    private static final LinkedHashMap<String, Bitmap> sThumbCache = new LinkedHashMap<String, Bitmap>(64, 0.75f, true);
+    private static final ArrayList<ThumbTask> sThumbQueue = new ArrayList<ThumbTask>(24);
+    private static boolean sThumbWorkerStarted = false;
+    private static a1 sSharedThumbView;
+    private static volatile Handler sMainHandler;
+
+    private static final class ThumbTask {
+        final Context appCtx;
+        final String key;
+        final String themeId;
+        final String modeStr;
+        final String shapeId;
+        final int widthPx;
+        final ArrayList<Runnable> callbacks = new ArrayList<Runnable>(2);
+
+        ThumbTask(Context appCtx, String key, String themeId, String modeStr, String shapeId, int widthPx, Runnable cb) {
+            this.appCtx = appCtx;
+            this.key = key;
+            this.themeId = themeId;
+            this.modeStr = modeStr;
+            this.shapeId = shapeId;
+            this.widthPx = widthPx;
+            if (cb != null) this.callbacks.add(cb);
+        }
+    }
+
+    private static final class KeyBinding {
+        com.brams.orig.P1.O0 bramsKey;
+        x0 action;
+        String label = "";
+        String hint = "";
+        String slot = "";
+        int rowIdx = -1;
+        boolean keepGraphicIcon;
+        TextView cachedMainTv;
+        String cachedRawMain = "";
+        int lastLeft;
+        int lastTop;
+        int lastW;
+        int lastH;
+        boolean lastActivated;
+        boolean lastSelected;
+    }
+
+    private BramsThemes() {}
+
+    private static void setPackedCoords(View v, int left, int top) {
+        long packed = (((long) top) << 32) | (((long) left) & 0xFFFFFFFFL);
+        v.setTag(TAG_SORT_COORD, Long.valueOf(packed));
+    }
+
+    private static int getPackedLeft(View v) {
+        Object t = v.getTag(TAG_SORT_COORD);
+        return (t instanceof Long) ? (int) (((Long) t).longValue() & 0xFFFFFFFFL) : 0;
+    }
+
+    private static int getPackedTop(View v) {
+        Object t = v.getTag(TAG_SORT_COORD);
+        return (t instanceof Long) ? (int) (((Long) t).longValue() >>> 32) : 0;
+    }
+
+    // =========================================================================
+    // 1. PREFERENCES & EXACT BRAMS PALETTE / PRESET RESOLUTION
+    // =========================================================================
+
+    public static void ensurePrefs(final Context context) {
+        if (prefsLoaded || context == null) return;
+        synchronized (BramsThemes.class) {
+            if (prefsLoaded) return;
+            final Context app = context.getApplicationContext() != null ? context.getApplicationContext() : context;
+            BramsResContext.initBramsGlobals(app);
+            BramsEffects.ensurePrefs(app);
+            reloadPrefs(app);
+            SharedPreferences sp = BramsPrefs.get(app);
+            if (sp != null) {
+                prefListener = new SharedPreferences.OnSharedPreferenceChangeListener() {
+                    @Override
+                    public void onSharedPreferenceChanged(SharedPreferences prefs, String key) {
+                        if (key == null || key.startsWith("brams_")) {
+                            reloadPrefs(app);
+                            onAppearancePrefsChanged();
+                            syncGboardInternalDarkIfNeeded(app);
+                        }
+                    }
+                };
+                sp.registerOnSharedPreferenceChangeListener(prefListener);
+            }
+            wipeLegacyGboardCustomThemePref(app);
+            LiquidBridge.syncMasterEngine(app, "liquid".equals(sAppearanceEngine), sLiquidSavedGlassOn, null);
+            prefsLoaded = true;
+            syncGboardInternalDarkIfNeeded(app);
+        }
+    }
+
+    private static void reloadPrefs(Context context) {
+        SharedPreferences sp = BramsPrefs.get(context);
+        if (sp == null) return;
+
+        String tid = sp.getString(PREF_THEME_ID, "braun");
+        if (tid == null || tid.isEmpty() || "off".equals(tid) || findThemeIndex(tid) < 0) {
+            tid = "braun";
+            sp.edit().putString(PREF_THEME_ID, "braun").apply();
+        }
+        sThemeId = tid;
+
+        String mode = sp.getString(PREF_THEME_MODE, "system");
+        sThemeMode = (mode != null && modeToInt(mode) >= 0) ? mode : "system";
+
+        String kid = sp.getString(PREF_KEYCAP_ID, null);
+        if (kid == null || kid.isEmpty()) {
+            int legacy = sp.getInt(PREF_KEYCAP_SHAPE_LEGACY, 0);
+            String[] legacyMap = {"braun", "sa", "round", "chiclet", "low", "cherry"};
+            kid = (legacy >= 0 && legacy < legacyMap.length) ? legacyMap[legacy] : "braun";
+        }
+        if (findShapeIndex(kid) < 0) kid = "braun";
+        sKeycapId = kid;
+
+        sTopRadiusDp = clamp(sp.getInt(PREF_TOP_RADIUS, 0), 0, 28);
+        sGapHDp = clamp(sp.getInt(PREF_GAP_H, 5), 2, 12);
+        sGapVDp = clamp(sp.getInt(PREF_GAP_V, 7), 3, 14);
+        sLegendScalePct = clamp(sp.getInt(PREF_LEGEND_SCALE, 100), 75, 130);
+        sLegendCaps = sp.getBoolean(PREF_LEGEND_CAPS, false);
+        sDigitHints = sp.getBoolean(PREF_DIGIT_HINTS, true);
+        sSymbolHints = sp.getBoolean(PREF_SYMBOL_HINTS, true);
+        sBlankKeys = sp.getBoolean(PREF_BLANK_KEYS, false);
+        sThemeWave = sp.getBoolean(PREF_THEME_WAVE, true);
+        sSystemFont = sp.getBoolean(PREF_SYSTEM_FONT, false);
+        sAppearanceEngine = normalizeEngineId(sp.getString(PREF_APPEARANCE_ENGINE, "brams"));
+        sLiquidSavedGlassOn = sp.getBoolean(PREF_LIQUID_SAVED_GLASS_ON, true);
+    }
+
+    private static int clamp(int v, int lo, int hi) {
+        return v < lo ? lo : (v > hi ? hi : v);
+    }
+
+    public static void onAppearancePrefsChanged() {
+        sGen++;
+        BramsCanvasView host = sLiveCanvas;
+        if (host != null) {
+            host.wakeUp();
+        }
+    }
+
+    public static void wakeLiveCanvas() {
+        BramsCanvasView bv = sLiveCanvas;
+        if (bv != null) {
+            bv.wakeUp();
+        }
+    }
+
+    public static void onKeyboardActivated() {
+        BramsCanvasView bv = sLiveCanvas;
+        if (bv != null) {
+            bv.wakeUp();
+        }
+    }
+
+    /** Immediately stops background redraws/timers and frees transient bitmaps when keyboard hides. */
+    public static void onKeyboardDeactivated() {
+        onKeyTouchCancelAll(null);
+        BramsCanvasView bv = sLiveCanvas;
+        if (bv != null) {
+            bv.pauseAndReleaseTransient();
+            q0 pal = bv.getPalette();
+            if (pal != null) {
+                synchronized (BRAMS_RENDER_LOCK) {
+                    retainTexturesForPaletteLocked(pal);
+                }
+            }
+        }
+    }
+
+    public static int findThemeIndex(String id) {
+        if (id == null) return -1;
+        for (int i = 0; i < BramsThemeCatalog.COUNT; i++) {
+            if (BramsThemeCatalog.IDS[i].equals(id)) return i;
+        }
+        return -1;
+    }
+
+    public static int findShapeIndex(String shapeId) {
+        if (shapeId == null) return -1;
+        for (int i = 0; i < BramsThemeCatalog.SHAPE_IDS.length; i++) {
+            if (BramsThemeCatalog.SHAPE_IDS[i].equals(shapeId)) return i;
+        }
+        return -1;
+    }
+
+    public static int modeToInt(String mode) {
+        if ("light".equals(mode)) return 1;
+        if ("dark".equals(mode)) return 2;
+        if ("amoled".equals(mode)) return 3;
+        return 0; // system
+    }
+
+    public static String getThemeId(Context ctx) { ensurePrefs(ctx); return sThemeId; }
+    public static String getThemeMode(Context ctx) { ensurePrefs(ctx); return sThemeMode; }
+    public static String getKeycapId(Context ctx) { ensurePrefs(ctx); return sKeycapId; }
+    public static int getTopRadiusDp(Context ctx) { ensurePrefs(ctx); return sTopRadiusDp; }
+    public static int getGapHDp(Context ctx) { ensurePrefs(ctx); return sGapHDp; }
+    public static int getGapVDp(Context ctx) { ensurePrefs(ctx); return sGapVDp; }
+    public static int getLegendScalePct(Context ctx) { ensurePrefs(ctx); return sLegendScalePct; }
+    public static boolean isLegendCaps(Context ctx) { ensurePrefs(ctx); return sLegendCaps; }
+    public static boolean isDigitHints(Context ctx) { ensurePrefs(ctx); return sDigitHints; }
+    public static boolean isSymbolHints(Context ctx) { ensurePrefs(ctx); return sSymbolHints; }
+    public static boolean isBlankKeys(Context ctx) { ensurePrefs(ctx); return sBlankKeys; }
+    public static boolean isThemeWave(Context ctx) { ensurePrefs(ctx); return sThemeWave; }
+    public static boolean isSystemFont(Context ctx) { ensurePrefs(ctx); return sSystemFont; }
+
+    public static boolean shouldUseBrandTypeface(boolean useSystemFont) {
+        return !useSystemFont;
+    }
+
+    public static String normalizeEngineId(String raw) {
+        return "liquid".equals(raw) ? "liquid" : "brams";
+    }
+
+    public static int engineIndexForId(String engineId) {
+        return "liquid".equals(normalizeEngineId(engineId)) ? 1 : 0;
+    }
+
+    public static boolean shouldRunBramsRenderer(String engineId) {
+        return "brams".equals(normalizeEngineId(engineId));
+    }
+
+    public static boolean shouldRunLiquidRenderer(String engineId) {
+        return "liquid".equals(normalizeEngineId(engineId));
+    }
+
+    public static String getAppearanceEngine(Context ctx) {
+        ensurePrefs(ctx);
+        return sAppearanceEngine;
+    }
+
+    public static boolean isLiquidEngine(Context ctx) {
+        ensurePrefs(ctx);
+        return shouldRunLiquidRenderer(sAppearanceEngine);
+    }
+
+    public static void setLiquidGlassToggleSaved(Context ctx, boolean checked) {
+        sLiquidSavedGlassOn = checked;
+        if (ctx == null) return;
+        SharedPreferences sp = BramsPrefs.get(ctx);
+        if (sp != null) sp.edit().putBoolean(PREF_LIQUID_SAVED_GLASS_ON, checked).apply();
+    }
+
+    public static void setAppearanceEngine(Context ctx, String engineId) {
+        if (ctx == null) return;
+        ensurePrefs(ctx);
+        String norm = normalizeEngineId(engineId);
+        sAppearanceEngine = norm;
+        sEngineSwitchEpoch++;
+        SharedPreferences sp = BramsPrefs.get(ctx);
+        if (sp != null) {
+            sp.edit().putString(PREF_APPEARANCE_ENGINE, norm).apply();
+        }
+        View liveIv = sActiveInputViewRef != null ? sActiveInputViewRef.get() : null;
+        boolean liquid = shouldRunLiquidRenderer(norm);
+        if (liquid) {
+            if (liveIv != null) {
+                sLastEngineAppliedOnInputView = "";
+                ensureDetachedForLiquid(liveIv);
+            } else {
+                LiquidBridge.syncMasterEngine(ctx, true, sLiquidSavedGlassOn, null);
+            }
+        } else {
+            LiquidBridge.syncMasterEngine(ctx, false, sLiquidSavedGlassOn, liveIv);
+            if (liveIv != null) {
+                sLastEngineAppliedOnInputView = "";
+                ensureDetachedFromLiquid(liveIv);
+            }
+            onAppearancePrefsChanged();
+        }
+        syncGboardInternalDarkIfNeeded(ctx);
+        if (liveIv != null) {
+            liveIv.requestLayout();
+            liveIv.invalidate();
+        }
+    }
+
+    public static boolean needsSubtreeLiquidRestore(int childCleanedEpoch, int currentEngineEpoch, boolean hasBramsMutatedTag) {
+        return hasBramsMutatedTag || childCleanedEpoch != currentEngineEpoch;
+    }
+
+    public static void registerInputView(final View inputView) {
+        if (inputView == null) return;
+        sActiveInputViewRef = new WeakReference<View>(inputView);
+        if (inputView.getTag(TAG_WIN_VIS_HOOK) != null) return;
+        inputView.setTag(TAG_WIN_VIS_HOOK, Boolean.TRUE);
+
+        final ViewTreeObserver.OnWindowVisibilityChangeListener visListener =
+                new ViewTreeObserver.OnWindowVisibilityChangeListener() {
+                    @Override
+                    public void onWindowVisibilityChanged(int visibility) {
+                        if (visibility == View.VISIBLE) {
+                            try {
+                                if (isLiquidEngine(inputView.getContext())) {
+                                    ensureDetachedForLiquid(inputView);
+                                }
+                            } catch (Throwable ignore) {}
+                        }
+                    }
+                };
+        View.OnAttachStateChangeListener attachHook = new View.OnAttachStateChangeListener() {
+            private ViewTreeObserver vto;
+
+            @Override
+            public void onViewAttachedToWindow(View v) {
+                try {
+                    vto = v.getViewTreeObserver();
+                    if (vto != null && vto.isAlive()) {
+                        vto.addOnWindowVisibilityChangeListener(visListener);
+                    }
+                    if (v.getWindowVisibility() == View.VISIBLE && isLiquidEngine(v.getContext())) {
+                        ensureDetachedForLiquid(v);
+                    }
+                } catch (Throwable ignore) {}
+            }
+
+            @Override
+            public void onViewDetachedFromWindow(View v) {
+                try {
+                    if (vto != null && vto.isAlive()) {
+                        vto.removeOnWindowVisibilityChangeListener(visListener);
+                    }
+                } catch (Throwable ignore) {}
+                vto = null;
+            }
+        };
+        inputView.addOnAttachStateChangeListener(attachHook);
+        if (inputView.isAttachedToWindow()) {
+            attachHook.onViewAttachedToWindow(inputView);
+        }
+    }
+
+    /**
+     * Restores clean stock Gboard SoftKeyView state on Brams -> Liquid switch AND whenever Gboard mounts
+     * any previously cached off-tree SoftKeyboardView into bodyHolder / headerHolder!
+     */
+    public static void ensureDetachedForLiquid(View inputView) {
+        if (inputView == null) return;
+        registerInputView(inputView);
+        boolean firstSwitch = !"liquid".equals(sLastEngineAppliedOnInputView);
+        if (firstSwitch) {
+            sLastEngineAppliedOnInputView = "liquid";
+            sLastNavColor = 0;
+            onKeyTouchCancelAll(null);
+            if (sLiveCanvas != null) {
+                sLiveCanvas.pauseAndReleaseTransient();
+            }
+            if (inputView.getBackground() == null) {
+                inputView.setWillNotDraw(true);
+            }
+            if (inputView instanceof ViewGroup) {
+                restoreTreeFromBrams((ViewGroup) inputView, 0);
+            }
+            LiquidBridge.syncMasterEngine(inputView.getContext(), true, sLiquidSavedGlassOn, inputView);
+        }
+        cleanHolderChildrenForLiquid(inputView, inputView.findViewById(ID_BODY_HOLDER));
+        cleanHolderChildrenForLiquid(inputView, inputView.findViewById(ID_HEADER_HOLDER));
+        LiquidBridge.ensureAttachedAndRevealed(inputView, sLiquidSavedGlassOn);
+    }
+
+    private static void cleanHolderChildrenForLiquid(View inputView, View holder) {
+        if (!(holder instanceof ViewGroup)) return;
+        ViewGroup hg = (ViewGroup) holder;
+        int epoch = sEngineSwitchEpoch;
+        for (int i = 0, n = hg.getChildCount(); i < n; i++) {
+            View ch = hg.getChildAt(i);
+            if (ch == null) continue;
+            Object epObj = ch.getTag(TAG_LIQUID_CLEANED_EPOCH);
+            int childEpoch = (epObj instanceof Integer) ? ((Integer) epObj).intValue() : 0;
+            boolean mutated = ch.getTag(TAG_BRAMS_MUTATED) != null;
+            if (needsSubtreeLiquidRestore(childEpoch, epoch, mutated)) {
+                if (ch instanceof ViewGroup) {
+                    restoreTreeFromBrams((ViewGroup) ch, 0);
+                }
+                ch.setTag(TAG_BRAMS_MUTATED, null);
+                ch.setTag(TAG_LIQUID_CLEANED_EPOCH, Integer.valueOf(epoch));
+                LiquidBridge.restyleSubtree(inputView, ch);
+            }
+        }
+    }
+
+    public static boolean restoreViewIfBramsMutated(View v) {
+        if (v == null || v.getTag(TAG_BRAMS_MUTATED) == null) return false;
+        Drawable bg = v.getBackground();
+        if (bg instanceof HeaderPillDrawable || bg instanceof PopupCapDrawable) {
+            v.setBackground(null);
+        }
+        if (v instanceof ViewGroup) {
+            restoreTreeFromBrams((ViewGroup) v, 0);
+        }
+        v.setTag(TAG_BRAMS_MUTATED, null);
+        return true;
+    }
+
+    /** Strips any residual LiquidGlass drawables once when switching from Liquid -> Brams. */
+    public static void ensureDetachedFromLiquid(View inputView) {
+        if (inputView == null) return;
+        registerInputView(inputView);
+        if ("brams".equals(sLastEngineAppliedOnInputView)) return;
+        sLastEngineAppliedOnInputView = "brams";
+
+        if (inputView instanceof ViewGroup) {
+            stripLiquidDrawablesInTree((ViewGroup) inputView, 0);
+        }
+        sGen++;
+    }
+
+    private static void restoreTreeFromBrams(ViewGroup vg, int depth) {
+        if (depth > 12) return;
+        vg.setTag(TAG_BRAMS_MUTATED, null);
+        for (int i = 0, n = vg.getChildCount(); i < n; i++) {
+            View c = vg.getChildAt(i);
+            if (c == null) continue;
+            c.setTag(TAG_BRAMS_MUTATED, null);
+            Drawable bg = c.getBackground();
+            if (bg instanceof HeaderPillDrawable || bg instanceof PopupCapDrawable) {
+                c.setBackground(null);
+            } else if (c.getTag(TAG_APPLIED_BG_COL) != null && bg instanceof ColorDrawable) {
+                c.setBackground(null);
+                c.setTag(TAG_APPLIED_BG_COL, null);
+            }
+            if (c instanceof ViewGroup && BramsPrefs.isSoftKeyView(c)) {
+                restoreSoftKeyInnerAlpha((ViewGroup) c);
+            }
+            if (c instanceof ImageView) {
+                if (c.getAlpha() == 0f) c.setAlpha(1f);
+                if (c.getTag(TAG_APPLIED_ICON_TINT) != null) {
+                    ((ImageView) c).setColorFilter(null);
+                    c.setTag(TAG_APPLIED_ICON_TINT, null);
+                }
+            } else if (c instanceof TextView) {
+                if (c.getAlpha() == 0f) c.setAlpha(1f);
+                if (c.getTag(TAG_APPLIED_TXT_COL) != null) {
+                    Object origCsl = c.getTag(TAG_ORIG_CSL);
+                    if (origCsl instanceof ColorStateList) {
+                        ((TextView) c).setTextColor((ColorStateList) origCsl);
+                    }
+                    c.setTag(TAG_APPLIED_TXT_COL, null);
+                }
+                c.setTag(TAG_APPLIED_HINT_COL, null);
+            }
+            if (c instanceof ViewGroup) {
+                restoreTreeFromBrams((ViewGroup) c, depth + 1);
+            }
+        }
+    }
+
+    private static void stripLiquidDrawablesInTree(ViewGroup vg, int depth) {
+        if (depth > 12) return;
+        if (LiquidBridge.isLiquidOwnedDrawable(vg.getBackground())) {
+            vg.setBackground(null);
+        }
+        for (int i = 0, n = vg.getChildCount(); i < n; i++) {
+            View c = vg.getChildAt(i);
+            if (c == null) continue;
+            if (LiquidBridge.isLiquidOwnedDrawable(c.getBackground())) {
+                c.setBackground(null);
+            }
+            if (c instanceof ViewGroup) {
+                stripLiquidDrawablesInTree((ViewGroup) c, depth + 1);
+            }
+        }
+    }
+
+    public static void setSystemFont(Context ctx, boolean useSysFont) {
+        if (ctx == null) return;
+        sSystemFont = useSysFont;
+        SharedPreferences sp = BramsPrefs.get(ctx);
+        if (sp != null) sp.edit().putBoolean(PREF_SYSTEM_FONT, useSysFont).apply();
+        onAppearancePrefsChanged();
+    }
+
+    public static String effectiveKeycapIdForTheme(String themeId, String userShapeId) {
+        if ("unibody".equals(themeId)) {
+            return "chiclet";
+        }
+        return userShapeId != null ? userShapeId : "braun";
+    }
+
+    public static int gboardBareThemeResForDark(boolean dark) {
+        return dark ? GBOARD_THEME_DARK_RES : GBOARD_THEME_LIGHT_RES;
+    }
+
+    public static int gboardThemeResForEngine(String engineId, boolean dark) {
+        if ("liquid".equals(normalizeEngineId(engineId))) {
+            return dark ? GBOARD_SILK_DARK_RES : GBOARD_SILK_LIGHT_RES;
+        }
+        return gboardBareThemeResForDark(dark);
+    }
+
+    public static void selectTheme(Context ctx, String themeId) {
+        if (ctx == null || themeId == null) return;
+        int idx = findThemeIndex(themeId);
+        if (idx < 0) themeId = "braun";
+        ensurePrefs(ctx);
+        sThemeId = themeId;
+        SharedPreferences sp = BramsPrefs.get(ctx);
+        if (sp != null) {
+            SharedPreferences.Editor ed = sp.edit().putString(PREF_THEME_ID, themeId);
+            // Exact Brams C0252u.q("supimpa") preset: auto-enable "cycle" RGB when switching to supimpa from "off"
+            if ("supimpa".equals(themeId) && "off".equals(BramsEffects.getRgbMode(ctx))) {
+                ed.putString(BramsEffects.PREF_RGB_MODE, "cycle");
+                BramsEffects.reloadPrefs(ctx);
+            }
+            // Exact Brams C0252u.f3847Q1 preset: "unibody" -> "snip" switch profile
+            if ("unibody".equals(themeId)) {
+                ed.putString("brams_sound_profile", "snip");
+            }
+            ed.apply();
+            BramsEffects.reloadPrefs(ctx);
+        }
+        onAppearancePrefsChanged();
+        syncGboardInternalDarkIfNeeded(ctx);
+    }
+
+    public static void setThemeMode(Context ctx, String mode) {
+        if (ctx == null || mode == null) return;
+        sThemeMode = mode;
+        SharedPreferences sp = BramsPrefs.get(ctx);
+        if (sp != null) sp.edit().putString(PREF_THEME_MODE, mode).apply();
+        onAppearancePrefsChanged();
+        syncGboardInternalDarkIfNeeded(ctx);
+    }
+
+    public static void setKeycapId(Context ctx, String shapeId) {
+        if (ctx == null || shapeId == null || findShapeIndex(shapeId) < 0) return;
+        sKeycapId = shapeId;
+        SharedPreferences sp = BramsPrefs.get(ctx);
+        if (sp != null) sp.edit().putString(PREF_KEYCAP_ID, shapeId).apply();
+        onAppearancePrefsChanged();
+    }
+
+    public static String summaryText(Context ctx) {
+        ensurePrefs(ctx);
+        int ti = findThemeIndex(sThemeId);
+        int si = findShapeIndex(effectiveKeycapIdForTheme(sThemeId, sKeycapId));
+        String tn = ti >= 0 ? BramsThemeCatalog.NAMES[ti] : sThemeId;
+        String sn = si >= 0 ? BramsThemeCatalog.SHAPE_NAMES[si] : sKeycapId;
+        return tn + " · " + sn;
+    }
+
+    /** Calls Brams's literal C0219d.N(Context, modeInt, themeId) palette resolver safely under lock! */
+    public static q0 resolveBramsPalette(Context context, String themeId, String modeStr) {
+        Context app = context != null ? (context.getApplicationContext() != null ? context.getApplicationContext() : context) : q0.Z2;
+        if (app != null) {
+            BramsResContext.initBramsGlobals(app);
+        }
+        String tid = (themeId != null && findThemeIndex(themeId) >= 0) ? themeId : "braun";
+        int modeInt = modeToInt(modeStr);
+        synchronized (BRAMS_RENDER_LOCK) {
+            try {
+                if (app != null) {
+                    return q0.o0.N(app, modeInt, tid);
+                }
+                q0 base = q0.o0.G(tid, modeInt == 2 || modeInt == 3);
+                return modeInt == 3 ? base.p() : base;
+            } catch (Throwable t) {
+                return q0.o0.G("braun", false);
+            }
+        }
+    }
+
+    public static q0 getActiveBramsPalette(Context context) {
+        ensurePrefs(context);
+        return resolveBramsPalette(context, sThemeId, sThemeMode);
+    }
+
+    /** Called by rmu.smali -> Lrmu.D so Gboard's internal structural stylesheet matches Brams's active dark/light state. */
+    public static boolean isActiveBramsDark(Context context) {
+        try {
+            if (isLiquidEngine(context)) {
+                boolean dark = LiquidBridge.isDark(context);
+                sLastKnownDark = Boolean.valueOf(dark);
+                return dark;
+            }
+            q0 pal = getActiveBramsPalette(context);
+            boolean dark = pal != null && pal.a;
+            sLastKnownDark = Boolean.valueOf(dark);
+            return dark;
+        } catch (Throwable t) {
+            return BramsPrefs.isSystemDark(context);
+        }
+    }
+
+    private static void wipeLegacyGboardCustomThemePref(Context ctx) {
+        try {
+            String prefKey = ctx.getString(GBOARD_PREF_ADD_THEME_RES);
+            SharedPreferences defSp = PreferenceManager.getDefaultSharedPreferences(ctx);
+            if (defSp != null && defSp.contains(prefKey)) {
+                String cur = defSp.getString(prefKey, "");
+                if (cur != null && cur.startsWith("__brams_")) {
+                    defSp.edit().remove(prefKey).apply();
+                }
+            }
+            if (Build.VERSION.SDK_INT >= 24) {
+                Context dp = ctx.createDeviceProtectedStorageContext();
+                if (dp != null) {
+                    SharedPreferences dpSp = PreferenceManager.getDefaultSharedPreferences(dp);
+                    if (dpSp != null && dpSp.contains(prefKey)) {
+                        String cur = dpSp.getString(prefKey, "");
+                        if (cur != null && cur.startsWith("__brams_")) {
+                            dpSp.edit().remove(prefKey).apply();
+                        }
+                    }
+                }
+            }
+        } catch (Throwable ignore) {}
+    }
+
+    private static void syncGboardInternalDarkIfNeeded(Context ctx) {
+        try {
+            boolean nowDark;
+            if (isLiquidEngine(ctx)) {
+                nowDark = LiquidBridge.isDark(ctx);
+            } else {
+                q0 pal = getActiveBramsPalette(ctx);
+                if (pal == null) return;
+                nowDark = pal.a;
+            }
+            sLastKnownDark = Boolean.valueOf(nowDark);
+            String prefKey = ctx.getString(GBOARD_PREF_ADD_THEME_RES);
+            String validThemeSpec = ctx.getString(gboardThemeResForEngine(sAppearanceEngine, nowDark));
+            if (validThemeSpec.equals(sLastKnownThemeSpec)) {
+                return;
+            }
+            sLastKnownThemeSpec = validThemeSpec;
+            SharedPreferences defSp = PreferenceManager.getDefaultSharedPreferences(ctx);
+            if (defSp != null && !validThemeSpec.equals(defSp.getString(prefKey, null))) {
+                defSp.edit().putString(prefKey, validThemeSpec).apply();
+            }
+            if (Build.VERSION.SDK_INT >= 24) {
+                Context dp = ctx.createDeviceProtectedStorageContext();
+                if (dp != null) {
+                    SharedPreferences dpSp = PreferenceManager.getDefaultSharedPreferences(dp);
+                    if (dpSp != null && !validThemeSpec.equals(dpSp.getString(prefKey, null))) {
+                        dpSp.edit().putString(prefKey, validThemeSpec).apply();
+                    }
+                }
+            }
+        } catch (Throwable ignore) {}
+    }
+
+    public static int getActiveAccentColor(Context context, int fallback) {
+        q0 pal = getActiveBramsPalette(context);
+        if (pal == null) return fallback;
+        int c = pal.g0 != null ? pal.g0.intValue() : pal.k;
+        return c | 0xFF000000;
+    }
+
+    public static int[] resolveActivePalette(Context context) {
+        q0 pal = getActiveBramsPalette(context);
+        if (pal == null) return null;
+        return new int[]{pal.k, pal.m, pal.o};
+    }
+
+    // =========================================================================
+    // 2. PROCEDURAL TEXTURE WARMING & BOUNDED EVICTION + P1.a1 CONFIGURATION
+    // =========================================================================
+
+    @SuppressWarnings("unchecked")
+    private static Set<O0> warmPaletteTexturesLocked(q0 pal) {
+        if (pal == null) return Collections.emptySet();
+        try {
+            Set raw = a1.d2(pal);
+            if (raw != null && !raw.isEmpty()) {
+                for (Object item : raw) {
+                    if (item instanceof O0) {
+                        try {
+                            S0.a.c((O0) item);
+                            S0.a.d((O0) item);
+                        } catch (Throwable ignore) {}
+                    }
+                }
+                return (Set<O0>) raw;
+            }
+        } catch (Throwable ignore) {}
+
+        Set<O0> fallback = new HashSet<O0>(4);
+        O0[] arr = {pal.S, pal.T, pal.b0};
+        for (int i = 0; i < arr.length; i++) {
+            if (arr[i] != null) {
+                fallback.add(arr[i]);
+                try {
+                    S0.a.c(arr[i]);
+                    S0.a.d(arr[i]);
+                } catch (Throwable ignore) {}
+            }
+        }
+        return fallback;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void retainTexturesForPaletteLocked(q0 keepPal) {
+        try {
+            Set<Object> keep = new HashSet<Object>(8);
+            if (keepPal != null) {
+                Set s1 = a1.d2(keepPal);
+                if (s1 != null) keep.addAll(s1);
+            }
+            BramsCanvasView live = sLiveCanvas;
+            q0 livePal = live != null ? live.getPalette() : null;
+            if (livePal != null && livePal != keepPal) {
+                Set s2 = a1.d2(livePal);
+                if (s2 != null) keep.addAll(s2);
+            }
+            synchronized (S0.a) {
+                S0.b.keySet().retainAll(keep);
+                S0.d.keySet().retainAll(keep);
+            }
+        } catch (Throwable ignore) {}
+    }
+
+    public static void applySettingsToBramsView(Context ctx, a1 view, String themeId, String modeStr, boolean allowWave) {
+        ensurePrefs(ctx);
+        BramsEffects.ensurePrefs(ctx);
+        float dp = ctx.getResources().getDisplayMetrics().density;
+
+        synchronized (BRAMS_RENDER_LOCK) {
+            q0 pal = resolveBramsPalette(ctx, themeId, modeStr);
+            // Pre-warm BOTH S0.b and S0.d under lock BEFORE setPalette/onDraw so S0.a.g never spawns racing threads!
+            warmPaletteTexturesLocked(pal);
+
+            view.setThemeWave(allowWave && sThemeWave);
+            if (view.getPalette() == null || !view.getPalette().equals(pal)) {
+                BramsCanvasView.applyPaletteLocked(view, pal);
+            }
+            retainTexturesForPaletteLocked(pal);
+
+            String effShape = effectiveKeycapIdForTheme(themeId, sKeycapId);
+            W.j.getClass();
+            W wTarget = com.brams.orig.Q2.d.q(effShape);
+            if (wTarget != null && wTarget != view.f0) {
+                if (allowWave && view.getWidth() > 0 && !view.I2.isEmpty()) {
+                    view.l0 = view.f0;
+                    view.o0 = false;
+                    view.m0 = SystemClock.uptimeMillis();
+                    view.n0 = wTarget.i;
+                }
+                view.setCapShape(wTarget);
+            }
+
+            if (shouldUseBrandTypeface(sSystemFont)) {
+                Typeface brandTf = BramsResContext.getBrandTypeface(ctx);
+                if (brandTf != null) {
+                    view.setBrandTypeface(brandTf);
+                }
+            } else {
+                view.setBrandTypeface(Typeface.DEFAULT);
+            }
+
+            view.setPreviewToolbar(false);
+            view.setLegendScale(sLegendScalePct / 100.0f);
+            view.setLegendCaps(sLegendCaps);
+            view.setBlankKeys(sBlankKeys);
+            view.setDigitHints(sDigitHints);
+            view.setSymbolHints(sSymbolHints);
+            view.setTopRadius(sTopRadiusDp * dp);
+            view.setGapHorizontalPx(sGapHDp * dp);
+            view.setGapVerticalPx(sGapVDp * dp);
+
+            view.setPaintedOpacity(BramsEffects.getPaintedOpacity(ctx) / 100.0f);
+            boolean refl = BramsEffects.isReflections(ctx);
+            view.setKeyReflections(refl);
+            view.w0 = refl;
+            view.setReflectionIntensity(BramsEffects.getReflectionIntensity(ctx) / 100.0f);
+
+            Integer pressCol = null;
+            if (BramsEffects.isPressColorOn(ctx)) {
+                boolean useAcc = BramsEffects.isReflectAccent(ctx) || BramsEffects.isReflectApp(ctx);
+                pressCol = Integer.valueOf(useAcc ? pal.k : BramsEffects.getPressColor(ctx));
+            }
+            view.setPressColor(pressCol);
+
+            view.setBacklight(BramsEffects.getBacklight(ctx) / 100.0f);
+            String rgbMode = BramsEffects.getRgbMode(ctx);
+            boolean allowRgb = !pal.A || pal.G;
+            view.setRgbMode(allowRgb ? rgbMode : "off");
+            view.setRgbColor(BramsEffects.getRgbColor(ctx));
+            view.setRgbSpeed(BramsEffects.getRgbSpeed(ctx));
+            view.setKeySpring(BramsEffects.getKeySpring(ctx));
+
+            view.setCopperWear("eanasir".equals(themeId));
+            view.setBloodWear("keybill".equals(themeId));
+            view.setGardenWear("garden".equals(themeId));
+            view.setWearDemo((view.getCopperWear() || view.getBloodWear() || view.getGardenWear()) ? Float.valueOf(0.55f) : null);
+
+            if (BramsEffects.consumeEntrancePreview() && view.getWidth() > 0 && !view.I2.isEmpty()) {
+                view.l0 = view.f0;
+                view.o0 = true;
+                view.m0 = SystemClock.uptimeMillis();
+                view.n0 = view.f0 != null ? view.f0.i : 1.0f;
+                view.invalidate();
+            }
+        }
+    }
+
+    // =========================================================================
+    // 3. LIVE GBOARD INPUTVIEW <-> BRAMS P1.a1 ENGINE (ZERO IDLE REDRAW LOOP)
+    // =========================================================================
+
+    private static void ensureAttachListener(View inputView) {
+        if (inputView.getTag(TAG_ATTACH_HOOK) != null) return;
+        inputView.setTag(TAG_ATTACH_HOOK, Boolean.TRUE);
+        inputView.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override
+            public void onViewAttachedToWindow(View v) {
+                onKeyboardActivated();
+            }
+
+            @Override
+            public void onViewDetachedFromWindow(View v) {
+                onKeyboardDeactivated();
+            }
+        });
+    }
+
+    private static BramsCanvasView ensureLiveCanvas(View inputView) {
+        Context ctx = inputView.getContext();
+        ensureAttachListener(inputView);
+        if (sLiveCanvas == null) {
+            synchronized (BRAMS_RENDER_LOCK) {
+                if (sLiveCanvas == null) {
+                    sLiveCanvas = new BramsCanvasView(ctx);
+                    sAppliedGen = -1;
+                }
+            }
+        }
+        sLiveCanvas.setHostView(inputView);
+        if (sAppliedGen != sGen) {
+            BramsResContext.syncConfigurationIfNeeded(ctx);
+            applySettingsToBramsView(ctx, sLiveCanvas, sThemeId, sThemeMode, sAppliedGen > 0);
+            sAppliedGen = sGen;
+        }
+        return sLiveCanvas;
+    }
+
+    private static boolean hasVisibleContent(View v) {
+        if (v == null || v.getVisibility() != View.VISIBLE || v.getWidth() <= 0 || v.getHeight() <= 0) {
+            return false;
+        }
+        if (!(v instanceof ViewGroup)) return true;
+        ViewGroup vg = (ViewGroup) v;
+        for (int i = 0, n = vg.getChildCount(); i < n; i++) {
+            View c = vg.getChildAt(i);
+            if (c != null && c.getVisibility() == View.VISIBLE && c.getWidth() > 0 && c.getHeight() > 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static boolean computeChassisBounds(View inputView, RectF out, float[] hdrBotOut) {
+        if (!(inputView instanceof ViewGroup)) return false;
+        ViewGroup iv = (ViewGroup) inputView;
+        int w = iv.getWidth();
+        int h = iv.getHeight();
+        if (w <= 0 || h <= 0) return false;
+
+        float dp = iv.getResources().getDisplayMetrics().density;
+        int minL = Integer.MAX_VALUE, minT = Integer.MAX_VALUE;
+        int maxR = Integer.MIN_VALUE, maxB = Integer.MIN_VALUE;
+        float hdrBot = 0f;
+
+        View hdr = iv.findViewById(ID_HEADER_HOLDER);
+        if (hasVisibleContent(hdr)) {
+            tmpRect.set(0, 0, hdr.getWidth(), hdr.getHeight());
+            iv.offsetDescendantRectToMyCoords(hdr, tmpRect);
+            minL = Math.min(minL, tmpRect.left);
+            minT = Math.min(minT, tmpRect.top);
+            maxR = Math.max(maxR, tmpRect.right);
+            maxB = Math.max(maxB, tmpRect.bottom);
+            hdrBot = tmpRect.bottom;
+        }
+
+        View body = iv.findViewById(ID_BODY_HOLDER);
+        if (hasVisibleContent(body)) {
+            tmpRect.set(0, 0, body.getWidth(), body.getHeight());
+            iv.offsetDescendantRectToMyCoords(body, tmpRect);
+            minL = Math.min(minL, tmpRect.left);
+            minT = Math.min(minT, tmpRect.top);
+            maxR = Math.max(maxR, tmpRect.right);
+            maxB = Math.max(maxB, tmpRect.bottom);
+        }
+
+        if (minT == Integer.MAX_VALUE) {
+            View baseArea = iv.findViewWithTag(".keyboard-base-area");
+            if (hasVisibleContent(baseArea) && baseArea.getHeight() < h * 0.85f) {
+                tmpRect.set(0, 0, baseArea.getWidth(), baseArea.getHeight());
+                iv.offsetDescendantRectToMyCoords(baseArea, tmpRect);
+                minL = tmpRect.left;
+                minT = tmpRect.top;
+                maxR = tmpRect.right;
+                maxB = tmpRect.bottom;
+            }
+        }
+
+        if (minT == Integer.MAX_VALUE) {
+            if (sKeyboardTopHint > 0f && sKeyboardTopHint < h - 24f * dp) {
+                minL = 0;
+                minT = Math.round(sKeyboardTopHint);
+                maxR = w;
+                maxB = h;
+            } else if (h > w * 1.05f) {
+                return false;
+            } else {
+                minL = 0;
+                minT = 0;
+                maxR = w;
+                maxB = h;
+            }
+        } else {
+            sKeyboardTopHint = minT;
+        }
+
+        if (maxB >= h - iv.getPaddingBottom() - Math.round(28f * dp)) {
+            maxB = h;
+            if (minL <= Math.round(10f * dp) && maxR >= w - Math.round(10f * dp)) {
+                minL = 0;
+                maxR = w;
+            }
+        }
+        if (maxR <= minL || maxB <= minT) return false;
+        out.set(minL, minT, maxR, maxB);
+        if (hdrBotOut != null && hdrBotOut.length > 0) hdrBotOut[0] = hdrBot;
+        return true;
+    }
+
+    public static void renderInputViewPre(View inputView, Canvas canvas) {
+        if (!(inputView instanceof ViewGroup) || canvas == null) return;
+        ViewGroup iv = (ViewGroup) inputView;
+        Context ctx = iv.getContext();
+        ensurePrefs(ctx);
+
+        if (!computeChassisBounds(iv, tmpChassis, tmpHdrBot)) {
+            return;
+        }
+
+        BramsCanvasView bv = ensureLiveCanvas(iv);
+        q0 pal = bv.getPalette();
+        if (pal == null) {
+            pal = getActiveBramsPalette(ctx);
+            BramsCanvasView.applyPaletteLocked(bv, pal);
+        }
+
+        int cw = Math.max(1, Math.round(tmpChassis.width()));
+        int ch = Math.max(1, Math.round(tmpChassis.height()));
+        if (cw != sLastChassisW || ch != sLastChassisH || bv.getWidth() != cw || bv.getHeight() != ch) {
+            synchronized (BRAMS_RENDER_LOCK) {
+                bv.measure(
+                        View.MeasureSpec.makeMeasureSpec(cw, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(ch, View.MeasureSpec.EXACTLY));
+                bv.layout(0, 0, cw, ch);
+            }
+            sLastChassisW = cw;
+            sLastChassisH = ch;
+        }
+
+        float dp = iv.getResources().getDisplayMetrics().density;
+        float chL = tmpChassis.left;
+        float chT = tmpChassis.top;
+        float hdrH = Math.max(0f, tmpHdrBot[0] - chT);
+
+        View hdrHolder = iv.findViewById(ID_HEADER_HOLDER);
+        View bodyHolder = iv.findViewById(ID_BODY_HOLDER);
+
+        stripStockContainers(iv, iv, 0);
+
+        boolean isUtilityPanel = (bodyHolder instanceof ViewGroup) && hasUtilityPanelViews((ViewGroup) bodyHolder, 0);
+        tmpSoftKeys.clear();
+        if (!isUtilityPanel && bodyHolder instanceof ViewGroup && bodyHolder.getVisibility() == View.VISIBLE) {
+            collectVisibleSoftKeys((ViewGroup) bodyHolder, tmpSoftKeys, 0);
+        }
+
+        synchronized (BRAMS_RENDER_LOCK) {
+            if (tmpSoftKeys.size() >= 6 && !isUtilityPanel) {
+                syncBodySoftKeysToBrams(iv, bv, pal, tmpSoftKeys, chL, chT, dp);
+            } else {
+                bv.I2.clear();
+                bv.P2.clear();
+                bv.Q2.setEmpty();
+                if (bodyHolder instanceof ViewGroup) {
+                    styleUtilityPanelTree((ViewGroup) bodyHolder, pal, 0);
+                }
+            }
+        }
+
+        if (hdrHolder instanceof ViewGroup && hdrHolder.getVisibility() == View.VISIBLE) {
+            styleHeaderTree((ViewGroup) hdrHolder, pal, dp, 0);
+        }
+
+        int save = canvas.save();
+        canvas.clipRect(tmpChassis.left, tmpChassis.top, tmpChassis.right, tmpChassis.bottom);
+        canvas.translate(chL, chT);
+        synchronized (BRAMS_RENDER_LOCK) {
+            bv.draw(canvas);
+            if (hdrH > 8f * dp) {
+                if (pal.Q != null) {
+                    int qCol = pal.Q.intValue();
+                    float topR = sTopRadiusDp * dp;
+                    hdrStripPaint.setStyle(Paint.Style.FILL);
+                    hdrStripPaint.setShader(null);
+                    hdrStripPaint.setColor(qCol);
+                    if (topR > 0.5f) {
+                        hdrRadii[0] = hdrRadii[1] = hdrRadii[2] = hdrRadii[3] = topR;
+                        hdrRadii[4] = hdrRadii[5] = hdrRadii[6] = hdrRadii[7] = 0f;
+                        tmpHdrRectF.set(0f, 0f, cw, hdrH);
+                        hdrStripPath.reset();
+                        hdrStripPath.addRoundRect(tmpHdrRectF, hdrRadii, Path.Direction.CW);
+                        canvas.drawPath(hdrStripPath, hdrStripPaint);
+                    } else {
+                        canvas.drawRect(0f, 0f, cw, hdrH, hdrStripPaint);
+                    }
+                    bv.H(canvas, 0f, d.F(0.35f, qCol, -1));
+                }
+                int legCol = H1.b(pal);
+                hdrStripPaint.setColor(d.F(0.12f, pal.b, legCol));
+                canvas.drawRect(8f * dp, hdrH - 0.5f * dp, cw - 8f * dp, hdrH + 0.5f * dp, hdrStripPaint);
+            }
+        }
+        canvas.restoreToCount(save);
+
+        syncImeNavigationBar(iv, pal);
+    }
+
+    private static boolean hasUtilityPanelViews(ViewGroup vg, int depth) {
+        if (depth > 8) return false;
+        for (int i = 0, n = vg.getChildCount(); i < n; i++) {
+            View c = vg.getChildAt(i);
+            if (c == null || c.getVisibility() != View.VISIBLE || c.getWidth() <= 4 || c.getHeight() <= 4) {
+                continue;
+            }
+            if (BramsPrefs.isSoftKeyView(c)) continue;
+            if (c instanceof EditText) return true;
+            String cls = c.getClass().getName();
+            if (cls.endsWith("RecyclerView")
+                    || cls.contains("ViewPager")
+                    || cls.contains("EmojiPicker")
+                    || cls.contains("Clipboard")) {
+                return true;
+            }
+            if (c instanceof ViewGroup && hasUtilityPanelViews((ViewGroup) c, depth + 1)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static void collectVisibleSoftKeys(ViewGroup vg, ArrayList<View> out, int depth) {
+        if (depth > 10) return;
+        for (int i = 0, n = vg.getChildCount(); i < n; i++) {
+            View c = vg.getChildAt(i);
+            if (c == null || c.getVisibility() != View.VISIBLE || c.getWidth() <= 4 || c.getHeight() <= 4 || c.getAlpha() <= 0.02f) {
+                continue;
+            }
+            if (BramsPrefs.isSoftKeyView(c)) {
+                out.add(c);
+            } else if (c instanceof ViewGroup) {
+                collectVisibleSoftKeys((ViewGroup) c, out, depth + 1);
+            }
+        }
+    }
+
+    private static ArrayList<View> obtainPooledRow(int index) {
+        while (sRowPool.size() <= index) {
+            sRowPool.add(new ArrayList<View>(12));
+        }
+        ArrayList<View> r = sRowPool.get(index);
+        r.clear();
+        return r;
+    }
+
+    private static void syncBodySoftKeysToBrams(
+            ViewGroup iv, BramsCanvasView bv, q0 pal,
+            ArrayList<View> keys, float chL, float chT, float dp) {
+        tmpRows.clear();
+        float rowTol = 18f * dp;
+
+        // 1. Compute descendant coords ONCE per key and group into pooled horizontal rows
+        for (int i = 0, n = keys.size(); i < n; i++) {
+            View k = keys.get(i);
+            tmpRect.set(0, 0, k.getWidth(), k.getHeight());
+            iv.offsetDescendantRectToMyCoords(k, tmpRect);
+            setPackedCoords(k, tmpRect.left, tmpRect.top);
+            float cy = (tmpRect.top + tmpRect.bottom) * 0.5f - chT;
+
+            ArrayList<View> targetRow = null;
+            for (int r = 0; r < tmpRows.size(); r++) {
+                View sample = tmpRows.get(r).get(0);
+                int sTop = getPackedTop(sample);
+                float rCy = (sTop + sTop + sample.getHeight()) * 0.5f - chT;
+                if (Math.abs(cy - rCy) <= rowTol) {
+                    targetRow = tmpRows.get(r);
+                    break;
+                }
+            }
+            if (targetRow == null) {
+                targetRow = obtainPooledRow(tmpRows.size());
+                tmpRows.add(targetRow);
+            }
+            targetRow.add(k);
+        }
+
+        Collections.sort(tmpRows, ROW_TOP_COMPARATOR);
+
+        tmpWidths.clear();
+        for (int r = 0; r < tmpRows.size(); r++) {
+            ArrayList<View> row = tmpRows.get(r);
+            Collections.sort(row, KEY_LEFT_COMPARATOR);
+            if (row.size() >= 9) {
+                for (int c = 0; c < row.size(); c++) {
+                    tmpWidths.add(Float.valueOf(row.get(c).getWidth()));
+                }
+            }
+        }
+        float stdLetterW = 0f;
+        if (!tmpWidths.isEmpty()) {
+            Collections.sort(tmpWidths);
+            stdLetterW = tmpWidths.get(tmpWidths.size() / 2).floatValue();
+        }
+
+        boolean isMorph = pal.k();
+        float gapHEff = (isMorph ? 8.0f : sGapHDp) * dp;
+        float gapVEff = (isMorph ? 8.0f : sGapVDp) * dp;
+        float gapH = gapHEff * 0.5f;
+        float gapTop = gapVEff * 0.55f;
+        float gapBot = gapVEff * 0.45f;
+
+        bv.I2.clear();
+        bv.P2.clear();
+
+        float gridMinL = Float.MAX_VALUE, gridMinT = Float.MAX_VALUE;
+        float gridMaxR = -Float.MAX_VALUE, gridMaxB = -Float.MAX_VALUE;
+
+        boolean sawUpperLetter = false;
+        boolean sawLowerLetter = false;
+        C1 detectedShift = null;
+        int totalRows = tmpRows.size();
+        boolean hasNumberTopRow = totalRows >= 5;
+
+        for (int r = 0; r < totalRows; r++) {
+            ArrayList<View> row = tmpRows.get(r);
+            float rowMaxBot = 0f;
+            int rowSize = row.size();
+            for (int c = 0; c < rowSize; c++) {
+                View skv = row.get(c);
+                stripKeyViewWrapper(skv);
+
+                int rawL = getPackedLeft(skv);
+                int rawT = getPackedTop(skv);
+                float cellL = rawL - chL;
+                float cellT = rawT - chT;
+                float cellR = (rawL + skv.getWidth()) - chL;
+                float cellB = (rawT + skv.getHeight()) - chT;
+
+                if (skv instanceof ViewGroup) {
+                    View host = skv.findViewById(ID_SOFTKEY_HOST);
+                    if (host != null && host != skv && host.getVisibility() == View.VISIBLE
+                            && host.getWidth() > 4 && host.getHeight() > 4) {
+                        tmpChildRect.set(0, 0, host.getWidth(), host.getHeight());
+                        iv.offsetDescendantRectToMyCoords(host, tmpChildRect);
+                        cellL = tmpChildRect.left - chL;
+                        cellT = tmpChildRect.top - chT;
+                        cellR = tmpChildRect.right - chL;
+                        cellB = tmpChildRect.bottom - chT;
+                    }
+                }
+
+                TextView mainTv = BramsPrefs.findMainText(skv);
+                CharSequence rawMainCs = mainTv != null ? mainTv.getText() : null;
+                String rawMainStr = rawMainCs != null ? rawMainCs.toString() : "";
+                String mainText = rawMainStr.trim();
+                String hintText = findSecondaryHintText(skv, mainTv);
+                ImageView iconIv = findFirstVisibleIcon(skv);
+
+                String kind = BramsPrefs.classifyKeyKind(skv);
+                CharSequence cdCs = skv.getContentDescription();
+                String cd = cdCs != null ? cdCs.toString().toLowerCase(Locale.ROOT) : "";
+                String idName = BramsPrefs.resourceEntryNameLower(skv);
+
+                x0 action;
+                String bramsLabel = mainText;
+                String bramsHint = (hintText != null && !hintText.isEmpty()) ? hintText : null;
+                boolean keepGraphicIcon = false;
+                String slot;
+
+                if ("space".equals(kind)) {
+                    action = x0.l;
+                    bramsLabel = "";
+                    bramsHint = null;
+                    bv.setSpaceLabel(mainText);
+                    slot = "space";
+                } else if ("shift".equals(kind)) {
+                    action = x0.i;
+                    bramsLabel = "";
+                    bramsHint = null;
+                    if (skv.isActivated() || cd.contains("caps") || cd.contains("khóa")) {
+                        detectedShift = C1.j;
+                    } else if (skv.isSelected() || cd.contains("shifted") || cd.contains(" đang bật")) {
+                        detectedShift = C1.i;
+                    }
+                    slot = "shift";
+                } else if ("delete".equals(kind)) {
+                    action = x0.j;
+                    bramsLabel = "";
+                    bramsHint = null;
+                    slot = "backspace";
+                } else if ("enter".equals(kind)) {
+                    action = x0.k;
+                    bramsLabel = "";
+                    bramsHint = null;
+                    int enterIcon = IC_K_ENTER;
+                    if (cd.contains("search") || cd.contains("tìm")) enterIcon = IC_K_SEARCH;
+                    else if (cd.contains("done") || cd.contains("xong")) enterIcon = IC_K_DONE;
+                    else if (cd.contains("next") || cd.contains("tiếp") || cd.contains("go") || cd.contains("đi")) enterIcon = IC_K_ARROW;
+                    if (bv.U1 != enterIcon) bv.setEnterIcon(enterIcon);
+                    slot = "enter";
+                } else if ((idName.contains("emoji") || cd.contains("emoji") || cd.contains("biểu tượng cảm xúc")) && mainText.isEmpty()) {
+                    action = x0.C;
+                    bramsLabel = "";
+                    bramsHint = null;
+                    slot = "emoji";
+                } else if ((idName.contains("language") || idName.contains("globe") || cd.contains("ngôn ngữ") || cd.contains("next language")) && mainText.isEmpty()) {
+                    action = x0.D;
+                    bramsLabel = "";
+                    bramsHint = null;
+                    slot = "language";
+                } else if ("layout".equals(kind) || (mainText.length() > 1 && !"space".equals(kind))) {
+                    action = x0.m;
+                    bramsHint = null;
+                    if (mainText.isEmpty() && iconIv != null) {
+                        keepGraphicIcon = true;
+                    }
+                    slot = "symbols";
+                } else if (mainText.isEmpty() && iconIv != null) {
+                    action = x0.m;
+                    keepGraphicIcon = true;
+                    slot = "symbols";
+                } else {
+                    action = x0.h;
+                    if (mainText.length() == 1) {
+                        char ch0 = mainText.charAt(0);
+                        if (Character.isLetter(ch0)) {
+                            if (Character.isUpperCase(ch0)) sawUpperLetter = true;
+                            else sawLowerLetter = true;
+                        }
+                    }
+                    if (",".equals(mainText)) slot = "comma";
+                    else if (".".equals(mainText)) slot = "period";
+                    else {
+                        int lr = hasNumberTopRow ? (r - 1) : r;
+                        String prefix = (hasNumberTopRow && r == 0) ? "n" : (lr == 0 ? "t" : (lr == 1 ? "h" : "b"));
+                        slot = prefix + (c + 1);
+                    }
+                }
+
+                float cellW = cellR - cellL;
+                if (action == x0.h && mainText.length() == 1 && Character.isLetter(mainText.charAt(0))
+                        && stdLetterW > 8f && cellW > stdLetterW * 1.15f) {
+                    float cx = (cellL + cellR) * 0.5f;
+                    if (mainTv != null && mainTv.getWidth() > 0) {
+                        tmpChildRect.set(0, 0, mainTv.getWidth(), mainTv.getHeight());
+                        iv.offsetDescendantRectToMyCoords(mainTv, tmpChildRect);
+                        cx = (tmpChildRect.left + tmpChildRect.right) * 0.5f - chL;
+                    }
+                    cellL = cx - stdLetterW * 0.5f;
+                    cellR = cellL + stdLetterW;
+                }
+
+                float capL = cellL + gapH;
+                float capT = cellT + gapTop;
+                float capR = cellR - gapH;
+                float capB = cellB - gapBot;
+                if (capR - capL < 8f * dp) {
+                    float mid = (capL + capR) * 0.5f;
+                    capL = mid - 4f * dp;
+                    capR = mid + 4f * dp;
+                }
+                if (capB - capT < 12f * dp) {
+                    float mid = (capT + capB) * 0.5f;
+                    capT = mid - 6f * dp;
+                    capB = mid + 6f * dp;
+                }
+
+                KeyBinding kb = updateOrCreateKeyBinding(
+                        skv, action, bramsLabel, bramsHint, slot, r,
+                        cellL, cellT, cellR, cellB, capL, capT, capR, capB, keepGraphicIcon);
+                kb.cachedMainTv = mainTv;
+                kb.cachedRawMain = rawMainStr;
+                kb.lastLeft = skv.getLeft();
+                kb.lastTop = skv.getTop();
+                kb.lastW = skv.getWidth();
+                kb.lastH = skv.getHeight();
+                kb.lastActivated = skv.isActivated();
+                kb.lastSelected = skv.isSelected();
+
+                if (skv instanceof ViewGroup) {
+                    setSoftKeyInnerVisibility((ViewGroup) skv, keepGraphicIcon, iconIv, pal.p);
+                }
+
+                bv.I2.add(kb.bramsKey);
+                rowMaxBot = Math.max(rowMaxBot, cellB);
+                gridMinL = Math.min(gridMinL, cellL);
+                gridMinT = Math.min(gridMinT, cellT);
+                gridMaxR = Math.max(gridMaxR, cellR);
+                gridMaxB = Math.max(gridMaxB, cellB);
+            }
+            bv.P2.add(Float.valueOf(rowMaxBot));
+        }
+
+        if (detectedShift == null) {
+            detectedShift = (sawUpperLetter && !sawLowerLetter) ? C1.i : C1.h;
+        }
+        if (bv.P1 != detectedShift) {
+            bv.setShift(detectedShift);
+        }
+
+        if (gridMaxR > gridMinL && gridMaxB > gridMinT) {
+            bv.Q2.set(gridMinL, gridMinT, gridMaxR, gridMaxB);
+        }
+    }
+
+    private static KeyBinding updateOrCreateKeyBinding(
+            View skv, x0 action, String label, String hint, String slot, int rowIdx,
+            float oL, float oT, float oR, float oB,
+            float cL, float cT, float cR, float cB,
+            boolean keepGraphicIcon) {
+        String safeLbl = label != null ? label : "";
+        String safeHint = hint != null ? hint : "";
+        Object tag = skv.getTag(TAG_KEY_BINDING);
+        KeyBinding kb = (tag instanceof KeyBinding) ? (KeyBinding) tag : null;
+
+        if (kb != null && kb.bramsKey != null
+                && kb.action == action
+                && kb.label.equals(safeLbl)
+                && kb.hint.equals(safeHint)
+                && kb.rowIdx == rowIdx) {
+            kb.bramsKey.b.set(oL, oT, oR, oB);
+            kb.bramsKey.c.set(cL, cT, cR, cB);
+            kb.bramsKey.e = slot;
+            kb.keepGraphicIcon = keepGraphicIcon;
+            return kb;
+        }
+
+        if (kb == null) {
+            kb = new KeyBinding();
+            skv.setTag(TAG_KEY_BINDING, kb);
+        }
+        com.brams.orig.P1.O0 prev = kb.bramsKey;
+        boolean isDigitHint = safeHint.length() == 1 && Character.isDigit(safeHint.charAt(0));
+        String dHint = (!safeHint.isEmpty() && isDigitHint) ? safeHint : null;
+        String sHint = (!safeHint.isEmpty() && !isDigitHint) ? safeHint : null;
+
+        y0 def = new y0(action, safeLbl, 1.0f, Collections.emptyList(), dHint, false, null, sHint, 0);
+        RectF outerRect = new RectF(oL, oT, oR, oB);
+        RectF capRect = new RectF(cL, cT, cR, cB);
+        com.brams.orig.P1.O0 next = new com.brams.orig.P1.O0(def, outerRect, capRect, rowIdx);
+        next.e = slot;
+        if (prev != null) {
+            next.k = prev.k;
+            next.l = prev.l;
+            next.m = prev.m;
+            next.n = prev.n;
+            next.o = prev.o;
+            next.p = prev.p;
+            for (int p = 0; p < 16; p++) {
+                if (sPtrKey[p] == prev) {
+                    sPtrKey[p] = next;
+                    if (sPtrU0[p] != null) sPtrU0[p].b = next;
+                }
+            }
+        }
+        kb.bramsKey = next;
+        kb.action = action;
+        kb.label = safeLbl;
+        kb.hint = safeHint;
+        kb.slot = slot;
+        kb.rowIdx = rowIdx;
+        kb.keepGraphicIcon = keepGraphicIcon;
+        return kb;
+    }
+
+    private static String findSecondaryHintText(View v, TextView mainTv) {
+        if (!(v instanceof ViewGroup)) return null;
+        ViewGroup vg = (ViewGroup) v;
+        for (int i = 0, n = vg.getChildCount(); i < n; i++) {
+            View c = vg.getChildAt(i);
+            if (c == null || c.getVisibility() != View.VISIBLE) continue;
+            if (c instanceof TextView && c != mainTv) {
+                CharSequence cs = ((TextView) c).getText();
+                if (cs != null && cs.length() > 0) {
+                    String s = cs.toString().trim();
+                    if (!s.isEmpty()) return s;
+                }
+            } else if (c instanceof ViewGroup) {
+                String sub = findSecondaryHintText(c, mainTv);
+                if (sub != null) return sub;
+            }
+        }
+        return null;
+    }
+
+    private static ImageView findFirstVisibleIcon(View v) {
+        if (v instanceof ImageView) {
+            ImageView iv = (ImageView) v;
+            return (iv.getVisibility() == View.VISIBLE && iv.getDrawable() != null) ? iv : null;
+        }
+        if (!(v instanceof ViewGroup)) return null;
+        ViewGroup vg = (ViewGroup) v;
+        for (int i = 0, n = vg.getChildCount(); i < n; i++) {
+            ImageView hit = findFirstVisibleIcon(vg.getChildAt(i));
+            if (hit != null) return hit;
+        }
+        return null;
+    }
+
+    // Idempotent View styling helpers: NEVER call setTextColor / setColorFilter / setBackgroundColor
+    // when already applied, eliminating the 60/120Hz self-invalidation loop inside dispatchDraw!
+    private static void setTextColorIfChanged(TextView tv, int col) {
+        Object cur = tv.getTag(TAG_APPLIED_TXT_COL);
+        if (cur instanceof Integer && ((Integer) cur).intValue() == col && tv.getCurrentTextColor() == col) {
+            return;
+        }
+        if (tv.getTag(TAG_ORIG_CSL) == null && tv.getTextColors() != null) {
+            tv.setTag(TAG_ORIG_CSL, tv.getTextColors());
+        }
+        tv.setTag(TAG_APPLIED_TXT_COL, Integer.valueOf(col));
+        tv.setTextColor(col);
+    }
+
+    private static void setHintColorIfChanged(EditText et, int col) {
+        Object cur = et.getTag(TAG_APPLIED_HINT_COL);
+        if (cur instanceof Integer && ((Integer) cur).intValue() == col) {
+            return;
+        }
+        et.setTag(TAG_APPLIED_HINT_COL, Integer.valueOf(col));
+        et.setHintTextColor(col);
+    }
+
+    private static void setIconTintIfChanged(ImageView iv, int col) {
+        Object cur = iv.getTag(TAG_APPLIED_ICON_TINT);
+        if (cur instanceof Integer && ((Integer) cur).intValue() == col && iv.getColorFilter() != null) {
+            return;
+        }
+        iv.setTag(TAG_APPLIED_ICON_TINT, Integer.valueOf(col));
+        iv.setColorFilter(col, PorterDuff.Mode.SRC_IN);
+    }
+
+    private static void setBgColorIfChanged(View v, int col) {
+        Object cur = v.getTag(TAG_APPLIED_BG_COL);
+        if (cur instanceof Integer && ((Integer) cur).intValue() == col && v.getBackground() instanceof ColorDrawable) {
+            return;
+        }
+        v.setTag(TAG_APPLIED_BG_COL, Integer.valueOf(col));
+        v.setBackgroundColor(col);
+    }
+
+    private static void setSoftKeyInnerVisibility(ViewGroup vg, boolean keepIcon, ImageView allowedIcon, int tintCol) {
+        vg.setTag(TAG_BRAMS_MUTATED, Boolean.TRUE);
+        for (int i = 0, n = vg.getChildCount(); i < n; i++) {
+            View c = vg.getChildAt(i);
+            if (c == null) continue;
+            if (c instanceof TextView) {
+                if (c.getAlpha() != 0f) c.setAlpha(0f);
+            } else if (c instanceof ImageView) {
+                if (keepIcon && c == allowedIcon) {
+                    if (c.getAlpha() != 1f) c.setAlpha(1f);
+                    setIconTintIfChanged((ImageView) c, tintCol | 0xFF000000);
+                } else {
+                    if (c.getAlpha() != 0f) c.setAlpha(0f);
+                }
+            } else if (c instanceof ViewGroup) {
+                if (c.getBackground() != null) c.setBackground(null);
+                if (Build.VERSION.SDK_INT >= 23 && c.getForeground() != null) c.setForeground(null);
+                setSoftKeyInnerVisibility((ViewGroup) c, keepIcon, allowedIcon, tintCol);
+            } else {
+                if (c.getBackground() != null) c.setBackground(null);
+            }
+        }
+    }
+
+    private static void restoreSoftKeyInnerAlpha(ViewGroup vg) {
+        for (int i = 0, n = vg.getChildCount(); i < n; i++) {
+            View c = vg.getChildAt(i);
+            if (c == null) continue;
+            if ((c instanceof TextView) || (c instanceof ImageView)) {
+                if (c.getAlpha() == 0f) c.setAlpha(1f);
+            } else if (c instanceof ViewGroup) {
+                restoreSoftKeyInnerAlpha((ViewGroup) c);
+            }
+        }
+    }
+
+    // =========================================================================
+    // 4. TOUCH FORWARDING INTO BRAMS P1.a1 (y1 & D1)
+    // =========================================================================
+
+    public static void onKeyTouchDown(View inputView, int pointerId, View softKeyView) {
+        BramsCanvasView bv = sLiveCanvas;
+        if (bv == null || softKeyView == null) return;
+        int slot = (pointerId >= 0 && pointerId < 16) ? pointerId : 0;
+        Object tag = softKeyView.getTag(TAG_KEY_BINDING);
+        if (!(tag instanceof KeyBinding)) return;
+        com.brams.orig.P1.O0 bk = ((KeyBinding) tag).bramsKey;
+        if (bk == null) return;
+
+        synchronized (BRAMS_RENDER_LOCK) {
+            if (sPtrKey[slot] != null && sPtrKey[slot] != bk) {
+                bv.D1(sPtrKey[slot]);
+            }
+            U0 u0 = sPtrU0[slot];
+            if (u0 == null) {
+                u0 = new U0(slot);
+                sPtrU0[slot] = u0;
+            }
+            sPtrKey[slot] = bk;
+            bv.y1(u0, bk);
+        }
+        bv.wakeUp();
+        if (inputView != null) inputView.invalidate();
+    }
+
+    public static void onKeyTouchMove(View inputView, int pointerId, float x, float y) {
+        BramsCanvasView bv = sLiveCanvas;
+        if (bv == null || inputView == null) return;
+        int slot = (pointerId >= 0 && pointerId < 16) ? pointerId : 0;
+        com.brams.orig.P1.O0 cur = sPtrKey[slot];
+        if (cur == null) return;
+        View hit = BramsPrefs.findSoftKeyAt(inputView, x, y);
+        com.brams.orig.P1.O0 hitBk = null;
+        if (hit != null) {
+            Object tag = hit.getTag(TAG_KEY_BINDING);
+            if (tag instanceof KeyBinding) hitBk = ((KeyBinding) tag).bramsKey;
+        }
+        if (hitBk != cur) {
+            synchronized (BRAMS_RENDER_LOCK) {
+                bv.D1(cur);
+                sPtrKey[slot] = null;
+                if (hitBk != null) {
+                    U0 u0 = sPtrU0[slot];
+                    if (u0 == null) {
+                        u0 = new U0(slot);
+                        sPtrU0[slot] = u0;
+                    }
+                    sPtrKey[slot] = hitBk;
+                    bv.y1(u0, hitBk);
+                }
+            }
+            bv.wakeUp();
+            inputView.invalidate();
+        }
+    }
+
+    public static void onKeyTouchUp(View inputView, int pointerId) {
+        int slot = (pointerId >= 0 && pointerId < 16) ? pointerId : 0;
+        com.brams.orig.P1.O0 cur = sPtrKey[slot];
+        sPtrKey[slot] = null;
+        BramsCanvasView bv = sLiveCanvas;
+        if (cur != null && bv != null) {
+            synchronized (BRAMS_RENDER_LOCK) {
+                bv.D1(cur);
+            }
+            bv.wakeUp();
+            if (inputView != null) inputView.invalidate();
+        }
+    }
+
+    public static void onKeyTouchCancelAll(View inputView) {
+        BramsCanvasView bv = sLiveCanvas;
+        if (bv == null) return;
+        synchronized (BRAMS_RENDER_LOCK) {
+            for (int i = 0; i < 16; i++) {
+                if (sPtrKey[i] != null) {
+                    bv.D1(sPtrKey[i]);
+                    sPtrKey[i] = null;
+                }
+            }
+        }
+        if (inputView != null) inputView.invalidate();
+    }
+
+    // =========================================================================
+    // 5. HEADER, UTILITY PANELS, LONG-PRESS POPUPS & SYSTEM NAV BAR
+    // =========================================================================
+
+    private static void stripKeyViewWrapper(View skv) {
+        skv.setTag(TAG_BRAMS_MUTATED, Boolean.TRUE);
+        if (skv.getBackground() != null) skv.setBackground(null);
+        if (Build.VERSION.SDK_INT >= 23 && skv.getForeground() != null) skv.setForeground(null);
+        if (Build.VERSION.SDK_INT >= 21 && skv.getClipToOutline()) skv.setClipToOutline(false);
+        View p = (skv.getParent() instanceof View) ? (View) skv.getParent() : null;
+        if (p != null) {
+            p.setTag(TAG_BRAMS_MUTATED, Boolean.TRUE);
+            View gp = (p.getParent() instanceof View) ? (View) p.getParent() : null;
+            if (gp != null) gp.setTag(TAG_BRAMS_MUTATED, Boolean.TRUE);
+        }
+    }
+
+    private static void stripStockContainers(ViewGroup root, ViewGroup cur, int depth) {
+        if (depth > 10) return;
+        if (cur == root && root.getBackground() != null) {
+            root.setBackground(null);
+        }
+        int rootW = root.getWidth();
+        for (int i = 0, n = cur.getChildCount(); i < n; i++) {
+            View c = cur.getChildAt(i);
+            if (c == null || BramsPrefs.isSoftKeyView(c)) continue;
+            if (c instanceof EditText) continue;
+            if (!(c instanceof TextView) && !(c instanceof ImageView)) {
+                String cls = c.getClass().getName();
+                if (cls.endsWith("CardView")) continue;
+                Drawable bg = c.getBackground();
+                if (bg != null && !(bg instanceof HeaderPillDrawable) && !(bg instanceof PopupCapDrawable)) {
+                    if ((c instanceof ViewGroup) || (bg instanceof ColorDrawable) || (rootW > 0 && c.getWidth() >= rootW * 0.65f)) {
+                        c.setBackground(null);
+                    }
+                }
+            }
+            if (c instanceof ViewGroup && !(c instanceof TextView)) {
+                stripStockContainers(root, (ViewGroup) c, depth + 1);
+            }
+        }
+    }
+
+    private static void styleHeaderTree(ViewGroup vg, q0 pal, float dp, int depth) {
+        if (depth > 10) return;
+        vg.setTag(TAG_BRAMS_MUTATED, Boolean.TRUE);
+        int txtCol = H1.b(pal) | 0xFF000000;
+        int iconCol = pal.r | 0xFF000000;
+
+        for (int i = 0, n = vg.getChildCount(); i < n; i++) {
+            View c = vg.getChildAt(i);
+            if (c == null || c.getVisibility() != View.VISIBLE) continue;
+
+            if (BramsPrefs.isSoftKeyView(c)) {
+                c.setTag(TAG_BRAMS_MUTATED, Boolean.TRUE);
+                if (c instanceof ViewGroup) restoreSoftKeyInnerAlpha((ViewGroup) c);
+                if (Build.VERSION.SDK_INT >= 23 && c.getForeground() != null) c.setForeground(null);
+                if (!(c.getBackground() instanceof HeaderPillDrawable)) {
+                    c.setBackground(new HeaderPillDrawable(c, false));
+                }
+                if (c instanceof ViewGroup) {
+                    styleHeaderInnerSoftKey((ViewGroup) c, txtCol, iconCol);
+                }
+                continue;
+            }
+
+            if (c instanceof TextView && !(c instanceof EditText)) {
+                setTextColorIfChanged((TextView) c, txtCol);
+                Drawable bg = c.getBackground();
+                if (bg != null && !(bg instanceof HeaderPillDrawable)) {
+                    c.setBackground(new HeaderPillDrawable(c, true));
+                }
+            } else if (c instanceof ImageView) {
+                setIconTintIfChanged((ImageView) c, iconCol);
+            } else if (c instanceof ViewGroup) {
+                Drawable bg = c.getBackground();
+                if (bg != null && !(bg instanceof HeaderPillDrawable)) {
+                    if (c.getHeight() > 0 && c.getHeight() <= 40f * dp && c.getWidth() < vg.getWidth() * 0.65f) {
+                        c.setBackground(new HeaderPillDrawable(c, true));
+                    } else {
+                        c.setBackground(null);
+                    }
+                }
+                styleHeaderTree((ViewGroup) c, pal, dp, depth + 1);
+            }
+        }
+    }
+
+    private static void styleHeaderInnerSoftKey(ViewGroup vg, int txtCol, int iconCol) {
+        for (int i = 0, n = vg.getChildCount(); i < n; i++) {
+            View c = vg.getChildAt(i);
+            if (c == null) continue;
+            if (c instanceof TextView) {
+                if (c.getAlpha() == 0f) c.setAlpha(1f);
+                setTextColorIfChanged((TextView) c, txtCol);
+            } else if (c instanceof ImageView) {
+                if (c.getAlpha() == 0f) c.setAlpha(1f);
+                setIconTintIfChanged((ImageView) c, iconCol);
+            } else if (c instanceof ViewGroup) {
+                if (c.getBackground() != null) c.setBackground(null);
+                styleHeaderInnerSoftKey((ViewGroup) c, txtCol, iconCol);
+            }
+        }
+    }
+
+    private static void styleUtilityPanelTree(ViewGroup vg, q0 pal, int depth) {
+        if (depth > 10) return;
+        vg.setTag(TAG_BRAMS_MUTATED, Boolean.TRUE);
+        int txtCol = H1.b(pal) | 0xFF000000;
+        int iconCol = pal.r | 0xFF000000;
+
+        for (int i = 0, n = vg.getChildCount(); i < n; i++) {
+            View c = vg.getChildAt(i);
+            if (c == null || c.getVisibility() != View.VISIBLE) continue;
+            if (c instanceof ViewGroup && BramsPrefs.isSoftKeyView(c)) {
+                restoreSoftKeyInnerAlpha((ViewGroup) c);
+            }
+            if (c instanceof EditText) {
+                setTextColorIfChanged((EditText) c, txtCol);
+                setHintColorIfChanged((EditText) c, (txtCol & 0x00FFFFFF) | 0x88000000);
+                continue;
+            }
+            if (c instanceof TextView) {
+                CharSequence cs = ((TextView) c).getText();
+                if (cs != null && cs.length() > 0 && Character.getType(Character.codePointAt(cs, 0)) != Character.OTHER_SYMBOL) {
+                    setTextColorIfChanged((TextView) c, txtCol);
+                }
+            } else if (c instanceof ImageView) {
+                float dp = c.getResources().getDisplayMetrics().density;
+                if (c.getWidth() <= 44f * dp && c.getHeight() <= 44f * dp) {
+                    String cls = c.getClass().getName();
+                    if (!cls.contains("Sticker") && !cls.contains("Gif")) {
+                        setIconTintIfChanged((ImageView) c, iconCol);
+                    }
+                }
+            } else if (c instanceof ViewGroup) {
+                Drawable bg = c.getBackground();
+                if (bg instanceof ColorDrawable && !c.getClass().getName().endsWith("CardView")) {
+                    c.setBackground(null);
+                }
+                styleUtilityPanelTree((ViewGroup) c, pal, depth + 1);
+            }
+        }
+    }
+
+    public static void onSoftKeyBind(View skv) {
+        if (skv == null) return;
+        Context ctx = skv.getContext();
+        ensurePrefs(ctx);
+        if (BramsPrefs.inPopupOrFloating(skv)) {
+            q0 pal = getActiveBramsPalette(ctx);
+            if (pal == null) return;
+            skv.setTag(TAG_BRAMS_MUTATED, Boolean.TRUE);
+            if (Build.VERSION.SDK_INT >= 23 && skv.getForeground() != null) skv.setForeground(null);
+            if (!(skv.getBackground() instanceof PopupCapDrawable)) {
+                skv.setBackground(new PopupCapDrawable(skv));
+            }
+            if (skv instanceof ViewGroup) {
+                restoreSoftKeyInnerAlpha((ViewGroup) skv);
+                boolean sel = skv.isPressed() || skv.isSelected();
+                int leg = (sel ? pal.o : pal.x) | 0xFF000000;
+                styleHeaderInnerSoftKey((ViewGroup) skv, leg, leg);
+            }
+        }
+    }
+
+    private static final class HeaderPillDrawable extends Drawable {
+        private final View view;
+        private final boolean alwaysSubtle;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        HeaderPillDrawable(View view, boolean alwaysSubtle) {
+            this.view = view;
+            this.alwaysSubtle = alwaysSubtle;
+        }
+
+        @Override
+        public void draw(Canvas canvas) {
+            boolean active = view.isPressed() || view.isSelected();
+            if (!active && !alwaysSubtle) return;
+            q0 pal = getActiveBramsPalette(view.getContext());
+            if (pal == null) return;
+            Rect b = getBounds();
+            float dp = view.getResources().getDisplayMetrics().density;
+            float r = Math.min(b.height() * 0.48f, 16f * dp);
+            paint.setColor(active ? d.F(0.22f, pal.b, pal.k) : (pal.v | 0xFF000000));
+            float inset = alwaysSubtle ? (1f * dp) : (3f * dp);
+            canvas.drawRoundRect(b.left + inset, b.top + inset, b.right - inset, b.bottom - inset, r, r, paint);
+        }
+
+        @Override public void setAlpha(int alpha) {}
+        @Override public void setColorFilter(ColorFilter cf) {}
+        @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
+        @Override public boolean isStateful() { return true; }
+        @Override protected boolean onStateChange(int[] state) { invalidateSelf(); return true; }
+    }
+
+    private static final class PopupCapDrawable extends Drawable {
+        private final View view;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        PopupCapDrawable(View view) { this.view = view; }
+
+        @Override
+        public void draw(Canvas canvas) {
+            q0 pal = getActiveBramsPalette(view.getContext());
+            if (pal == null) return;
+            Rect b = getBounds();
+            float dp = view.getResources().getDisplayMetrics().density;
+            boolean sel = view.isPressed() || view.isSelected();
+            paint.setColor((sel ? pal.k : pal.v) | 0xFF000000);
+            float ix = 2f * dp;
+            float r = 7f * dp;
+            canvas.drawRoundRect(b.left + ix, b.top + ix, b.right - ix, b.bottom - ix, r, r, paint);
+            if (view instanceof ViewGroup) {
+                int leg = (sel ? pal.o : pal.x) | 0xFF000000;
+                styleHeaderInnerSoftKey((ViewGroup) view, leg, leg);
+            }
+        }
+
+        @Override public void setAlpha(int alpha) {}
+        @Override public void setColorFilter(ColorFilter cf) {}
+        @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
+        @Override public boolean isStateful() { return true; }
+        @Override protected boolean onStateChange(int[] state) { invalidateSelf(); return true; }
+    }
+
+    private static void syncImeNavigationBar(View inputView, q0 pal) {
+        try {
+            int navCol = "amoled".equals(sThemeMode) ? 0xFF000000 : (pal.b | 0xFF000000);
+            View root = inputView.getRootView();
+            if (root instanceof ViewGroup && root != inputView) {
+                paintNavBarFrame((ViewGroup) root, navCol, 0);
+            }
+            if (navCol == sLastNavColor) return;
+            Window win = BramsPrefs.findImeWindow(inputView);
+            if (win != null) {
+                win.setNavigationBarColor(navCol);
+                if (Build.VERSION.SDK_INT >= 29) {
+                    win.setNavigationBarContrastEnforced(false);
+                }
+                View decor = win.getDecorView();
+                if (decor != null && Build.VERSION.SDK_INT >= 26) {
+                    int vis = decor.getSystemUiVisibility();
+                    if (!pal.a && !"amoled".equals(sThemeMode)) {
+                        vis |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+                    } else {
+                        vis &= ~View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+                    }
+                    decor.setSystemUiVisibility(vis);
+                }
+                sLastNavColor = navCol;
+            }
+        } catch (Throwable ignore) {}
+    }
+
+    private static void paintNavBarFrame(ViewGroup vg, int navCol, int depth) {
+        if (depth > 5) return;
+        for (int i = 0, n = vg.getChildCount(); i < n; i++) {
+            View c = vg.getChildAt(i);
+            if (c == null) continue;
+            String cls = c.getClass().getName();
+            if (cls.endsWith("NavigationBarFrame")) {
+                setBgColorIfChanged(c, navCol);
+                return;
+            }
+            if (c instanceof ViewGroup && !cls.endsWith(".InputView")) {
+                paintNavBarFrame((ViewGroup) c, navCol, depth + 1);
+            }
+        }
+    }
+
+    // =========================================================================
+    // 6. THREAD-SAFE, SINGLE-WORKER LIFO THUMBNAIL SNAPSHOT ENGINE
+    // =========================================================================
+
+    public static String buildThumbKey(String themeId, String modeStr, String shapeId, int widthPx) {
+        int bucketW = Math.max(224, Math.min(320, (widthPx / 16) * 16));
+        return themeId + "|" + modeStr + "|" + effectiveKeycapIdForTheme(themeId, shapeId) + "|" + bucketW;
+    }
+
+    public static Bitmap getCachedThumb(String key) {
+        synchronized (sThumbCache) {
+            return sThumbCache.get(key);
+        }
+    }
+
+    private static void putCachedThumb(String key, Bitmap bmp) {
+        if (bmp == null) return;
+        synchronized (sThumbCache) {
+            Bitmap old = sThumbCache.put(key, bmp);
+            if (old != null) sThumbBytes -= old.getByteCount();
+            sThumbBytes += bmp.getByteCount();
+            while (sThumbBytes > MAX_THUMB_BYTES && !sThumbCache.isEmpty()) {
+                String eldest = sThumbCache.keySet().iterator().next();
+                Bitmap rem = sThumbCache.remove(eldest);
+                if (rem != null) sThumbBytes -= rem.getByteCount();
+            }
+        }
+    }
+
+    private static Handler mainHandler() {
+        Handler h = sMainHandler;
+        if (h == null) {
+            h = new Handler(Looper.getMainLooper());
+            sMainHandler = h;
+        }
+        return h;
+    }
+
+    private static void ensureThumbWorkerLocked() {
+        if (sThumbWorkerStarted) return;
+        sThumbWorkerStarted = true;
+        Thread t = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND);
+                } catch (Throwable ignore) {}
+                while (true) {
+                    ThumbTask task;
+                    synchronized (sThumbQueue) {
+                        while (sThumbQueue.isEmpty()) {
+                            try {
+                                sThumbQueue.wait();
+                            } catch (InterruptedException ie) {
+                                return;
+                            }
+                        }
+                        // LIFO pop: render the most recently scrolled-into-view card first!
+                        task = sThumbQueue.remove(sThumbQueue.size() - 1);
+                    }
+                    try {
+                        if (getCachedThumb(task.key) == null) {
+                            Bitmap bmp = renderRealBramsThumbnail(
+                                    task.appCtx, task.themeId, task.modeStr, task.shapeId, task.widthPx);
+                            if (bmp != null) {
+                                putCachedThumb(task.key, bmp);
+                            }
+                        }
+                    } catch (Throwable ignore) {
+                    } finally {
+                        if (!task.callbacks.isEmpty()) {
+                            final ArrayList<Runnable> cbs = task.callbacks;
+                            mainHandler().post(new Runnable() {
+                                @Override
+                                public void run() {
+                                    for (int i = 0, n = cbs.size(); i < n; i++) {
+                                        Runnable r = cbs.get(i);
+                                        if (r != null) r.run();
+                                    }
+                                }
+                            });
+                        }
+                    }
+                }
+            }
+        }, "brams-thumb");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    public static void requestThumbAsync(
+            final Context ctx, final String themeId, final String modeStr,
+            final String shapeId, final int widthPx, final Runnable onReadyUi) {
+        final String key = buildThumbKey(themeId, modeStr, shapeId, widthPx);
+        if (getCachedThumb(key) != null) {
+            if (onReadyUi != null) onReadyUi.run();
+            return;
+        }
+        final Context appCtx = ctx.getApplicationContext() != null ? ctx.getApplicationContext() : ctx;
+        synchronized (sThumbQueue) {
+            ensureThumbWorkerLocked();
+            for (int i = sThumbQueue.size() - 1; i >= 0; i--) {
+                ThumbTask existing = sThumbQueue.get(i);
+                if (existing.key.equals(key)) {
+                    if (onReadyUi != null && existing.callbacks.size() < 4) {
+                        existing.callbacks.add(onReadyUi);
+                    }
+                    // Promote to top of LIFO stack
+                    sThumbQueue.remove(i);
+                    sThumbQueue.add(existing);
+                    sThumbQueue.notifyAll();
+                    return;
+                }
+            }
+            if (sThumbQueue.size() >= MAX_PENDING_THUMBS) {
+                // Drop oldest scrolled-past request so offscreen cards never waste CPU/RAM!
+                sThumbQueue.remove(0);
+            }
+            sThumbQueue.add(new ThumbTask(appCtx, key, themeId, modeStr, shapeId, widthPx, onReadyUi));
+            sThumbQueue.notifyAll();
+        }
+    }
+
+    /**
+     * Thread-safe, memory-bounded thumbnail renderer reusing a single offscreen P1.a1 instance
+     * under BRAMS_RENDER_LOCK and evicting non-active S0 procedural textures immediately after draw!
+     */
+    public static Bitmap renderRealBramsThumbnail(
+            Context ctx, String themeId, String modeStr, String shapeId, int widthPx) {
+        synchronized (BRAMS_RENDER_LOCK) {
+            Context bCtx = BramsResContext.wrap(ctx);
+            q0 pal = resolveBramsPalette(ctx, themeId, modeStr);
+            if (pal == null) return null;
+
+            warmPaletteTexturesLocked(pal);
+
+            a1 preview = sSharedThumbView;
+            if (preview == null) {
+                preview = new a1(bCtx, true);
+                preview.setLayerType(View.LAYER_TYPE_NONE, null);
+                g1.a.getClass();
+                preview.setLayout(g1.B(false, false));
+                preview.setPreviewToolbar(false);
+                preview.setHeightPercent(80);
+                preview.setSpaceLabel("Brams");
+                Typeface tf = BramsResContext.getBrandTypeface(ctx);
+                if (tf != null) preview.setBrandTypeface(tf);
+                sSharedThumbView = preview;
+            }
+
+            preview.setThemeWave(false);
+            preview.W4 = null;
+            preview.l0 = null;
+            preview.setPalette(pal);
+
+            String effShape = effectiveKeycapIdForTheme(themeId, shapeId);
+            W.j.getClass();
+            W wObj = com.brams.orig.Q2.d.q(effShape);
+            if (wObj != null) preview.setCapShape(wObj);
+
+            preview.setRgbMode("supimpa".equals(themeId) ? "cycle" : "off");
+            preview.setBacklight(0.5f);
+            preview.setCopperWear("eanasir".equals(themeId));
+            preview.setBloodWear("keybill".equals(themeId));
+            preview.setGardenWear("garden".equals(themeId));
+            preview.setWearDemo((preview.getCopperWear() || preview.getBloodWear() || preview.getGardenWear()) ? Float.valueOf(0.6f) : null);
+
+            int renderW = Math.max(224, Math.min(320, (widthPx / 16) * 16));
+            preview.measure(
+                    View.MeasureSpec.makeMeasureSpec(renderW, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            int mw = Math.max(1, preview.getMeasuredWidth());
+            int mh = Math.max(1, preview.getMeasuredHeight());
+            preview.layout(0, 0, mw, mh);
+
+            // Compact ARGB_8888 (~230KB/card) preserves 100% authentic ALPHA_8 glow (Supimpa) & ADD blend (Supimpa 2.0)!
+            Bitmap bmp = Bitmap.createBitmap(mw, mh, Bitmap.Config.ARGB_8888);
+            Canvas c = new Canvas(bmp);
+            c.drawColor(pal.b | 0xFF000000);
+            preview.draw(c);
+
+            if (pal.I || pal.H) {
+                preview.X2.clear();
+            }
+            preview.W2.clear();
+
+            // Evict thumbnail procedural textures so ONLY the active live theme's textures stay in RAM!
+            q0 activePal = getActiveBramsPalette(ctx);
+            retainTexturesForPaletteLocked(activePal);
+            return bmp;
+        }
+    }
+}

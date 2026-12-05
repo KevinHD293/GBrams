@@ -1,0 +1,313 @@
+package com.bramsgboard.mod;
+
+import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Rect;
+import android.os.PowerManager;
+import android.os.SystemClock;
+import android.view.MotionEvent;
+import android.view.View;
+import com.brams.orig.L1.q0;
+import com.brams.orig.P1.a1;
+import java.lang.ref.WeakReference;
+import java.util.ArrayList;
+
+/**
+ * Thread-safe, battery-aware subclass of Brams's literal KeyboardView (com.brams.orig.P1.a1).
+ *
+ * IMPORTANT ART LINKAGE INVARIANT:
+ * com.brams.orig.P1.a1 declares its own methods (onDraw, setPalette, onAttachedToWindow,
+ * onDetachedFromWindow, onWindowVisibilityChanged, onMeasure, onLayout, onTouchEvent, etc.)
+ * as `public final` in classes10.dex. Therefore BramsCanvasView ONLY overrides non-final
+ * android.view.View methods that P1.a1 does NOT define (draw, dispatchTouchEvent, invalidate,
+ * postInvalidate*, post*, removeCallbacks, getGlobalVisibleRect) and uses addOnAttachStateChangeListener
+ * for detach cleanup!
+ */
+public final class BramsCanvasView extends a1 {
+    public static final long IDLE_SLEEP_NORMAL_MS = 3000L;
+    public static final long IDLE_SLEEP_POWERSAVE_MS = 1000L;
+    public static final long SPRING_ACTIVE_WINDOW_MS = 1200L;
+    public static final long MIN_CONT_DELAY_NORMAL_MS = 42L;    // ~24 FPS smooth ambient RGB
+    public static final long MIN_CONT_DELAY_POWERSAVE_MS = 66L; // ~15 FPS in Battery Saver
+
+    private WeakReference<View> hostViewRef;
+    private final ArrayList<Runnable> mTrackedCallbacks = new ArrayList<Runnable>(6);
+    private volatile long mLastActiveUptimeMs;
+    private volatile boolean mPaused;
+    private PowerManager mPowerManager;
+    private long mLastPowerCheckMs;
+    private boolean mCachedPowerSave;
+
+    public BramsCanvasView(Context context) {
+        super(BramsResContext.wrap(context), true);
+        setLayerType(View.LAYER_TYPE_NONE, null);
+        long now = SystemClock.uptimeMillis();
+        this.mLastActiveUptimeMs = now;
+        this.B3 = now;
+        try {
+            this.mPowerManager = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
+        } catch (Throwable ignore) {}
+
+        addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override
+            public void onViewAttachedToWindow(View v) {
+                mPaused = false;
+                long t = SystemClock.uptimeMillis();
+                mLastActiveUptimeMs = t;
+                B3 = t;
+            }
+
+            @Override
+            public void onViewDetachedFromWindow(View v) {
+                if (resolveHost() == null) {
+                    pauseAndReleaseTransient();
+                }
+            }
+        });
+    }
+
+    public static boolean shouldAllowContinuousFrame(long nowUptimeMs, long lastActiveUptimeMs, boolean powerSaveMode) {
+        long limit = powerSaveMode ? IDLE_SLEEP_POWERSAVE_MS : IDLE_SLEEP_NORMAL_MS;
+        long dt = nowUptimeMs - lastActiveUptimeMs;
+        return dt <= limit;
+    }
+
+    public static long clampContinuousDelayMs(long requestedDelayMs, boolean powerSaveMode) {
+        long minDelay = powerSaveMode ? MIN_CONT_DELAY_POWERSAVE_MS : MIN_CONT_DELAY_NORMAL_MS;
+        return requestedDelayMs < minDelay ? minDelay : requestedDelayMs;
+    }
+
+    /**
+     * Safely applies a Brams palette under BRAMS_RENDER_LOCK without overriding P1.a1's final setPalette(q0):
+     * recycles any previous in-flight wave bitmap (preventing OOM on rapid taps) and clears stale ALPHA_8
+     * glow bitmaps when leaving translucent/wear themes (e.g. supimpa).
+     */
+    public static void applyPaletteLocked(a1 view, q0 pal) {
+        if (view == null || pal == null) return;
+        synchronized (BramsThemes.BRAMS_RENDER_LOCK) {
+            q0 prev = view.e0;
+            Bitmap prevWave = view.W4;
+            if (prevWave != null) {
+                view.W4 = null;
+            }
+            if (prev != null && (prev.I || prev.H) && (!pal.I && !pal.H)) {
+                view.X2.clear();
+            }
+            long now = SystemClock.uptimeMillis();
+            view.B3 = now;
+            if (view instanceof BramsCanvasView) {
+                BramsCanvasView bcv = (BramsCanvasView) view;
+                bcv.mPaused = false;
+                bcv.mLastActiveUptimeMs = now;
+            }
+            view.setPalette(pal);
+            if (prevWave != null && prevWave != view.W4 && !prevWave.isRecycled()) {
+                try { prevWave.recycle(); } catch (Throwable ignore) {}
+            }
+        }
+    }
+
+    private boolean isPowerSaveActive(long nowMs) {
+        if (nowMs - mLastPowerCheckMs > 3000L) {
+            mLastPowerCheckMs = nowMs;
+            PowerManager pm = mPowerManager;
+            if (pm != null) {
+                try {
+                    mCachedPowerSave = pm.isPowerSaveMode();
+                } catch (Throwable ignore) {}
+            }
+        }
+        return mCachedPowerSave;
+    }
+
+    public void setHostView(View host) {
+        View cur = resolveHost();
+        if (cur != host) {
+            this.hostViewRef = host != null ? new WeakReference<View>(host) : null;
+        }
+        this.mPaused = false;
+    }
+
+    private View resolveHost() {
+        return hostViewRef != null ? hostViewRef.get() : null;
+    }
+
+    private boolean isVisibleForAnimation() {
+        if (mPaused) return false;
+        View h = resolveHost();
+        if (h != null && h != this) {
+            return h.isAttachedToWindow() && h.getWindowVisibility() == View.VISIBLE && h.isShown();
+        }
+        return isAttachedToWindow() && getWindowVisibility() == View.VISIBLE && isShown();
+    }
+
+    /** Wakes the renderer immediately on touch, key event, or preference change. */
+    public void wakeUp() {
+        long now = SystemClock.uptimeMillis();
+        this.mPaused = false;
+        this.mLastActiveUptimeMs = now;
+        this.B3 = now;
+        invalidate();
+    }
+
+    /** Stops all timers/animations and releases transient wave/shadow bitmaps when keyboard hides. */
+    public void pauseAndReleaseTransient() {
+        this.mPaused = true;
+        this.mLastActiveUptimeMs = 0L;
+        cancelTrackedCallbacks();
+        synchronized (BramsThemes.BRAMS_RENDER_LOCK) {
+            this.l0 = null;
+            this.o0 = false;
+            Bitmap waveBmp = this.W4;
+            this.W4 = null;
+            if (waveBmp != null && !waveBmp.isRecycled()) {
+                try { waveBmp.recycle(); } catch (Throwable ignore) {}
+            }
+        }
+    }
+
+    private void trackCallback(Runnable action) {
+        if (action == null) return;
+        synchronized (mTrackedCallbacks) {
+            if (!mTrackedCallbacks.contains(action) && mTrackedCallbacks.size() < 16) {
+                mTrackedCallbacks.add(action);
+            }
+        }
+    }
+
+    public void cancelTrackedCallbacks() {
+        View h = resolveHost();
+        synchronized (mTrackedCallbacks) {
+            for (int i = 0, n = mTrackedCallbacks.size(); i < n; i++) {
+                Runnable r = mTrackedCallbacks.get(i);
+                if (r != null) {
+                    super.removeCallbacks(r);
+                    if (h != null && h != this) {
+                        h.removeCallbacks(r);
+                    }
+                }
+            }
+            mTrackedCallbacks.clear();
+        }
+    }
+
+    @Override
+    public void draw(Canvas canvas) {
+        synchronized (BramsThemes.BRAMS_RENDER_LOCK) {
+            super.draw(canvas);
+        }
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent event) {
+        if (event != null) {
+            long now = SystemClock.uptimeMillis();
+            this.mPaused = false;
+            this.mLastActiveUptimeMs = now;
+            this.B3 = now;
+        }
+        return super.dispatchTouchEvent(event);
+    }
+
+    @Override
+    public void invalidate() {
+        if (mPaused) return;
+        super.invalidate();
+        View h = resolveHost();
+        if (h != null && h != this) {
+            h.invalidate();
+        }
+    }
+
+    @Override
+    public void postInvalidate() {
+        if (mPaused) return;
+        super.postInvalidate();
+        View h = resolveHost();
+        if (h != null && h != this) {
+            h.postInvalidate();
+        }
+    }
+
+    @Override
+    public void postInvalidateOnAnimation() {
+        if (!isVisibleForAnimation()) return;
+        long now = SystemClock.uptimeMillis();
+        boolean ps = isPowerSaveActive(now);
+        boolean activeAnim = (now - mLastActiveUptimeMs <= SPRING_ACTIVE_WINDOW_MS)
+                || this.W4 != null
+                || this.l0 != null
+                || !this.p.isEmpty();
+        if (!activeAnim && !shouldAllowContinuousFrame(now, mLastActiveUptimeMs, ps)) {
+            return;
+        }
+        super.postInvalidateOnAnimation();
+        View h = resolveHost();
+        if (h != null && h != this) {
+            h.postInvalidateOnAnimation();
+        }
+    }
+
+    @Override
+    public void postInvalidateDelayed(long delayMilliseconds) {
+        if (!isVisibleForAnimation()) return;
+        long now = SystemClock.uptimeMillis();
+        boolean ps = isPowerSaveActive(now);
+        if (!shouldAllowContinuousFrame(now, mLastActiveUptimeMs, ps)) {
+            return;
+        }
+        long clamped = clampContinuousDelayMs(delayMilliseconds, ps);
+        super.postInvalidateDelayed(clamped);
+        View h = resolveHost();
+        if (h != null && h != this) {
+            h.postInvalidateDelayed(clamped);
+        }
+    }
+
+    @Override
+    public boolean post(Runnable action) {
+        if (action == null || mPaused) return false;
+        trackCallback(action);
+        View h = resolveHost();
+        if (h != null && h != this && h.isAttachedToWindow()) {
+            return h.post(action);
+        }
+        return super.post(action);
+    }
+
+    @Override
+    public boolean postDelayed(Runnable action, long delayMillis) {
+        if (action == null || !isVisibleForAnimation()) return false;
+        long now = SystemClock.uptimeMillis();
+        boolean ps = isPowerSaveActive(now);
+        // Block eternal 300ms R3/C3 RGB polling loops when keyboard is idle!
+        if (delayMillis >= 40L && delayMillis <= 400L && !shouldAllowContinuousFrame(now, mLastActiveUptimeMs, ps)) {
+            return false;
+        }
+        trackCallback(action);
+        View h = resolveHost();
+        if (h != null && h != this && h.isAttachedToWindow()) {
+            return h.postDelayed(action, delayMillis);
+        }
+        return super.postDelayed(action, delayMillis);
+    }
+
+    @Override
+    public boolean removeCallbacks(Runnable action) {
+        View h = resolveHost();
+        if (h != null && h != this) {
+            h.removeCallbacks(action);
+        }
+        return super.removeCallbacks(action);
+    }
+
+    @Override
+    public boolean getGlobalVisibleRect(Rect r, android.graphics.Point globalOffset) {
+        View h = resolveHost();
+        if (h != null && h != this && h.isShown()) {
+            return h.getGlobalVisibleRect(r, globalOffset);
+        }
+        return super.getGlobalVisibleRect(r, globalOffset);
+    }
+}

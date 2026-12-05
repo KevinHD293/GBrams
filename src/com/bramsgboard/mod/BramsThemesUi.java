@@ -1,0 +1,1020 @@
+package com.bramsgboard.mod;
+
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.Rect;
+import android.graphics.RectF;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.text.Editable;
+import android.text.TextWatcher;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewParent;
+import android.view.ViewTreeObserver;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import com.brams.orig.L1.q0;
+import com.brams.orig.P1.O0;
+import com.brams.orig.P1.U0;
+import com.brams.orig.P1.g1;
+import com.brams.orig.P1.x0;
+import java.util.ArrayList;
+import java.util.Locale;
+
+/**
+ * Tab 1 ("Giao diện") & Push Sub-Page ("Định dạng khung & Ký tự") of GBrams 1.0.2.
+ * Redesigned to strict Apple Human Interface Guidelines (iOS 17/18 Inset Grouped Settings).
+ */
+public final class BramsThemesUi {
+    private static final int MATCH = -1;
+    private static final int WRAP = -2;
+    public static final int INITIAL_BATCH_SIZE = 24;
+
+    private BramsThemesUi() {}
+
+    public static int computeNextBatchSize(int currentShown, int totalMatched, String collId, String query) {
+        if (totalMatched <= 0) return 0;
+        boolean hasFilter = (collId != null && !"all".equals(collId))
+                || (query != null && !query.trim().isEmpty());
+        if (hasFilter) {
+            return Math.min(totalMatched, Math.max(currentShown + INITIAL_BATCH_SIZE * 2, 48));
+        }
+        return Math.min(totalMatched, currentShown + INITIAL_BATCH_SIZE);
+    }
+
+    /** Standalone Apple HIG Theme Studio fallback if Gboard's ThemeListingFragment is ever inflated directly. */
+    public static View createStandaloneThemesScrollView(final Context ctx) {
+        BramsSound.warmUp(ctx);
+        BramsThemes.ensurePrefs(ctx);
+        BramsEffects.ensurePrefs(ctx);
+        final AppleHigUi.HigPalette p = AppleHigUi.HigPalette.fromContext(ctx);
+
+        final ScrollView scroll = new ScrollView(ctx);
+        scroll.setBackgroundColor(p.bg);
+        scroll.setFillViewport(true);
+
+        LinearLayout outer = new LinearLayout(ctx);
+        outer.setOrientation(LinearLayout.VERTICAL);
+        int side = p.px(16);
+        outer.setPadding(side, p.px(10), side, p.px(28));
+
+        LinearLayout navCard = AppleHigUi.createInsetCard(p);
+        AppleHigUi.addNavigationRow(
+                p, navCard, AppleHigUi.IOS_BLUE, AppleHigUi.ICON_SLIDERS,
+                "Mở toàn bộ Cài đặt GBrams",
+                "Cảm giác gõ, Ánh sáng RGB & Bàn phím",
+                null,
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        Intent it = new Intent(ctx, BramsSettingsActivity.class);
+                        it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                        ctx.startActivity(it);
+                    }
+                });
+        AppleHigUi.mountInsetCard(p, outer, navCard);
+
+        populateThemesHost(null, p, BramsPrefs.get(ctx), outer, null);
+        scroll.addView(outer, new FrameLayout.LayoutParams(MATCH, WRAP));
+        return scroll;
+    }
+
+    public static void populateThemesTab(final BramsSettingsActivity act, LinearLayout host) {
+        final AppleHigUi.HigPalette p = act.hig;
+        final LinearLayout sticky = act.prepareStickyTop();
+        boolean isLiquid = BramsThemes.isLiquidEngine(act);
+
+        // Pinned top 2-way Appearance Engine Switcher: Brams | Liquid
+        LinearLayout switcherWrap = new LinearLayout(act);
+        switcherWrap.setOrientation(LinearLayout.VERTICAL);
+        switcherWrap.setPadding(p.px(16), p.px(2), p.px(16), p.px(isLiquid ? 8 : 4));
+
+        int initIdx = BramsThemes.engineIndexForId(BramsThemes.getAppearanceEngine(act));
+        LinearLayout engineSeg = AppleHigUi.createSegmentedControl(
+                p, BramsThemes.ENGINE_LABELS, initIdx,
+                new AppleHigUi.SegmentListener() {
+                    @Override
+                    public void onSelect(int index) {
+                        String nextId = BramsThemes.ENGINE_IDS[index];
+                        if (!nextId.equals(BramsThemes.getAppearanceEngine(act))) {
+                            BramsThemes.setAppearanceEngine(act, nextId);
+                            act.refreshCurrentTab();
+                        }
+                    }
+                });
+        switcherWrap.addView(engineSeg, new LinearLayout.LayoutParams(MATCH, WRAP));
+        sticky.addView(switcherWrap, new LinearLayout.LayoutParams(MATCH, WRAP));
+
+        if (isLiquid) {
+            View sep = new View(act);
+            sep.setBackgroundColor(p.separator);
+            sticky.addView(sep, new LinearLayout.LayoutParams(MATCH, Math.max(1, Math.round(p.dp * 0.55f))));
+            act.setLiquidBackdropActive(true);
+            LiquidThemesUi.populateLiquidTab(act, host);
+        } else {
+            act.setLiquidBackdropActive(false);
+            populateThemesHost(act, p, act.sp, host, sticky);
+        }
+    }
+
+    private static BramsCanvasView createInteractivePreviewCard(
+            final AppleHigUi.HigPalette p, LinearLayout host,
+            String themeId, String modeStr, final TextView[] metaOut, boolean pinnedDock) {
+        final Context ctx = p.ctx;
+        if (!pinnedDock) {
+            AppleHigUi.addSectionHeader(p, host, "Xem trước trực tiếp");
+        }
+
+        LinearLayout outerWrap = host;
+        if (pinnedDock) {
+            outerWrap = new LinearLayout(ctx);
+            outerWrap.setOrientation(LinearLayout.VERTICAL);
+            outerWrap.setPadding(p.px(16), p.px(2), p.px(16), p.px(8));
+            host.addView(outerWrap, new LinearLayout.LayoutParams(MATCH, WRAP));
+        }
+
+        LinearLayout liveCard = AppleHigUi.createInsetCard(p);
+        liveCard.setPadding(p.px(8), p.px(8), p.px(8), p.px(7));
+
+        FrameLayout previewClip = new FrameLayout(ctx);
+        GradientDrawable pClipBg = new GradientDrawable();
+        pClipBg.setCornerRadius(p.dp * 9f);
+        pClipBg.setColor(0x00000000);
+        previewClip.setBackground(pClipBg);
+        previewClip.setClipToOutline(true);
+
+        final BramsCanvasView livePreview = new BramsCanvasView(ctx);
+        g1.a.getClass();
+        livePreview.setLayout(g1.B(false, false));
+        livePreview.setPreviewToolbar(false);
+        livePreview.setHeightPercent(pinnedDock ? 76 : 82);
+        livePreview.setSpaceLabel("GBrams");
+        BramsThemes.applySettingsToBramsView(ctx, livePreview, themeId, modeStr, false);
+        attachInteractivePreviewTouch(ctx, livePreview);
+
+        previewClip.addView(livePreview, new FrameLayout.LayoutParams(MATCH, WRAP));
+        liveCard.addView(previewClip, new LinearLayout.LayoutParams(MATCH, WRAP));
+
+        String caption = pinnedDock
+                ? ("Xem trước trực tiếp  ·  " + BramsThemes.summaryText(ctx))
+                : BramsThemes.summaryText(ctx);
+        TextView liveMeta = AppleHigUi.label(ctx, caption, 11.5f, p.secondaryLabel, 0);
+        liveMeta.setSingleLine(true);
+        liveMeta.setGravity(Gravity.CENTER);
+        liveMeta.setPadding(0, p.px(6), 0, p.px(1));
+        liveCard.addView(liveMeta, new LinearLayout.LayoutParams(MATCH, WRAP));
+        if (metaOut != null && metaOut.length > 0) metaOut[0] = liveMeta;
+
+        if (pinnedDock) {
+            outerWrap.addView(liveCard, new LinearLayout.LayoutParams(MATCH, WRAP));
+            View sep = new View(ctx);
+            sep.setBackgroundColor(p.separator);
+            host.addView(sep, new LinearLayout.LayoutParams(MATCH, Math.max(1, Math.round(p.dp * 0.55f))));
+        } else {
+            AppleHigUi.mountInsetCard(p, outerWrap, liveCard);
+        }
+        return livePreview;
+    }
+
+    private static void populateThemesHost(
+            final BramsSettingsActivity actOrNull,
+            final AppleHigUi.HigPalette p,
+            final SharedPreferences sp,
+            final LinearLayout host,
+            final LinearLayout existingStickyOrNull) {
+        final Context ctx = p.ctx;
+        final float dp = p.dp;
+
+        final String[] selectedTheme = {BramsThemes.getThemeId(ctx)};
+        final String[] selectedMode = {BramsThemes.getThemeMode(ctx)};
+        final String[] selectedShape = {BramsThemes.getKeycapId(ctx)};
+        final String[] selectedColl = {"all"};
+        final String[] searchQuery = {""};
+        final ArrayList<ThemeCardHolder> activeCards = new ArrayList<ThemeCardHolder>(240);
+
+        // 1. Live Interactive 3D Keyboard Preview (pinned in BramsSettingsActivity.stickyTopHost above ScrollView!)
+        final boolean isPinned = (actOrNull != null);
+        final LinearLayout previewTarget = isPinned
+                ? (existingStickyOrNull != null ? existingStickyOrNull : actOrNull.prepareStickyTop())
+                : host;
+        final TextView[] metaRef = new TextView[1];
+        final BramsCanvasView livePreview = createInteractivePreviewCard(
+                p, previewTarget, selectedTheme[0], selectedMode[0], metaRef, isPinned);
+
+        final Runnable syncLivePreview = new Runnable() {
+            @Override
+            public void run() {
+                BramsThemes.applySettingsToBramsView(ctx, livePreview, selectedTheme[0], selectedMode[0], true);
+                livePreview.invalidate();
+                if (metaRef[0] != null) {
+                    metaRef[0].setText(isPinned
+                            ? ("Xem trước trực tiếp  ·  " + BramsThemes.summaryText(ctx))
+                            : BramsThemes.summaryText(ctx));
+                }
+            }
+        };
+
+        final Runnable invalidateVisibleThumbs = new Runnable() {
+            @Override
+            public void run() {
+                for (int i = 0; i < activeCards.size(); i++) {
+                    activeCards.get(i).thumb.onParamsChanged(selectedMode[0], selectedShape[0]);
+                }
+            }
+        };
+
+        // 2. Unified Display Mode + Keycap Profile + Push Frame/Typography Card (Apple HIG Inset Grouped)
+        AppleHigUi.addSectionHeader(p, host, "Hiển thị & Kiểu dáng phím");
+        LinearLayout styleCard = AppleHigUi.createInsetCard(p);
+
+        // 2a. 4-Segment Apple UISegmentedControl: Tự động | Sáng | Tối | OLED
+        LinearLayout modeBox = new LinearLayout(ctx);
+        modeBox.setOrientation(LinearLayout.VERTICAL);
+        modeBox.setPadding(p.px(16f), p.px(11f), p.px(14f), p.px(12f));
+        TextView modeTitle = AppleHigUi.label(ctx, "Chế độ sáng / tối", 15f, p.label, 0);
+        modeTitle.setPadding(0, 0, 0, p.px(8f));
+        modeBox.addView(modeTitle);
+
+        int initModeIdx = 0;
+        for (int i = 0; i < BramsThemes.MODE_IDS.length; i++) {
+            if (BramsThemes.MODE_IDS[i].equals(selectedMode[0])) {
+                initModeIdx = i;
+                break;
+            }
+        }
+        LinearLayout modeSeg = AppleHigUi.createSegmentedControl(
+                p, BramsThemes.MODE_LABELS_VI, initModeIdx,
+                new AppleHigUi.SegmentListener() {
+                    @Override
+                    public void onSelect(int index) {
+                        selectedMode[0] = BramsThemes.MODE_IDS[index];
+                        BramsThemes.setThemeMode(ctx, selectedMode[0]);
+                        syncLivePreview.run();
+                        invalidateVisibleThumbs.run();
+                    }
+                });
+        modeBox.addView(modeSeg, new LinearLayout.LayoutParams(MATCH, WRAP));
+        styleCard.addView(modeBox, new LinearLayout.LayoutParams(MATCH, WRAP));
+
+        // 2b. 18 Authentic Keycap Profiles (Horizontal Apple Pill Strip)
+        AppleHigUi.addInsetSeparator(p, styleCard, false);
+        LinearLayout shapeBox = new LinearLayout(ctx);
+        shapeBox.setOrientation(LinearLayout.VERTICAL);
+        shapeBox.setPadding(0, p.px(10f), 0, p.px(11f));
+
+        TextView shapeTitle = AppleHigUi.label(ctx, "Dáng nắp phím (18 kiểu)", 15f, p.label, 0);
+        shapeTitle.setPadding(p.px(16f), 0, p.px(16f), p.px(8f));
+        shapeBox.addView(shapeTitle);
+
+        HorizontalScrollView shapeScroll = new HorizontalScrollView(ctx);
+        shapeScroll.setHorizontalScrollBarEnabled(false);
+        shapeScroll.setClipToPadding(false);
+        shapeScroll.setPadding(p.px(16f), 0, p.px(16f), 0);
+
+        LinearLayout shapeRow = new LinearLayout(ctx);
+        shapeRow.setOrientation(LinearLayout.HORIZONTAL);
+        final int shapeCount = BramsThemeCatalog.SHAPE_IDS.length;
+        final TextView[] shapeBtns = new TextView[shapeCount];
+
+        final Runnable refreshShapeUi = new Runnable() {
+            @Override
+            public void run() {
+                for (int i = 0; i < shapeCount; i++) {
+                    boolean sel = BramsThemeCatalog.SHAPE_IDS[i].equals(selectedShape[0]);
+                    GradientDrawable bg = new GradientDrawable();
+                    bg.setCornerRadius(dp * 16f);
+                    bg.setColor(sel ? p.blue : p.tertiary);
+                    shapeBtns[i].setBackground(bg);
+                    shapeBtns[i].setTextColor(sel ? 0xFFFFFFFF : p.label);
+                    shapeBtns[i].setTypeface(Typeface.create(sel ? "sans-serif-medium" : "sans-serif", Typeface.NORMAL));
+                }
+            }
+        };
+
+        for (int i = 0; i < shapeCount; i++) {
+            final String sid = BramsThemeCatalog.SHAPE_IDS[i];
+            TextView btn = AppleHigUi.label(ctx, BramsThemeCatalog.SHAPE_NAMES[i], 13f, p.label, 0);
+            btn.setPadding(p.px(13f), p.px(7f), p.px(13f), p.px(7f));
+            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(WRAP, WRAP);
+            if (i > 0) slp.leftMargin = p.px(6f);
+            btn.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    selectedShape[0] = sid;
+                    BramsThemes.setKeycapId(ctx, sid);
+                    BramsSound.playFx(ctx, BramsSound.FX_KEYCAP);
+                    refreshShapeUi.run();
+                    syncLivePreview.run();
+                    invalidateVisibleThumbs.run();
+                }
+            });
+            shapeBtns[i] = btn;
+            shapeRow.addView(btn, slp);
+        }
+        refreshShapeUi.run();
+        shapeScroll.addView(shapeRow, new FrameLayout.LayoutParams(WRAP, WRAP));
+        shapeBox.addView(shapeScroll, new LinearLayout.LayoutParams(MATCH, WRAP));
+        styleCard.addView(shapeBox, new LinearLayout.LayoutParams(MATCH, WRAP));
+
+        // 2c. Push Sub-Page Row (or inline sheet if standalone): Định dạng khung & Ký tự
+        final String tuningRight = "Chữ " + BramsThemes.getLegendScalePct(ctx) + "%";
+        if (actOrNull != null) {
+            AppleHigUi.addNavigationRow(
+                    p, styleCard, AppleHigUi.IOS_INDIGO, AppleHigUi.ICON_SLIDERS,
+                    "Định dạng khung & Ký tự",
+                    "Bo góc, khoảng cách phím, cỡ chữ & phông chữ",
+                    tuningRight,
+                    new Runnable() {
+                        @Override
+                        public void run() {
+                            actOrNull.openSubPage("Giao diện", "Khung & Ký tự", new BramsSettingsActivity.SubPageBuilder() {
+                                @Override
+                                public void populate(BramsSettingsActivity act, LinearLayout subHost) {
+                                    populateFrameTypographySubPage(act, act.hig, act.sp, subHost);
+                                }
+                            });
+                        }
+                    });
+        } else {
+            attachInlineFrameControls(p, sp, styleCard, syncLivePreview);
+        }
+
+        AppleHigUi.mountInsetCard(p, host, styleCard);
+
+        // 3. BỘ SƯU TẬP CHỦ ĐỀ (236) — Apple Spotlight Search + Collection Pills + 2-Column Grid
+        AppleHigUi.addSectionHeader(p, host, "Bộ sưu tập chủ đề (" + BramsThemeCatalog.COUNT + ")");
+
+        LinearLayout searchCard = AppleHigUi.createInsetCard(p);
+        searchCard.setPadding(p.px(12f), p.px(10f), p.px(12f), p.px(10f));
+
+        // iOS Spotlight Search Pill
+        LinearLayout searchPill = new LinearLayout(ctx);
+        searchPill.setOrientation(LinearLayout.HORIZONTAL);
+        searchPill.setGravity(Gravity.CENTER_VERTICAL);
+        GradientDrawable spBg = new GradientDrawable();
+        spBg.setCornerRadius(dp * 10f);
+        spBg.setColor(p.tertiary);
+        searchPill.setBackground(spBg);
+        searchPill.setPadding(p.px(10f), p.px(2f), p.px(8f), p.px(2f));
+
+        AppleHigUi.VectorGlyphView magIcon = new AppleHigUi.VectorGlyphView(ctx, AppleHigUi.ICON_SEARCH, p.secondaryLabel);
+        LinearLayout.LayoutParams milp = new LinearLayout.LayoutParams(p.px(16f), p.px(16f));
+        milp.rightMargin = p.px(8f);
+        searchPill.addView(magIcon, milp);
+
+        final EditText searchBox = new EditText(ctx);
+        searchBox.setHint("Tìm chủ đề (Braun, Morph, Supimpa, OLED, Pocket…)");
+        searchBox.setTextColor(p.label);
+        searchBox.setHintTextColor(p.secondaryLabel);
+        searchBox.setTextSize(14.5f);
+        searchBox.setSingleLine(true);
+        searchBox.setBackground(null);
+        searchBox.setPadding(0, p.px(7f), 0, p.px(7f));
+        searchPill.addView(searchBox, new LinearLayout.LayoutParams(0, WRAP, 1f));
+
+        final TextView clearBtn = AppleHigUi.label(ctx, "×", 18f, p.secondaryLabel, 1);
+        clearBtn.setPadding(p.px(8f), 0, p.px(4f), 0);
+        clearBtn.setVisibility(View.GONE);
+        clearBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                searchBox.setText("");
+            }
+        });
+        searchPill.addView(clearBtn, new LinearLayout.LayoutParams(WRAP, WRAP));
+        searchCard.addView(searchPill, new LinearLayout.LayoutParams(MATCH, WRAP));
+
+        HorizontalScrollView chipScroll = new HorizontalScrollView(ctx);
+        chipScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout chipRow = new LinearLayout(ctx);
+        chipRow.setOrientation(LinearLayout.HORIZONTAL);
+        chipRow.setPadding(0, p.px(10f), 0, p.px(2f));
+        chipScroll.addView(chipRow, new FrameLayout.LayoutParams(WRAP, WRAP));
+        searchCard.addView(chipScroll, new LinearLayout.LayoutParams(MATCH, WRAP));
+
+        AppleHigUi.mountInsetCard(p, host, searchCard);
+
+        // 4. 2-Column Lazy-Loaded Pixel-Accurate Theme Grid
+        final LinearLayout gridContainer = new LinearLayout(ctx);
+        gridContainer.setOrientation(LinearLayout.VERTICAL);
+        gridContainer.setPadding(0, p.px(6f), 0, p.px(18f));
+        host.addView(gridContainer, new LinearLayout.LayoutParams(MATCH, WRAP));
+
+        final Runnable updateBorders = new Runnable() {
+            @Override
+            public void run() {
+                for (int i = 0; i < activeCards.size(); i++) {
+                    activeCards.get(i).bindSelected(p, selectedTheme[0]);
+                }
+            }
+        };
+
+        final ArrayList<Integer> matchedIndices = new ArrayList<Integer>(236);
+        final int[] renderedCount = {0};
+        final boolean[] scrollPumpScheduled = {false};
+        final Runnable[] appendNextBatchRef = new Runnable[1];
+
+        final Runnable onThemePicked = new Runnable() {
+            @Override
+            public void run() {
+                updateBorders.run();
+                syncLivePreview.run();
+            }
+        };
+
+        final Runnable pumpVisibleThumbs = new Runnable() {
+            @Override
+            public void run() {
+                scrollPumpScheduled[0] = false;
+                if (renderedCount[0] < matchedIndices.size() && appendNextBatchRef[0] != null) {
+                    int n = gridContainer.getChildCount();
+                    if (n > 0) {
+                        View tail = gridContainer.getChildAt(Math.max(0, n - 3));
+                        Rect r = new Rect();
+                        if (tail != null && tail.getLocalVisibleRect(r)) {
+                            appendNextBatchRef[0].run();
+                        }
+                    }
+                }
+                for (int i = 0; i < activeCards.size(); i++) {
+                    activeCards.get(i).thumb.pumpIfVisible();
+                }
+            }
+        };
+
+        appendNextBatchRef[0] = new Runnable() {
+            @Override
+            public void run() {
+                int total = matchedIndices.size();
+                if (renderedCount[0] >= total) return;
+                String q = searchQuery[0].trim().toLowerCase(Locale.ROOT);
+                int targetEnd = computeNextBatchSize(renderedCount[0], total, selectedColl[0], q);
+                for (int i = renderedCount[0]; i < targetEnd; i += 2) {
+                    LinearLayout row = new LinearLayout(ctx);
+                    row.setOrientation(LinearLayout.HORIZONTAL);
+                    LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(MATCH, WRAP);
+                    rlp.bottomMargin = p.px(10f);
+
+                    ThemeCardHolder left = createThemeCard(
+                            p, matchedIndices.get(i).intValue(),
+                            selectedTheme, selectedMode, selectedShape, onThemePicked);
+                    left.bindSelected(p, selectedTheme[0]);
+                    activeCards.add(left);
+                    LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(0, WRAP, 1f);
+                    llp.rightMargin = p.px(5f);
+                    row.addView(left.root, llp);
+
+                    if (i + 1 < total) {
+                        ThemeCardHolder right = createThemeCard(
+                                p, matchedIndices.get(i + 1).intValue(),
+                                selectedTheme, selectedMode, selectedShape, onThemePicked);
+                        right.bindSelected(p, selectedTheme[0]);
+                        activeCards.add(right);
+                        LinearLayout.LayoutParams rglp = new LinearLayout.LayoutParams(0, WRAP, 1f);
+                        rglp.leftMargin = p.px(5f);
+                        row.addView(right.root, rglp);
+                        if (i + 1 >= targetEnd) targetEnd = i + 2;
+                    } else {
+                        View spacer = new View(ctx);
+                        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0, 1, 1f);
+                        slp.leftMargin = p.px(5f);
+                        row.addView(spacer, slp);
+                    }
+                    gridContainer.addView(row, rlp);
+                }
+                renderedCount[0] = Math.min(total, targetEnd);
+            }
+        };
+
+        host.getViewTreeObserver().addOnScrollChangedListener(new ViewTreeObserver.OnScrollChangedListener() {
+            @Override
+            public void onScrollChanged() {
+                if (!scrollPumpScheduled[0]) {
+                    scrollPumpScheduled[0] = true;
+                    host.postOnAnimation(pumpVisibleThumbs);
+                }
+            }
+        });
+
+        final Runnable rebuildGrid = new Runnable() {
+            @Override
+            public void run() {
+                gridContainer.removeAllViews();
+                activeCards.clear();
+                matchedIndices.clear();
+                renderedCount[0] = 0;
+                String q = searchQuery[0].trim().toLowerCase(Locale.ROOT);
+                String coll = selectedColl[0];
+
+                for (int i = 0; i < BramsThemeCatalog.COUNT; i++) {
+                    if (!"all".equals(coll) && !BramsThemeCatalog.THEME_COLLS[i].equals(coll)) {
+                        continue;
+                    }
+                    if (!q.isEmpty()) {
+                        String nm = BramsThemeCatalog.NAMES[i].toLowerCase(Locale.ROOT);
+                        String id = BramsThemeCatalog.IDS[i].toLowerCase(Locale.ROOT);
+                        if (!nm.contains(q) && !id.contains(q)) continue;
+                    }
+                    matchedIndices.add(Integer.valueOf(i));
+                }
+
+                if (matchedIndices.isEmpty()) {
+                    TextView empty = AppleHigUi.label(ctx, "Không tìm thấy chủ đề phù hợp.", 14.5f, p.secondaryLabel, 0);
+                    empty.setGravity(Gravity.CENTER);
+                    empty.setPadding(0, p.px(28f), 0, p.px(28f));
+                    gridContainer.addView(empty, new LinearLayout.LayoutParams(MATCH, WRAP));
+                    return;
+                }
+
+                appendNextBatchRef[0].run();
+                gridContainer.post(pumpVisibleThumbs);
+            }
+        };
+
+        final int totalColls = BramsThemeCatalog.COLL_IDS.length + 1;
+        final String[] chipIds = new String[totalColls];
+        final TextView[] chipViews = new TextView[totalColls];
+        chipIds[0] = "all";
+        for (int i = 0; i < BramsThemeCatalog.COLL_IDS.length; i++) {
+            chipIds[i + 1] = BramsThemeCatalog.COLL_IDS[i];
+        }
+
+        final Runnable refreshChips = new Runnable() {
+            @Override
+            public void run() {
+                for (int i = 0; i < totalColls; i++) {
+                    boolean sel = chipIds[i].equals(selectedColl[0]);
+                    GradientDrawable bg = new GradientDrawable();
+                    bg.setCornerRadius(dp * 15f);
+                    bg.setColor(sel ? p.blue : p.tertiary);
+                    chipViews[i].setBackground(bg);
+                    chipViews[i].setTextColor(sel ? 0xFFFFFFFF : p.label);
+                    chipViews[i].setTypeface(Typeface.create(sel ? "sans-serif-medium" : "sans-serif", Typeface.NORMAL));
+                }
+            }
+        };
+
+        for (int i = 0; i < totalColls; i++) {
+            final String cid = chipIds[i];
+            int count = (i == 0) ? BramsThemeCatalog.COUNT : countThemesInCollection(cid);
+            String label = (i == 0 ? "Tất cả" : BramsThemeCatalog.COLL_NAMES[i - 1]) + " (" + count + ")";
+            TextView chip = AppleHigUi.label(ctx, label, 12.5f, p.label, 0);
+            chip.setPadding(p.px(12f), p.px(7f), p.px(12f), p.px(7f));
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(WRAP, WRAP);
+            if (i > 0) clp.leftMargin = p.px(6f);
+            chip.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    selectedColl[0] = cid;
+                    BramsSound.playFx(ctx, BramsSound.FX_SWITCH);
+                    refreshChips.run();
+                    rebuildGrid.run();
+                }
+            });
+            chipViews[i] = chip;
+            chipRow.addView(chip, clp);
+        }
+        refreshChips.run();
+
+        searchBox.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override
+            public void afterTextChanged(Editable s) {
+                String val = s != null ? s.toString() : "";
+                searchQuery[0] = val;
+                clearBtn.setVisibility(val.isEmpty() ? View.GONE : View.VISIBLE);
+                rebuildGrid.run();
+            }
+        });
+
+        rebuildGrid.run();
+    }
+
+    /** Push Sub-Page: Frame Geometry & Typography with Live 3D Preview pinned at top! */
+    private static void populateFrameTypographySubPage(
+            final BramsSettingsActivity act,
+            final AppleHigUi.HigPalette p, final SharedPreferences sp, LinearLayout host) {
+        final Context ctx = p.ctx;
+        final String curTheme = BramsThemes.getThemeId(ctx);
+        final String curMode = BramsThemes.getThemeMode(ctx);
+        final boolean isPinned = (act != null);
+        final LinearLayout previewTarget = isPinned ? act.prepareStickyTop() : host;
+        final TextView[] metaRef = new TextView[1];
+        final BramsCanvasView preview = createInteractivePreviewCard(
+                p, previewTarget, curTheme, curMode, metaRef, isPinned);
+
+        final Runnable onChanged = new Runnable() {
+            @Override
+            public void run() {
+                BramsThemes.applySettingsToBramsView(ctx, preview, curTheme, curMode, false);
+                preview.invalidate();
+                if (metaRef[0] != null) {
+                    metaRef[0].setText(isPinned
+                            ? ("Xem trước trực tiếp  ·  " + BramsThemes.summaryText(ctx))
+                            : BramsThemes.summaryText(ctx));
+                }
+            }
+        };
+
+        AppleHigUi.addSectionHeader(p, host, "Kích thước & Khung phím");
+        LinearLayout geoCard = AppleHigUi.createInsetCard(p);
+        attachGeometrySliders(p, sp, geoCard, onChanged);
+        AppleHigUi.mountInsetCard(p, host, geoCard);
+
+        AppleHigUi.addSectionHeader(p, host, "Chữ cái & Hiệu ứng chuyển");
+        LinearLayout typoCard = AppleHigUi.createInsetCard(p);
+        attachTypographyControls(p, sp, typoCard, onChanged);
+        AppleHigUi.mountInsetCard(p, host, typoCard);
+        AppleHigUi.addSectionFooter(
+                p, host,
+                "Tùy chọn hiển thị dãy số (1–0) và ký hiệu phụ (@#&) nằm tại tab Bàn phím để đồng bộ trực tiếp với thao tác nhấn giữ.");
+    }
+
+    private static void attachInlineFrameControls(
+            final AppleHigUi.HigPalette p, final SharedPreferences sp, LinearLayout parentCard, final Runnable onChanged) {
+        attachGeometrySliders(p, sp, parentCard, onChanged);
+        attachTypographyControls(p, sp, parentCard, onChanged);
+    }
+
+    private static void attachGeometrySliders(
+            final AppleHigUi.HigPalette p, final SharedPreferences sp, LinearLayout card, final Runnable onChanged) {
+        final Context ctx = p.ctx;
+        AppleHigUi.addSliderRow(
+                p, card, AppleHigUi.IOS_BLUE, AppleHigUi.ICON_SLIDERS,
+                "Bo góc khung trên", " dp", 0, 28, BramsThemes.getTopRadiusDp(ctx), null,
+                prefSlider(sp, BramsThemes.PREF_TOP_RADIUS, onChanged));
+        AppleHigUi.addSliderRow(
+                p, card, AppleHigUi.IOS_TEAL, AppleHigUi.ICON_KEYBOARD,
+                "Khoảng cách phím ngang", " dp", 2, 12, BramsThemes.getGapHDp(ctx), null,
+                prefSlider(sp, BramsThemes.PREF_GAP_H, onChanged));
+        AppleHigUi.addSliderRow(
+                p, card, AppleHigUi.IOS_CYAN, AppleHigUi.ICON_SPRING,
+                "Khoảng cách phím dọc", " dp", 3, 14, BramsThemes.getGapVDp(ctx), null,
+                prefSlider(sp, BramsThemes.PREF_GAP_V, onChanged));
+    }
+
+    private static void attachTypographyControls(
+            final AppleHigUi.HigPalette p, final SharedPreferences sp, LinearLayout card, final Runnable onChanged) {
+        final Context ctx = p.ctx;
+        AppleHigUi.addSliderRow(
+                p, card, AppleHigUi.IOS_ORANGE, AppleHigUi.ICON_FONT,
+                "Cỡ chữ trên phím", "%", 75, 130, BramsThemes.getLegendScalePct(ctx), null,
+                prefSlider(sp, BramsThemes.PREF_LEGEND_SCALE, onChanged));
+
+        AppleHigUi.addSwitchRow(
+                p, card, AppleHigUi.IOS_INDIGO, AppleHigUi.ICON_FONT,
+                "Phông chữ hệ thống",
+                null,
+                GBramsEnginePrefs.isSystemFontUnified(ctx),
+                new AppleHigUi.ToggleListener() {
+                    @Override
+                    public void onToggle(boolean checked) {
+                        GBramsEnginePrefs.setSystemFontUnified(ctx, checked);
+                        onChanged.run();
+                    }
+                });
+
+        AppleHigUi.addSwitchRow(
+                p, card, AppleHigUi.IOS_GREEN, AppleHigUi.ICON_FONT,
+                "Luôn in hoa ký tự phím",
+                null,
+                BramsThemes.isLegendCaps(ctx),
+                prefToggle(sp, BramsThemes.PREF_LEGEND_CAPS, onChanged));
+
+        AppleHigUi.addSwitchRow(
+                p, card, AppleHigUi.IOS_GRAY, AppleHigUi.ICON_KEYBOARD,
+                "Phím trơn (ẩn toàn bộ ký tự)",
+                null,
+                BramsThemes.isBlankKeys(ctx),
+                prefToggle(sp, BramsThemes.PREF_BLANK_KEYS, onChanged));
+
+        AppleHigUi.addSwitchRow(
+                p, card, AppleHigUi.IOS_PURPLE, AppleHigUi.ICON_SPARKLE,
+                "Hiệu ứng sóng khi đổi chủ đề",
+                null,
+                BramsThemes.isThemeWave(ctx),
+                prefToggle(sp, BramsThemes.PREF_THEME_WAVE, onChanged));
+    }
+
+    private static AppleHigUi.SliderListener prefSlider(
+            final SharedPreferences sp, final String key, final Runnable onChanged) {
+        return new AppleHigUi.SliderListener() {
+            @Override
+            public void onProgress(int value, boolean fromUser) {
+                if (fromUser && sp != null) {
+                    sp.edit().putInt(key, value).apply();
+                    onChanged.run();
+                }
+            }
+            @Override
+            public void onStop(int value) {
+                if (sp != null) sp.edit().putInt(key, value).apply();
+                onChanged.run();
+            }
+        };
+    }
+
+    private static AppleHigUi.ToggleListener prefToggle(
+            final SharedPreferences sp, final String key, final Runnable onChanged) {
+        return new AppleHigUi.ToggleListener() {
+            @Override
+            public void onToggle(boolean checked) {
+                if (sp != null) sp.edit().putBoolean(key, checked).apply();
+                onChanged.run();
+            }
+        };
+    }
+
+    private static void attachInteractivePreviewTouch(final Context ctx, final BramsCanvasView preview) {
+        final U0[] ptrU0 = new U0[16];
+        final O0[] ptrKey = new O0[16];
+        preview.setOnTouchListener(new View.OnTouchListener() {
+            private O0 hitKey(float x, float y) {
+                for (int i = 0, n = preview.I2.size(); i < n; i++) {
+                    Object rawK = preview.I2.get(i);
+                    O0 k = (rawK instanceof O0) ? (O0) rawK : null;
+                    if (k != null && k.b.contains(x, y)) return k;
+                }
+                return null;
+            }
+
+            private int soundKindFor(O0 k) {
+                if (k == null || k.a == null) return BramsSound.KIND_LETTER;
+                x0 a = k.a.a;
+                if (a == x0.l) return BramsSound.KIND_SPACE;
+                if (a == x0.j) return BramsSound.KIND_BACK;
+                if (a == x0.k) return BramsSound.KIND_ENTER;
+                if (a != x0.h) return BramsSound.KIND_MOD;
+                return BramsSound.KIND_LETTER;
+            }
+
+            @Override
+            public boolean onTouch(View v, MotionEvent ev) {
+                int act = ev.getActionMasked();
+                if (act == MotionEvent.ACTION_DOWN) {
+                    ViewParent p = v.getParent();
+                    if (p != null) p.requestDisallowInterceptTouchEvent(true);
+                }
+                if (act == MotionEvent.ACTION_DOWN || act == MotionEvent.ACTION_POINTER_DOWN) {
+                    int idx = ev.getActionIndex();
+                    int pid = ev.getPointerId(idx);
+                    int slot = (pid >= 0 && pid < 16) ? pid : 0;
+                    O0 hit = hitKey(ev.getX(idx), ev.getY(idx));
+                    if (hit != null) {
+                        if (ptrU0[slot] == null) ptrU0[slot] = new U0(slot);
+                        ptrKey[slot] = hit;
+                        preview.y1(ptrU0[slot], hit);
+                        BramsSound.onPointerDownByKind(ctx, pid, soundKindFor(hit));
+                        preview.invalidate();
+                    }
+                    return true;
+                } else if (act == MotionEvent.ACTION_MOVE) {
+                    int count = ev.getPointerCount();
+                    for (int i = 0; i < count; i++) {
+                        int pid = ev.getPointerId(i);
+                        int slot = (pid >= 0 && pid < 16) ? pid : 0;
+                        O0 cur = ptrKey[slot];
+                        O0 hit = hitKey(ev.getX(i), ev.getY(i));
+                        if (hit != cur) {
+                            if (cur != null) preview.D1(cur);
+                            ptrKey[slot] = hit;
+                            if (hit != null) {
+                                if (ptrU0[slot] == null) ptrU0[slot] = new U0(slot);
+                                preview.y1(ptrU0[slot], hit);
+                            }
+                            preview.invalidate();
+                        }
+                    }
+                    return true;
+                } else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_POINTER_UP) {
+                    int idx = ev.getActionIndex();
+                    int pid = ev.getPointerId(idx);
+                    int slot = (pid >= 0 && pid < 16) ? pid : 0;
+                    if (ptrKey[slot] != null) {
+                        preview.D1(ptrKey[slot]);
+                        ptrKey[slot] = null;
+                        preview.invalidate();
+                    }
+                    BramsSound.onPointerUp(pid);
+                    return true;
+                } else if (act == MotionEvent.ACTION_CANCEL) {
+                    for (int i = 0; i < 16; i++) {
+                        if (ptrKey[i] != null) {
+                            preview.D1(ptrKey[i]);
+                            ptrKey[i] = null;
+                        }
+                    }
+                    BramsSound.onAllPointersCancel();
+                    preview.invalidate();
+                    return true;
+                }
+                return false;
+            }
+        });
+    }
+
+    private static int countThemesInCollection(String cid) {
+        int n = 0;
+        for (int i = 0; i < BramsThemeCatalog.COUNT; i++) {
+            if (BramsThemeCatalog.THEME_COLLS[i].equals(cid)) n++;
+        }
+        return n;
+    }
+
+    private static final class ThemeCardHolder {
+        LinearLayout root;
+        String themeId;
+        RealThumbView thumb;
+        TextView titleView;
+        FrameLayout checkBadge;
+
+        void bindSelected(AppleHigUi.HigPalette p, String activeId) {
+            boolean sel = themeId.equals(activeId);
+            GradientDrawable gd = new GradientDrawable();
+            gd.setCornerRadius(p.dp * 12f);
+            gd.setColor(p.card);
+            if (sel) {
+                gd.setStroke(Math.max(2, p.px(2f)), p.blue);
+            }
+            root.setBackground(gd);
+            titleView.setTextColor(sel ? p.blue : p.label);
+            titleView.setTypeface(Typeface.create(sel ? "sans-serif-medium" : "sans-serif", Typeface.NORMAL));
+            checkBadge.setVisibility(sel ? View.VISIBLE : View.GONE);
+        }
+    }
+
+    private static ThemeCardHolder createThemeCard(
+            final AppleHigUi.HigPalette p, int idx,
+            final String[] selectedTheme, final String[] selectedMode, final String[] selectedShape,
+            final Runnable onSelect) {
+        final Context ctx = p.ctx;
+        final float dp = p.dp;
+        final String tid = BramsThemeCatalog.IDS[idx];
+        final String tname = BramsThemeCatalog.NAMES[idx];
+
+        final ThemeCardHolder h = new ThemeCardHolder();
+        h.themeId = tid;
+
+        LinearLayout card = new LinearLayout(ctx);
+        card.setOrientation(LinearLayout.VERTICAL);
+        int p8 = p.px(8f);
+        card.setPadding(p8, p8, p8, p.px(10f));
+        card.setClickable(true);
+
+        RealThumbView thumb = new RealThumbView(ctx, tid, selectedMode[0], selectedShape[0], p.dark, dp);
+        h.thumb = thumb;
+        card.addView(thumb, new LinearLayout.LayoutParams(MATCH, p.px(90f)));
+
+        LinearLayout meta = new LinearLayout(ctx);
+        meta.setOrientation(LinearLayout.HORIZONTAL);
+        meta.setGravity(Gravity.CENTER_VERTICAL);
+        meta.setPadding(p.px(4f), p.px(8f), p.px(4f), 0);
+
+        TextView tv = AppleHigUi.label(ctx, tname, 13f, p.label, 0);
+        tv.setSingleLine(true);
+        h.titleView = tv;
+        meta.addView(tv, new LinearLayout.LayoutParams(0, WRAP, 1f));
+
+        FrameLayout checkCircle = new FrameLayout(ctx);
+        GradientDrawable cbg = new GradientDrawable();
+        cbg.setShape(GradientDrawable.OVAL);
+        cbg.setColor(p.blue);
+        checkCircle.setBackground(cbg);
+        AppleHigUi.VectorGlyphView chk = new AppleHigUi.VectorGlyphView(ctx, AppleHigUi.ICON_CHECK, 0xFFFFFFFF);
+        checkCircle.addView(chk, new FrameLayout.LayoutParams(p.px(11f), p.px(11f), Gravity.CENTER));
+        h.checkBadge = checkCircle;
+        LinearLayout.LayoutParams chklp = new LinearLayout.LayoutParams(p.px(18f), p.px(18f));
+        chklp.leftMargin = p.px(6f);
+        meta.addView(checkCircle, chklp);
+
+        card.addView(meta, new LinearLayout.LayoutParams(MATCH, WRAP));
+        card.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                selectedTheme[0] = tid;
+                BramsThemes.selectTheme(ctx, tid);
+                BramsSound.playFx(ctx, BramsSound.FX_KEYCAP);
+                onSelect.run();
+            }
+        });
+
+        h.root = card;
+        return h;
+    }
+
+    private static final class RealThumbView extends View {
+        private final String themeId;
+        private String modeStr;
+        private String shapeId;
+        private final boolean sysDark;
+        private final float dp;
+        private final Rect visRect = new Rect();
+        private final Rect srcRect = new Rect();
+        private final RectF dstRect = new RectF();
+        private final Path clipPath = new Path();
+        private final Paint bmpPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint borderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private Integer placeholderBody;
+
+        RealThumbView(Context ctx, String themeId, String modeStr, String shapeId, boolean sysDark, float dp) {
+            super(ctx);
+            this.themeId = themeId;
+            this.modeStr = modeStr;
+            this.shapeId = shapeId;
+            this.sysDark = sysDark;
+            this.dp = dp;
+            borderPaint.setStyle(Paint.Style.STROKE);
+            borderPaint.setStrokeWidth(Math.max(1f, dp * 0.6f));
+        }
+
+        void onParamsChanged(String newMode, String newShape) {
+            this.modeStr = newMode;
+            this.shapeId = newShape;
+            this.placeholderBody = null;
+            pumpIfVisible();
+            invalidate();
+        }
+
+        void pumpIfVisible() {
+            int w = getWidth();
+            if (w <= 0) return;
+            if (!getLocalVisibleRect(visRect)) return;
+            int renderW = Math.min(480, Math.max(260, w));
+            String key = BramsThemes.buildThumbKey(themeId, modeStr, shapeId, renderW);
+            if (BramsThemes.getCachedThumb(key) != null) {
+                invalidate();
+                return;
+            }
+            BramsThemes.requestThumbAsync(getContext(), themeId, modeStr, shapeId, renderW, new Runnable() {
+                @Override
+                public void run() {
+                    invalidate();
+                }
+            });
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            int w = getWidth();
+            int h = getHeight();
+            if (w <= 4 || h <= 4) return;
+
+            float rad = 8f * dp;
+            dstRect.set(0f, 0f, w, h);
+            clipPath.reset();
+            clipPath.addRoundRect(dstRect, rad, rad, Path.Direction.CW);
+
+            int renderW = Math.min(480, Math.max(260, w));
+            String key = BramsThemes.buildThumbKey(themeId, modeStr, shapeId, renderW);
+            Bitmap bmp = BramsThemes.getCachedThumb(key);
+
+            int save = canvas.save();
+            canvas.clipPath(clipPath);
+            if (bmp != null && !bmp.isRecycled()) {
+                int bw = bmp.getWidth();
+                int bh = bmp.getHeight();
+                float scale = Math.max((float) w / bw, (float) h / bh);
+                int sw = Math.min(bw, Math.round(w / scale));
+                int sh = Math.min(bh, Math.round(h / scale));
+                int sx = (bw - sw) / 2;
+                int sy = (bh - sh) / 2;
+                srcRect.set(sx, sy, sx + sw, sy + sh);
+                canvas.drawBitmap(bmp, srcRect, dstRect, bmpPaint);
+            } else {
+                if (placeholderBody == null) {
+                    q0 pal = BramsThemes.resolveBramsPalette(getContext(), themeId, modeStr);
+                    placeholderBody = Integer.valueOf(pal != null ? (pal.b | 0xFF000000) : (sysDark ? 0xFF2C2C2E : 0xFFE5E5EA));
+                }
+                fillPaint.setColor(placeholderBody.intValue());
+                canvas.drawRect(dstRect, fillPaint);
+                if (getLocalVisibleRect(visRect)) {
+                    BramsThemes.requestThumbAsync(getContext(), themeId, modeStr, shapeId, renderW, new Runnable() {
+                        @Override
+                        public void run() {
+                            invalidate();
+                        }
+                    });
+                }
+            }
+            canvas.restoreToCount(save);
+
+            borderPaint.setColor(sysDark ? 0x22FFFFFF : 0x12000000);
+            float inset = dp * 0.4f;
+            dstRect.set(inset, inset, w - inset, h - inset);
+            canvas.drawRoundRect(dstRect, rad, rad, borderPaint);
+        }
+    }
+}

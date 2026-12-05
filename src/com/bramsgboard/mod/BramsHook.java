@@ -1,0 +1,305 @@
+package com.bramsgboard.mod;
+
+import android.app.Activity;
+import android.content.Context;
+import android.content.Intent;
+import android.content.res.Configuration;
+import android.graphics.Canvas;
+import android.graphics.drawable.Drawable;
+import android.os.Bundle;
+import android.view.MotionEvent;
+import android.view.View;
+import com.liquidglass.kb.DarkMode;
+import com.liquidglass.kb.Glass;
+import com.liquidglass.kb.Haptics;
+import com.liquidglass.kb.LiquidBridge;
+
+/**
+ * Dual-engine static hook dispatcher connecting Gboard's InputView, SoftKeyView, Popups,
+ * GoogleInputMethodService, PressEffectPlayerImpl, and SettingsActivity cleanly to either:
+ *   - Brams 1.5.20 verbatim P1.a1 3D engine (when engine == "brams"), OR
+ *   - LiquidGboard 18.6.3 v1.02 verbatim com.liquidglass.kb engine (when engine == "liquid")
+ * with strict mutual exclusion so neither renderer ever pollutes or redraws the other!
+ */
+public final class BramsHook {
+    private static final View[] downKeyByPtr = new View[16];
+    private static boolean sLoggedDrawErr;
+
+    private BramsHook() {}
+
+    /** InputView.onDraw(Canvas): no-op. */
+    public static void onInputViewDraw(View inputView, Canvas canvas) {
+    }
+
+    /** InputView.onAttachedToWindow(): registers visibility hook and attaches LiquidGlass when visible. */
+    public static void onInputViewAttached(View inputView) {
+        if (inputView == null) return;
+        try {
+            BramsThemes.registerInputView(inputView);
+            if (BramsThemes.isLiquidEngine(inputView.getContext())) {
+                BramsThemes.ensureDetachedForLiquid(inputView);
+            }
+        } catch (Throwable ignore) {}
+    }
+
+    /** InputView.dispatchDraw(Canvas) pre-super: runs Brams P1.a1 ONLY when Brams engine is selected. */
+    public static void onInputViewDispatchDrawPre(View inputView, Canvas canvas) {
+        if (inputView == null) return;
+        try {
+            if (BramsThemes.isLiquidEngine(inputView.getContext())) {
+                BramsThemes.ensureDetachedForLiquid(inputView);
+                return;
+            }
+            BramsThemes.ensureDetachedFromLiquid(inputView);
+            LiquidBridge.enforceOpaqueIfReady(inputView, false, false);
+            inputView.setWillNotDraw(false);
+            BramsThemes.renderInputViewPre(inputView, canvas);
+        } catch (Throwable t) {
+            if (!sLoggedDrawErr) {
+                sLoggedDrawErr = true;
+                android.util.Log.e("GBrams", "renderInputViewPre error", t);
+            }
+        }
+    }
+
+    /** InputView.dispatchDraw(Canvas) post-super. */
+    public static void onInputViewDispatchDrawPost(View inputView, Canvas canvas) {
+    }
+
+    /**
+     * InputView.dispatchTouchEvent(MotionEvent):
+     * - Plays 0ms mechanical switch sound (if enabled in Tab 2).
+     * - In Liquid mode: delegates to verbatim com.liquidglass.kb.Haptics.touchConsume (Goo jelly + LongPressEdit + SwipeDismiss).
+     * - In Brams mode: drives verbatim Brams P1.a1 spring / RGB reactive / wear physics.
+     */
+    public static boolean onInputViewTouch(View inputView, MotionEvent ev) {
+        if (inputView == null || ev == null) return false;
+        try {
+            Context ctx = inputView.getContext();
+            boolean liquid = BramsThemes.isLiquidEngine(ctx);
+            int action = ev.getActionMasked();
+
+            if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) {
+                int idx = ev.getActionIndex();
+                int pid = ev.getPointerId(idx);
+                View key = BramsPrefs.findSoftKeyAt(inputView, ev.getX(idx), ev.getY(idx));
+                int slot = (pid >= 0 && pid < 16) ? pid : 0;
+                downKeyByPtr[slot] = key;
+                if (key != null) {
+                    BramsSound.onPointerDown(ctx, pid, key);
+                    if (!liquid) {
+                        BramsThemes.onKeyTouchDown(inputView, pid, key);
+                    }
+                }
+            } else if (action == MotionEvent.ACTION_MOVE) {
+                if (!liquid) {
+                    int count = ev.getPointerCount();
+                    for (int i = 0; i < count; i++) {
+                        int pid = ev.getPointerId(i);
+                        BramsThemes.onKeyTouchMove(inputView, pid, ev.getX(i), ev.getY(i));
+                    }
+                }
+            } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP) {
+                int idx = ev.getActionIndex();
+                int pid = ev.getPointerId(idx);
+                int slot = (pid >= 0 && pid < 16) ? pid : 0;
+                downKeyByPtr[slot] = null;
+                BramsSound.onPointerUp(pid);
+                if (!liquid) {
+                    BramsThemes.onKeyTouchUp(inputView, pid);
+                }
+            } else if (action == MotionEvent.ACTION_CANCEL) {
+                for (int i = 0; i < 16; i++) downKeyByPtr[i] = null;
+                BramsSound.onAllPointersCancel();
+                if (!liquid) {
+                    BramsThemes.onKeyTouchCancelAll(inputView);
+                }
+            }
+
+            if (liquid) {
+                LiquidBridge.enforceOpaqueIfReady(inputView, true, true);
+                return Haptics.touchConsume(inputView, ev);
+            }
+        } catch (Throwable ignore) {}
+        return false;
+    }
+
+    /** SoftKeyView.onAttachedToWindow(): restores any cached Brams mutation and attaches popup root in Liquid mode. */
+    public static void onSoftKeyAttached(View softKeyView) {
+        if (softKeyView == null) return;
+        try {
+            if (BramsThemes.isLiquidEngine(softKeyView.getContext())) {
+                BramsThemes.restoreViewIfBramsMutated(softKeyView);
+                if (!LiquidBridge.hasInputViewAncestor(softKeyView)) {
+                    Glass.key(softKeyView);
+                }
+            }
+        } catch (Throwable ignore) {}
+    }
+
+    /** SoftKeyView.setBackgroundDrawable(Drawable): preserves LiquidGlass KeyDrawable lens in Liquid mode. */
+    public static boolean onSoftKeyBackground(View softKeyView, Drawable drawable) {
+        if (softKeyView == null) return false;
+        try {
+            if (BramsThemes.isLiquidEngine(softKeyView.getContext())) {
+                return Glass.keyBackground(softKeyView, drawable);
+            }
+        } catch (Throwable ignore) {}
+        return false;
+    }
+
+    /** SoftKeyView.s(SoftKeyDef, long): restores cached Brams state in Liquid mode; styles popups in Brams mode. */
+    public static void onSoftKeyBind(View softKeyView) {
+        if (softKeyView == null) return;
+        try {
+            if (BramsThemes.isLiquidEngine(softKeyView.getContext())) {
+                BramsThemes.restoreViewIfBramsMutated(softKeyView);
+            } else {
+                BramsThemes.onSoftKeyBind(softKeyView);
+            }
+        } catch (Throwable ignore) {}
+    }
+
+    /** Popup View onAttachedToWindow(): delegates to verbatim com.liquidglass.kb.Glass.popup in Liquid mode. */
+    public static void onPopupAttached(View popupView) {
+        if (popupView == null) return;
+        try {
+            if (BramsThemes.isLiquidEngine(popupView.getContext())) {
+                Glass.popup(popupView);
+            }
+        } catch (Throwable ignore) {}
+    }
+
+    /** RamblerAlWidgetSoftKeyboardView hook in Liquid mode. */
+    public static void onRamblerWidget(View view) {
+        if (view == null) return;
+        try {
+            if (BramsThemes.isLiquidEngine(view.getContext())) {
+                Glass.ramblerWidget(view);
+            }
+        } catch (Throwable ignore) {}
+    }
+
+    /** GoogleInputMethodService.onCreate() hook for Liquid DarkMode. */
+    public static void onImeCreate(Context ctx) {
+        if (ctx == null) return;
+        try {
+            if (BramsThemes.isLiquidEngine(ctx)) {
+                DarkMode.force(ctx);
+            }
+        } catch (Throwable ignore) {}
+    }
+
+    /** GoogleInputMethodService.onConfigurationChanged() hook for Liquid DarkMode. */
+    public static void onImeConfigChanged(Context ctx, Configuration cfg) {
+        if (ctx == null) return;
+        try {
+            if (BramsThemes.isLiquidEngine(ctx)) {
+                DarkMode.force(ctx, cfg);
+            }
+        } catch (Throwable ignore) {}
+    }
+
+    /** GoogleInputMethodService.onUpdateSelection() hook for Liquid backspace/cursor selection haptics. */
+    public static void onImeSelection(Context ctx, int oldSelStart, int newSelStart) {
+        if (ctx == null) return;
+        try {
+            if (BramsThemes.isLiquidEngine(ctx)) {
+                Haptics.selection(oldSelStart, newSelStart);
+            }
+        } catch (Throwable ignore) {}
+    }
+
+    /** PressEffectPlayerImpl (pun): Suppresses stock click when Brams mechanical switch sound is active. */
+    public static boolean onPlayKeySound(Context ctx, View view, int keyCode) {
+        try {
+            return BramsSound.interceptStockKeySound(ctx, view, keyCode);
+        } catch (Throwable ignore) {
+            return false;
+        }
+    }
+
+    /** rmu.D(Context, boolean): resolves dark/light base Gboard theme spec for active engine. */
+    public static boolean isBramsDark(Context ctx) {
+        try {
+            return BramsThemes.isActiveBramsDark(ctx);
+        } catch (Throwable ignore) {
+            return BramsPrefs.isSystemDark(ctx);
+        }
+    }
+
+    /** rmu.D(Context, boolean): true when Liquid engine is selected so rmu.D delegates to stock Silk Material3. */
+    public static boolean isLiquidMode(Context ctx) {
+        try {
+            return BramsThemes.isLiquidEngine(ctx);
+        } catch (Throwable ignore) {
+            return false;
+        }
+    }
+
+    /** Pure route classifier for Gboard's SettingsActivity. */
+    public static String classifySettingsRoute(
+            boolean hasSavedState, String action, int enterPrefHeader,
+            boolean isSubpageExtra, String fragArgsKey, String showFragment) {
+        if (hasSavedState || isSubpageExtra) {
+            return "SUBPAGE";
+        }
+        if ("android.view.inputmethod.action.IME_LANGUAGE_SETTINGS".equals(action)) {
+            return "SUBPAGE";
+        }
+        if (fragArgsKey != null && !fragArgsKey.isEmpty()) {
+            return "SUBPAGE";
+        }
+        if (showFragment != null && !showFragment.isEmpty()) {
+            return "SUBPAGE";
+        }
+        if (enterPrefHeader == GBramsEnginePrefs.HEADER_THEME) {
+            return "REDIRECT_THEMES";
+        }
+        if (enterPrefHeader != 0) {
+            return "SUBPAGE";
+        }
+        return "REDIRECT_HOME";
+    }
+
+    public static boolean maybeRedirectSettings(Activity activity, Bundle savedInstanceState) {
+        if (activity == null) return false;
+        try {
+            Intent src = activity.getIntent();
+            String action = src != null ? src.getAction() : null;
+            int enterHeader = src != null ? src.getIntExtra("ENTER_PREF_HEADER", 0) : 0;
+            boolean isSub = src != null && src.getBooleanExtra("gbrams_subpage", false);
+            String fragArgs = src != null ? src.getStringExtra(":settings:fragment_args_key") : null;
+            String showFrag = src != null ? src.getStringExtra(":android:show_fragment") : null;
+
+            String route = classifySettingsRoute(
+                    savedInstanceState != null, action, enterHeader, isSub, fragArgs, showFrag);
+            if ("SUBPAGE".equals(route)) {
+                return false;
+            }
+            Intent dst = new Intent(activity, BramsSettingsActivity.class);
+            if ("REDIRECT_THEMES".equals(route)) {
+                dst.putExtra("section", "themes");
+            } else if (src != null && src.hasExtra("section")) {
+                dst.putExtra("section", src.getStringExtra("section"));
+            }
+            dst.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            activity.startActivity(dst);
+            activity.overridePendingTransition(0, 0);
+            activity.finish();
+            return true;
+        } catch (Throwable t) {
+            android.util.Log.e("GBrams", "maybeRedirectSettings error", t);
+            return false;
+        }
+    }
+
+    public static View createEmbeddedThemesView(Context ctx) {
+        try {
+            return BramsThemesUi.createStandaloneThemesScrollView(ctx);
+        } catch (Throwable t) {
+            android.util.Log.e("GBrams", "createEmbeddedThemesView error", t);
+            return new View(ctx);
+        }
+    }
+}
