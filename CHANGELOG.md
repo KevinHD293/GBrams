@@ -1,3 +1,6 @@
+## 1.0.9
+- **Sửa triệt để lỗi khung "Nhập vào đây để dịch" bị trong suốt ở Dịch trực tiếp trên bàn phím Brams**: gắn trực tiếp lớp nền đặc 100% (`HeaderBoxDrawable`, `alpha = 255`) vào chính ô nhập `EditTextOnKeyboard` (`0x7f0b29e1` / `0x7f0b00e9`) cùng nền khung bao `HeaderBackdropDrawable` trên toàn vùng tiêu đề Dịch trực tiếp (`0x7f0b29d8`, `0x7f0b02ce`, `0x7f0b05ea`), tự khoá chống ghi đè bán trong suốt từ stylesheet Gboard và bắt tức thì sự kiện gắn/ẩn hiện của `KeyboardViewHolder` ngay từ khung hình đầu tiên — bảo đảm chữ `"Nhập vào đây để dịch"` và nội dung gõ luôn nổi bật rõ nét tuyệt đối trên mọi nền ứng dụng trắng hoặc tối phía sau bàn phím.
+
 ## 1.0.8
 - **Bổ sung tuỳ chọn Ẩn gợi ý từ nhưng giữ nguyên thanh công cụ**: thêm công tắc **Ẩn gợi ý từ** trong **Bàn phím › Bố cục & Ký hiệu trên phím** (và trong thanh Tìm kiếm nhanh) giúp tắt hoàn toàn các từ gợi ý trên cả Tiếng Việt Telex lẫn bộ giải mã đa ngôn ngữ mà vẫn hiển thị trọn vẹn thanh công cụ truy cập nhanh phía trên.
 - **Đồng bộ màu khung Dịch trực tiếp trên bàn phím Brams**: đồng bộ nền ô nhập dịch, viền tiêu điểm, thẻ trạng thái, chữ nhập, chữ gợi ý và hai nút chọn ngôn ngữ nguồn/đích theo đúng bảng màu chủ đề Brams đang chọn — loại bỏ hoàn toàn khung trắng gắt hoặc đen đặc khó nhìn và bảo đảm độ tương phản chữ chuẩn WCAG (`>= 4.5:1`) trên toàn bộ 236 chủ đề × 3 chế độ (708 bảng màu).

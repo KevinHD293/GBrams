@@ -308,8 +308,8 @@ public final class TestCleanBrams {
                 + "and all v1.0.1 crash-fix & battery-saving invariants verified!");
 
         // 8. Verify v1.0.2 Apple HIG Design System, Unified 4-Tab Architecture & Zero-Overlap State Sync!
-        if (!"1.0.8".equals(AppleHigUi.GBRAMS_VERSION)) {
-            throw new AssertionError("Expected GBRAMS_VERSION 1.0.8, got " + AppleHigUi.GBRAMS_VERSION);
+        if (!"1.0.9".equals(AppleHigUi.GBRAMS_VERSION)) {
+            throw new AssertionError("Expected GBRAMS_VERSION 1.0.9, got " + AppleHigUi.GBRAMS_VERSION);
         }
         AppleHigUi.HigPalette lightHig = AppleHigUi.HigPalette.forColors(false, 1.0f);
         AppleHigUi.HigPalette darkHig = AppleHigUi.HigPalette.forColors(true, 1.0f);
@@ -884,9 +884,9 @@ public final class TestCleanBrams {
 
         System.out.println("PASS TestCleanBrams v1.0.4: Brams Bare-Switch Entrance Animation, Android 13-16 SubPage Back Navigation, Vietnamese Function Search, and Verbatim Brams Spacebar Swipe & 2D Hold-Trackpad verified!");
 
-        // 20. Verify v1.0.5+ Release — Version 1.0.8, Liquid Anti-Flicker Guards & Large-Font Update Popup Layout:
-        if (!"1.0.8".equals(AppleHigUi.GBRAMS_VERSION)) {
-            throw new AssertionError("Expected AppleHigUi.GBRAMS_VERSION == '1.0.8', got '" + AppleHigUi.GBRAMS_VERSION + "'");
+        // 20. Verify v1.0.5+ Release — Version 1.0.9, Liquid Anti-Flicker Guards & Large-Font Update Popup Layout:
+        if (!"1.0.9".equals(AppleHigUi.GBRAMS_VERSION)) {
+            throw new AssertionError("Expected AppleHigUi.GBRAMS_VERSION == '1.0.9', got '" + AppleHigUi.GBRAMS_VERSION + "'");
         }
 
         // 20a. Liquid anti-flicker guards:
@@ -1318,5 +1318,79 @@ public final class TestCleanBrams {
         }
 
         System.out.println("PASS TestCleanBrams v1.0.8: Hide Word Suggestions (Keep Toolbar), Live Translate Theme Sync (708 Palettes), Emoji Key Alignment, Brams Haptics Engine, and Spacebar Start-of-Line Scrub Protection verified!");
+
+        // 24. Verify v1.0.9 Live Translate 100% Opaque "Nhập vào đây để dịch" Box & Header Backdrop Sync:
+        if (BramsThemes.ID_TOP_HEADER_HOLDER != 0x7f0b02ce
+                || BramsThemes.ID_TRANSLATE_HEADER_ROOT != 0x7f0b29d8
+                || BramsThemes.ID_CLIPBOARD_TRANSLATE_EDIT != 0x7f0b00e9) {
+            throw new AssertionError("BramsThemes v1.0.9 holder/translate IDs mismatch!");
+        }
+        if (!BramsThemes.isTranslateHeaderRoot(0x7f0b29d8, null)
+                || !BramsThemes.isTranslateHeaderRoot(0x7f0b019f, null)
+                || !BramsThemes.isTranslateHeaderRoot(0, ".keyboard-header-area.panel.v2")
+                || !BramsThemes.isTranslateHeaderRoot(0, ".keyboard-header-area.panel")
+                || BramsThemes.isTranslateHeaderRoot(0x7f0b05c8, ".keyboard-body-area")) {
+            throw new AssertionError("BramsThemes.isTranslateHeaderRoot detection failed!");
+        }
+        if (!BramsThemes.isTranslateEditField(0x7f0b29e1, null)
+                || !BramsThemes.isTranslateEditField(0x7f0b00e9, null)
+                || !BramsThemes.isTranslateEditField(0, ".translate-query.non-linear-scale")
+                || BramsThemes.isTranslateEditField(0x7f0b05f5, ".label")) {
+            throw new AssertionError("BramsThemes.isTranslateEditField detection failed!");
+        }
+        if (!BramsThemes.shouldSkipSiblingQueryHolderDraw(true, true)
+                || BramsThemes.shouldSkipSiblingQueryHolderDraw(true, false)
+                || BramsThemes.shouldSkipSiblingQueryHolderDraw(false, true)
+                || BramsThemes.shouldSkipSiblingQueryHolderDraw(false, false)) {
+            throw new AssertionError("BramsThemes.shouldSkipSiblingQueryHolderDraw gate failed!");
+        }
+
+        // Verify 100% opacity (alpha == 0xFF) & crisp "Nhập vào đây để dịch" readability across ALL 708 palettes:
+        for (int ti = 0; ti < BramsThemeCatalog.COUNT; ti++) {
+            String tid = BramsThemeCatalog.IDS[ti];
+            for (String tm : testModes) {
+                com.brams.orig.L1.q0 tPal = BramsThemes.resolvePalettePure(tid, tm, "dark".equals(tm));
+                int chassisCol = BramsThemes.resolveChassisBaseColor(tPal, tm);
+                int hdrBg = BramsThemes.resolveHeaderBackdropColor(tPal, tm);
+                int boxFill = BramsThemes.resolveTranslateBoxFillColor(tPal);
+                int boxTxt = BramsThemes.resolveTranslateBoxTextColor(tPal, boxFill);
+                int boxHint = BramsThemes.resolveTranslateHintColor(boxTxt, boxFill);
+                int strokeIdle = BramsThemes.resolveTranslateBoxStrokeColor(tPal, boxFill, false);
+                if ((chassisCol >>> 24) != 0xFF
+                        || (hdrBg >>> 24) != 0xFF
+                        || (boxFill >>> 24) != 0xFF
+                        || (boxTxt >>> 24) != 0xFF
+                        || (boxHint >>> 24) != 0xFF) {
+                    throw new AssertionError("Non-opaque Live Translate color on " + tid + "/" + tm);
+                }
+                float hintCr = BramsThemes.contrastRatio(boxHint, boxFill);
+                if (hintCr < 2.8f) {
+                    throw new AssertionError("Hint 'Nhập vào đây để dịch' contrast too low (" + hintCr + ") on " + tid + "/" + tm);
+                }
+                float lumDiff = Math.abs(BramsThemes.relativeLuminance(boxFill) - BramsThemes.relativeLuminance(hdrBg));
+                float strokeHdrCr = BramsThemes.contrastRatio(strokeIdle, hdrBg);
+                if (lumDiff < 0.015f && strokeHdrCr < 1.20f) {
+                    throw new AssertionError("Translate input box indistinguishable from header on " + tid + "/" + tm);
+                }
+            }
+        }
+
+        // Synthetic translucent palette guard (e.g. translucent Q=0x1AFFFFFF or Q=0x00000000 on dark theme must stay dark & 100% opaque):
+        com.brams.orig.L1.q0 synthDark = new com.brams.orig.L1.q0();
+        synthDark.a = true;
+        synthDark.b = 0x66181A20;
+        synthDark.Q = Integer.valueOf(0x1AFFFFFF);
+        synthDark.v = 0x33FFFFFF;
+        synthDark.k = 0xFF4F8CFF;
+        int synthHdr = BramsThemes.resolveHeaderBackdropColor(synthDark, "dark");
+        int synthBox = BramsThemes.resolveTranslateBoxFillColor(synthDark);
+        if ((synthHdr >>> 24) != 0xFF || (synthBox >>> 24) != 0xFF
+                || BramsThemes.relativeLuminance(synthHdr) > 0.25f
+                || BramsThemes.relativeLuminance(synthBox) > 0.35f) {
+            throw new AssertionError("Translucent Q/b/v on dark palette leaked bright/transparent color! hdr="
+                    + Integer.toHexString(synthHdr) + " box=" + Integer.toHexString(synthBox));
+        }
+
+        System.out.println("PASS TestCleanBrams v1.0.9: 100% Opaque Live Translate Frame, Direct EditTextOnKeyboard Box Styling, and Full Header Backdrop Sync verified!");
     }
 }

@@ -103,9 +103,13 @@ public final class BramsThemes {
     public static final int IC_K_SEARCH = 0x7f0800b7;
 
     // Clean Gboard view & theme resource IDs
+    public static final int ID_TOP_HEADER_HOLDER = 0x7f0b02ce;
     public static final int ID_HEADER_HOLDER = 0x7f0b05ea;
     public static final int ID_BODY_HOLDER = 0x7f0b05c8;
     public static final int ID_SOFTKEY_HOST = 0x7f0b03c0;
+    public static final int ID_TRANSLATE_HEADER_ROOT = 0x7f0b29d8;
+    public static final int ID_CLIPBOARD_HEADER_ROOT = 0x7f0b019f;
+    public static final int ID_CLIPBOARD_TRANSLATE_EDIT = 0x7f0b00e9;
     public static final int ID_TRANSLATE_QUERY_BG = 0x7f0b29e0;
     public static final int ID_TRANSLATE_EDIT_TEXT = 0x7f0b29e1;
     public static final int ID_TRANSLATE_STATUS_CARD = 0x7f0b29e4;
@@ -130,6 +134,8 @@ public final class BramsThemes {
     private static final int TAG_ORIG_CSL = 0x6272030D;
     private static final int TAG_ORIG_BG = 0x6272030E;
     private static final int TAG_ORIG_IMG_ALPHA = 0x6272030F;
+    private static final int TAG_HDR_WATCHER = 0x62720311;
+    private static final Object NULL_BG_SENTINEL = new Object();
 
     private static volatile boolean prefsLoaded;
     private static SharedPreferences.OnSharedPreferenceChangeListener prefListener;
@@ -805,6 +811,7 @@ public final class BramsThemes {
         if (sEverRenderedBrams) {
             cleanHolderChildrenForLiquid(inputView, inputView.findViewById(ID_BODY_HOLDER));
             cleanHolderChildrenForLiquid(inputView, inputView.findViewById(ID_HEADER_HOLDER));
+            cleanHolderChildrenForLiquid(inputView, inputView.findViewById(ID_TOP_HEADER_HOLDER));
         }
         LiquidBridge.ensureAttachedAndRevealed(inputView, sLiquidSavedGlassOn);
     }
@@ -861,9 +868,12 @@ public final class BramsThemes {
     public static boolean restoreViewIfBramsMutated(View v) {
         if (v == null || v.getTag(TAG_BRAMS_MUTATED) == null) return false;
         Drawable bg = v.getBackground();
-        if (bg instanceof HeaderPillDrawable || bg instanceof PopupCapDrawable || bg instanceof HeaderBoxDrawable) {
+        if (bg instanceof HeaderPillDrawable
+                || bg instanceof PopupCapDrawable
+                || bg instanceof HeaderBoxDrawable
+                || bg instanceof HeaderBackdropDrawable) {
             Object origBg = v.getTag(TAG_ORIG_BG);
-            v.setBackground(origBg instanceof Drawable ? (Drawable) origBg : null);
+            v.setBackground((origBg instanceof Drawable) ? (Drawable) origBg : null);
             v.setTag(TAG_ORIG_BG, null);
         }
         if (v instanceof ImageView && v.getTag(TAG_ORIG_IMG_ALPHA) instanceof Integer) {
@@ -898,9 +908,12 @@ public final class BramsThemes {
             if (c == null) continue;
             c.setTag(TAG_BRAMS_MUTATED, null);
             Drawable bg = c.getBackground();
-            if (bg instanceof HeaderPillDrawable || bg instanceof PopupCapDrawable || bg instanceof HeaderBoxDrawable) {
+            if (bg instanceof HeaderPillDrawable
+                    || bg instanceof PopupCapDrawable
+                    || bg instanceof HeaderBoxDrawable
+                    || bg instanceof HeaderBackdropDrawable) {
                 Object origBg = c.getTag(TAG_ORIG_BG);
-                c.setBackground(origBg instanceof Drawable ? (Drawable) origBg : null);
+                c.setBackground((origBg instanceof Drawable) ? (Drawable) origBg : null);
                 c.setTag(TAG_ORIG_BG, null);
             } else if (c.getTag(TAG_APPLIED_BG_COL) != null && bg instanceof ColorDrawable) {
                 c.setBackground(null);
@@ -1143,6 +1156,50 @@ public final class BramsThemes {
         return resolvePalettePure(themeId, modeStr, sysDark);
     }
 
+    public static boolean isTranslateHeaderRoot(int id, Object tagObj) {
+        if (id == ID_TRANSLATE_HEADER_ROOT || id == ID_CLIPBOARD_HEADER_ROOT) {
+            return true;
+        }
+        if (tagObj instanceof CharSequence) {
+            String t = tagObj.toString().toLowerCase(Locale.ROOT);
+            if (t.contains("keyboard-header-area.panel")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static boolean isTranslateEditField(int id, Object tagObj) {
+        if (id == ID_TRANSLATE_EDIT_TEXT || id == ID_CLIPBOARD_TRANSLATE_EDIT) {
+            return true;
+        }
+        if (tagObj instanceof CharSequence) {
+            String t = tagObj.toString().toLowerCase(Locale.ROOT);
+            if (t.contains("translate-query") || t.contains("translate_query")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static boolean isTranslateQueryHolderBg(int id, Object tagObj) {
+        if (id == ID_TRANSLATE_QUERY_BG) {
+            return true;
+        }
+        if (tagObj instanceof CharSequence) {
+            String t = tagObj.toString().toLowerCase(Locale.ROOT);
+            if (t.contains("translate.queryholder")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static boolean shouldSkipSiblingQueryHolderDraw(
+            boolean isQueryHolderBg, boolean hasVisibleStyledEditSibling) {
+        return isQueryHolderBg && hasVisibleStyledEditSibling;
+    }
+
     public static boolean isTranslateBoxView(int id, Object tagObj) {
         if (id == ID_TRANSLATE_QUERY_BG || id == ID_TRANSLATE_STATUS_CARD) {
             return true;
@@ -1183,6 +1240,27 @@ public final class BramsThemes {
         return 0xFF000000 | ((r & 0xFF) << 16) | ((g & 0xFF) << 8) | (b & 0xFF);
     }
 
+    private static int compositeOverOpaque(int baseOpaque, int fgArgb) {
+        int base = baseOpaque | 0xFF000000;
+        int a = (fgArgb >>> 24) & 0xFF;
+        if (a == 0) return base;
+        if (a == 0xFF) return fgArgb | 0xFF000000;
+        return blendOpaque(a / 255.0f, base, fgArgb);
+    }
+
+    public static int resolveChassisBaseColor(q0 pal, String modeStr) {
+        if ("amoled".equals(modeStr)) return 0xFF000000;
+        if (pal == null) return 0xFF1C1C1E;
+        int fallback = pal.a ? 0xFF141417 : 0xFFEAECEF;
+        return compositeOverOpaque(fallback, pal.b);
+    }
+
+    public static int resolveHeaderBackdropColor(q0 pal, String modeStr) {
+        int base = resolveChassisBaseColor(pal, modeStr);
+        if (pal == null || pal.Q == null) return base;
+        return compositeOverOpaque(base, pal.Q.intValue());
+    }
+
     public static float relativeLuminance(int color) {
         float r = ((color >>> 16) & 0xFF) / 255.0f;
         float g = ((color >>> 8) & 0xFF) / 255.0f;
@@ -1203,8 +1281,9 @@ public final class BramsThemes {
 
     public static int resolveTranslateBoxFillColor(q0 pal) {
         if (pal == null) return 0xFF242429;
-        int hdrBg = (pal.Q != null ? pal.Q.intValue() : pal.b) | 0xFF000000;
-        int rawSurface = (pal.v != 0 ? pal.v : (pal.e != 0 ? pal.e : hdrBg)) | 0xFF000000;
+        int hdrBg = resolveHeaderBackdropColor(pal, null);
+        int rawCandidate = pal.v != 0 ? pal.v : (pal.e != 0 ? pal.e : hdrBg);
+        int rawSurface = compositeOverOpaque(hdrBg, rawCandidate);
         int fill = blendOpaque(0.70f, hdrBg, rawSurface);
         float hdrLum = relativeLuminance(hdrBg);
         float fillLum = relativeLuminance(fill);
@@ -1216,16 +1295,16 @@ public final class BramsThemes {
             }
             if (Math.abs(fillLum - hdrLum) < 0.025f) {
                 int tint = pal.k != 0 ? blendOpaque(0.25f, 0xFFFFFFFF, pal.k) : 0xFFFFFFFF;
-                fill = blendOpaque(0.11f, hdrBg, tint);
+                fill = blendOpaque(0.12f, hdrBg, tint);
             }
         } else {
             if (fill == 0xFF000000 || fillLum < 0.22f) {
                 fill = blendOpaque(0.76f, hdrBg, 0xFFFFFFFF);
                 fillLum = relativeLuminance(fill);
             }
-            if (Math.abs(fillLum - hdrLum) < 0.02f) {
+            if (Math.abs(fillLum - hdrLum) < 0.025f) {
                 fill = (hdrLum > 0.88f)
-                        ? blendOpaque(0.06f, hdrBg, 0xFF000000)
+                        ? blendOpaque(0.07f, hdrBg, 0xFF000000)
                         : blendOpaque(0.55f, hdrBg, 0xFFFFFFFF);
             }
         }
@@ -1252,7 +1331,13 @@ public final class BramsThemes {
     }
 
     public static int resolveTranslateHintColor(int textCol, int boxFill) {
-        return blendOpaque(0.56f, boxFill | 0xFF000000, textCol | 0xFF000000);
+        int fill = boxFill | 0xFF000000;
+        int txt = textCol | 0xFF000000;
+        int hint = blendOpaque(0.68f, fill, txt);
+        if (contrastRatio(hint, fill) < 3.0f) {
+            hint = blendOpaque(0.82f, fill, txt);
+        }
+        return hint;
     }
 
     public static int resolveTranslateBoxStrokeColor(q0 pal, int boxFill, boolean activated) {
@@ -1594,6 +1679,78 @@ public final class BramsThemes {
         return false;
     }
 
+    private static int expandHolderBounds(ViewGroup iv, View holder, int[] lrtb, float hdrBot, boolean isHeader) {
+        if (!hasVisibleContent(holder)) return Math.round(hdrBot);
+        tmpRect.set(0, 0, holder.getWidth(), holder.getHeight());
+        iv.offsetDescendantRectToMyCoords(holder, tmpRect);
+        lrtb[0] = Math.min(lrtb[0], tmpRect.left);
+        lrtb[1] = Math.min(lrtb[1], tmpRect.top);
+        lrtb[2] = Math.max(lrtb[2], tmpRect.right);
+        lrtb[3] = Math.max(lrtb[3], tmpRect.bottom);
+        int maxHdrBot = isHeader ? Math.max(Math.round(hdrBot), tmpRect.bottom) : Math.round(hdrBot);
+        if (holder instanceof ViewGroup) {
+            ViewGroup hg = (ViewGroup) holder;
+            for (int i = 0, n = hg.getChildCount(); i < n; i++) {
+                View c = hg.getChildAt(i);
+                if (c != null && c.getVisibility() == View.VISIBLE && c.getWidth() > 0 && c.getHeight() > 0) {
+                    tmpRect.set(0, 0, c.getWidth(), c.getHeight());
+                    iv.offsetDescendantRectToMyCoords(c, tmpRect);
+                    lrtb[0] = Math.min(lrtb[0], tmpRect.left);
+                    lrtb[1] = Math.min(lrtb[1], tmpRect.top);
+                    lrtb[2] = Math.max(lrtb[2], tmpRect.right);
+                    lrtb[3] = Math.max(lrtb[3], tmpRect.bottom);
+                    if (isHeader) {
+                        maxHdrBot = Math.max(maxHdrBot, tmpRect.bottom);
+                    }
+                }
+            }
+        }
+        return maxHdrBot;
+    }
+
+    private static void ensureHeaderHolderWatcher(final ViewGroup iv, View holder) {
+        if (!(holder instanceof ViewGroup) || holder.getTag(TAG_HDR_WATCHER) != null) return;
+        holder.setTag(TAG_HDR_WATCHER, Boolean.TRUE);
+        final ViewGroup hg = (ViewGroup) holder;
+        hg.setOnHierarchyChangeListener(new ViewGroup.OnHierarchyChangeListener() {
+            @Override
+            public void onChildViewAdded(View parent, View child) {
+                if (!shouldRunBramsRenderer(sAppearanceEngine)) return;
+                sCachedHdrStamp = 0;
+                sCachedSyncGen = -1;
+                if (child instanceof ViewGroup) {
+                    q0 pal = getActiveBramsPalette(iv.getContext());
+                    if (pal != null) {
+                        float dp = iv.getResources().getDisplayMetrics().density;
+                        styleHeaderNode(child, hg, pal, dp, 0);
+                    }
+                }
+                iv.invalidate();
+                iv.postInvalidateOnAnimation();
+            }
+
+            @Override
+            public void onChildViewRemoved(View parent, View child) {
+                if (!shouldRunBramsRenderer(sAppearanceEngine)) return;
+                sCachedHdrStamp = 0;
+                sCachedSyncGen = -1;
+                iv.invalidate();
+            }
+        });
+        hg.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override
+            public void onLayoutChange(
+                    View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
+                if (!shouldRunBramsRenderer(sAppearanceEngine)) return;
+                if ((r - l) != (or - ol) || (b - t) != (ob - ot)) {
+                    sCachedHdrStamp = 0;
+                    sCachedSyncGen = -1;
+                    iv.invalidate();
+                }
+            }
+        });
+    }
+
     public static boolean computeChassisBounds(View inputView, RectF out, float[] hdrBotOut) {
         if (!(inputView instanceof ViewGroup)) return false;
         ViewGroup iv = (ViewGroup) inputView;
@@ -1602,30 +1759,14 @@ public final class BramsThemes {
         if (w <= 0 || h <= 0) return false;
 
         float dp = iv.getResources().getDisplayMetrics().density;
-        int minL = Integer.MAX_VALUE, minT = Integer.MAX_VALUE;
-        int maxR = Integer.MIN_VALUE, maxB = Integer.MIN_VALUE;
+        int[] lrtb = new int[]{Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE};
         float hdrBot = 0f;
 
-        View hdr = iv.findViewById(ID_HEADER_HOLDER);
-        if (hasVisibleContent(hdr)) {
-            tmpRect.set(0, 0, hdr.getWidth(), hdr.getHeight());
-            iv.offsetDescendantRectToMyCoords(hdr, tmpRect);
-            minL = Math.min(minL, tmpRect.left);
-            minT = Math.min(minT, tmpRect.top);
-            maxR = Math.max(maxR, tmpRect.right);
-            maxB = Math.max(maxB, tmpRect.bottom);
-            hdrBot = tmpRect.bottom;
-        }
+        hdrBot = expandHolderBounds(iv, iv.findViewById(ID_TOP_HEADER_HOLDER), lrtb, hdrBot, true);
+        hdrBot = expandHolderBounds(iv, iv.findViewById(ID_HEADER_HOLDER), lrtb, hdrBot, true);
+        expandHolderBounds(iv, iv.findViewById(ID_BODY_HOLDER), lrtb, hdrBot, false);
 
-        View body = iv.findViewById(ID_BODY_HOLDER);
-        if (hasVisibleContent(body)) {
-            tmpRect.set(0, 0, body.getWidth(), body.getHeight());
-            iv.offsetDescendantRectToMyCoords(body, tmpRect);
-            minL = Math.min(minL, tmpRect.left);
-            minT = Math.min(minT, tmpRect.top);
-            maxR = Math.max(maxR, tmpRect.right);
-            maxB = Math.max(maxB, tmpRect.bottom);
-        }
+        int minL = lrtb[0], minT = lrtb[1], maxR = lrtb[2], maxB = lrtb[3];
 
         if (minT == Integer.MAX_VALUE) {
             View baseArea = iv.findViewWithTag(".keyboard-base-area");
@@ -1707,8 +1848,11 @@ public final class BramsThemes {
         int roundChL = Math.round(chL);
         int roundChT = Math.round(chT);
 
+        View topHdrHolder = iv.findViewById(ID_TOP_HEADER_HOLDER);
         View hdrHolder = iv.findViewById(ID_HEADER_HOLDER);
         View bodyHolder = iv.findViewById(ID_BODY_HOLDER);
+        ensureHeaderHolderWatcher(iv, topHdrHolder);
+        ensureHeaderHolderWatcher(iv, hdrHolder);
 
         View prevBodyHolder = sCachedBodyHolderRef != null ? sCachedBodyHolderRef.get() : null;
         View prevActiveChild = sCachedActiveBodyChildRef != null ? sCachedActiveBodyChildRef.get() : null;
@@ -1731,6 +1875,7 @@ public final class BramsThemes {
             sEverRenderedBrams = true;
             markDirectChildrenMutated(bodyHolder);
             markDirectChildrenMutated(hdrHolder);
+            markDirectChildrenMutated(topHdrHolder);
             stripStockContainers(iv, iv, 0);
 
             boolean isUtilityPanel = (bodyHolder instanceof ViewGroup) && hasUtilityPanelViews((ViewGroup) bodyHolder, 0);
@@ -1769,6 +1914,9 @@ public final class BramsThemes {
             }
         }
 
+        if (topHdrHolder instanceof ViewGroup && topHdrHolder.getVisibility() == View.VISIBLE) {
+            styleHeaderTree((ViewGroup) topHdrHolder, pal, dp, 0);
+        }
         if (hdrHolder instanceof ViewGroup && hdrHolder.getVisibility() == View.VISIBLE) {
             int hdrStamp = computeHeaderStamp((ViewGroup) hdrHolder, 0);
             if (pal != sCachedHdrPal || hdrStamp != sCachedHdrStamp || hdrStamp == 0) {
@@ -1809,14 +1957,29 @@ public final class BramsThemes {
         canvas.clipRect(tmpChassis.left, tmpChassis.top, tmpChassis.right, tmpChassis.bottom);
         canvas.translate(chL, chT);
         synchronized (BRAMS_RENDER_LOCK) {
+            int baseCol = resolveChassisBaseColor(pal, sThemeMode);
+            float topR = sTopRadiusDp * dp;
+            hdrStripPaint.setStyle(Paint.Style.FILL);
+            hdrStripPaint.setShader(null);
+            hdrStripPaint.setColor(baseCol);
+            if (topR > 0.5f) {
+                hdrRadii[0] = hdrRadii[1] = hdrRadii[2] = hdrRadii[3] = topR;
+                hdrRadii[4] = hdrRadii[5] = hdrRadii[6] = hdrRadii[7] = 0f;
+                tmpHdrRectF.set(0f, 0f, cw, ch);
+                hdrStripPath.reset();
+                hdrStripPath.addRoundRect(tmpHdrRectF, hdrRadii, Path.Direction.CW);
+                canvas.drawPath(hdrStripPath, hdrStripPaint);
+            } else {
+                canvas.drawRect(0f, 0f, cw, ch, hdrStripPaint);
+            }
+
             bv.draw(canvas);
-            if (hdrH > 8f * dp) {
-                if (pal.Q != null) {
-                    int qCol = pal.Q.intValue();
-                    float topR = sTopRadiusDp * dp;
+            if (hdrH > 4f * dp) {
+                int hdrCol = resolveHeaderBackdropColor(pal, sThemeMode);
+                if (pal.Q != null || hdrCol != baseCol) {
                     hdrStripPaint.setStyle(Paint.Style.FILL);
                     hdrStripPaint.setShader(null);
-                    hdrStripPaint.setColor(qCol);
+                    hdrStripPaint.setColor(hdrCol);
                     if (topR > 0.5f) {
                         hdrRadii[0] = hdrRadii[1] = hdrRadii[2] = hdrRadii[3] = topR;
                         hdrRadii[4] = hdrRadii[5] = hdrRadii[6] = hdrRadii[7] = 0f;
@@ -1827,10 +1990,10 @@ public final class BramsThemes {
                     } else {
                         canvas.drawRect(0f, 0f, cw, hdrH, hdrStripPaint);
                     }
-                    bv.H(canvas, 0f, d.F(0.35f, qCol, -1));
+                    bv.H(canvas, 0f, d.F(0.35f, hdrCol, -1));
                 }
-                int legCol = H1.b(pal);
-                hdrStripPaint.setColor(d.F(0.12f, pal.b, legCol));
+                int legCol = H1.b(pal) | 0xFF000000;
+                hdrStripPaint.setColor(blendOpaque(0.12f, hdrCol, legCol));
                 canvas.drawRect(8f * dp, hdrH - 0.5f * dp, cw - 8f * dp, hdrH + 0.5f * dp, hdrStripPaint);
             }
         }
@@ -1914,15 +2077,24 @@ public final class BramsThemes {
     }
 
     private static int computeHeaderStamp(ViewGroup vg, int depth) {
-        if (depth > 6) return 1;
+        if (depth > 10) return 1;
         if (vg.getTag(TAG_BRAMS_MUTATED) == null) return 0;
         int h = 17 + vg.getChildCount();
         for (int i = 0, n = vg.getChildCount(); i < n; i++) {
             View c = vg.getChildAt(i);
-            if (c == null || c.getVisibility() != View.VISIBLE) continue;
+            if (c == null) continue;
+            h = h * 31 + c.getVisibility();
             if (BramsPrefs.isSoftKeyView(c)) {
                 if (c.getTag(TAG_BRAMS_MUTATED) == null) return 0;
                 h = h * 31 + c.getWidth();
+            } else if (isTranslateHeaderRoot(c.getId(), c.getTag())) {
+                if (!(c.getBackground() instanceof HeaderBackdropDrawable)) return 0;
+                h = h * 31 + c.getHeight();
+                if (c instanceof ViewGroup) {
+                    int sub = computeHeaderStamp((ViewGroup) c, depth + 1);
+                    if (sub == 0) return 0;
+                    h = h * 31 + sub;
+                }
             } else if (isTranslateBoxView(c.getId(), c.getTag())) {
                 if (!(c.getBackground() instanceof HeaderBoxDrawable)) return 0;
                 h = h * 31 + c.getWidth();
@@ -1932,7 +2104,11 @@ public final class BramsThemes {
                     h = h * 31 + sub;
                 }
             } else if (c instanceof EditText) {
-                if (c.getTag(TAG_APPLIED_TXT_COL) == null) return 0;
+                if (!(c.getBackground() instanceof HeaderBoxDrawable)
+                        || c.getTag(TAG_APPLIED_TXT_COL) == null
+                        || c.getTag(TAG_APPLIED_HINT_COL) == null) {
+                    return 0;
+                }
                 h = h * 31 + ((EditText) c).length() + (c.isFocused() ? 7 : 0);
             } else if (c instanceof TextView) {
                 if (c.getTag(TAG_APPLIED_TXT_COL) == null) return 0;
@@ -2612,7 +2788,11 @@ public final class BramsThemes {
         for (int i = 0, n = cur.getChildCount(); i < n; i++) {
             View c = cur.getChildAt(i);
             if (c == null || BramsPrefs.isSoftKeyView(c)) continue;
-            if (c instanceof EditText || isTranslateBoxView(c.getId(), c.getTag())) continue;
+            if (c instanceof EditText
+                    || isTranslateBoxView(c.getId(), c.getTag())
+                    || isTranslateHeaderRoot(c.getId(), c.getTag())) {
+                continue;
+            }
             if (!(c instanceof TextView) && !(c instanceof ImageView)) {
                 String cls = c.getClass().getName();
                 if (cls.endsWith("CardView")) continue;
@@ -2620,7 +2800,8 @@ public final class BramsThemes {
                 if (bg != null
                         && !(bg instanceof HeaderPillDrawable)
                         && !(bg instanceof PopupCapDrawable)
-                        && !(bg instanceof HeaderBoxDrawable)) {
+                        && !(bg instanceof HeaderBoxDrawable)
+                        && !(bg instanceof HeaderBackdropDrawable)) {
                     if ((c instanceof ViewGroup) || (bg instanceof ColorDrawable) || (rootW > 0 && c.getWidth() >= rootW * 0.65f)) {
                         c.setBackground(null);
                     }
@@ -2632,105 +2813,135 @@ public final class BramsThemes {
         }
     }
 
-    private static void styleHeaderTree(ViewGroup vg, q0 pal, float dp, int depth) {
-        if (depth > 10) return;
-        vg.setTag(TAG_BRAMS_MUTATED, Boolean.TRUE);
-        boolean insideBox = isTranslateBoxView(vg.getId(), vg.getTag());
+    private static void saveOrigBgOnce(View v, Drawable curBg) {
+        if (v.getTag(TAG_ORIG_BG) == null
+                && !(curBg instanceof HeaderPillDrawable)
+                && !(curBg instanceof PopupCapDrawable)
+                && !(curBg instanceof HeaderBoxDrawable)
+                && !(curBg instanceof HeaderBackdropDrawable)) {
+            v.setTag(TAG_ORIG_BG, curBg != null ? curBg : NULL_BG_SENTINEL);
+        }
+    }
+
+    private static void styleEditTextWithOpaqueBox(EditText et, q0 pal, int boxFill, int boxTxt) {
+        et.setTag(TAG_BRAMS_MUTATED, Boolean.TRUE);
+        if (et.getAlpha() < 0.99f) {
+            et.setAlpha(1.0f);
+        }
+        if (Build.VERSION.SDK_INT >= 23 && et.getForeground() != null) {
+            et.setForeground(null);
+        }
+        Drawable etBg = et.getBackground();
+        if (!(etBg instanceof HeaderBoxDrawable)) {
+            saveOrigBgOnce(et, etBg);
+            et.setBackground(new HeaderBoxDrawable(et));
+        }
+        setTextColorIfChanged(et, boxTxt);
+        setHintColorIfChanged(et, resolveTranslateHintColor(boxTxt, boxFill));
+        et.setHighlightColor((pal.k & 0x00FFFFFF) | 0x55000000);
+    }
+
+    private static void styleHeaderNode(View c, ViewGroup parentVg, q0 pal, float dp, int depth) {
+        if (c == null || depth > 12) return;
+        boolean insideBox = parentVg != null && isTranslateBoxView(parentVg.getId(), parentVg.getTag());
         int boxFill = resolveTranslateBoxFillColor(pal);
         int boxTxt = resolveTranslateBoxTextColor(pal, boxFill);
         int txtCol = insideBox ? boxTxt : (H1.b(pal) | 0xFF000000);
         int iconCol = insideBox ? boxTxt : (pal.r | 0xFF000000);
 
-        for (int i = 0, n = vg.getChildCount(); i < n; i++) {
-            View c = vg.getChildAt(i);
-            if (c == null || c.getVisibility() != View.VISIBLE) continue;
-
-            if (BramsPrefs.isSoftKeyView(c)) {
-                c.setTag(TAG_BRAMS_MUTATED, Boolean.TRUE);
-                if (c instanceof ViewGroup) restoreSoftKeyInnerAlpha((ViewGroup) c);
-                if (Build.VERSION.SDK_INT >= 23 && c.getForeground() != null) c.setForeground(null);
-                boolean alwaysSubtle = isTranslateLanguagePill(c.getId(), c.getTag());
-                Drawable curBg = c.getBackground();
-                if (!(curBg instanceof HeaderPillDrawable)
-                        || ((HeaderPillDrawable) curBg).alwaysSubtle != alwaysSubtle) {
-                    if (c.getTag(TAG_ORIG_BG) == null && curBg != null && !(curBg instanceof HeaderPillDrawable)) {
-                        c.setTag(TAG_ORIG_BG, curBg);
-                    }
-                    c.setBackground(new HeaderPillDrawable(c, alwaysSubtle));
-                }
-                int pillTxt = alwaysSubtle ? boxTxt : txtCol;
-                int pillIcon = alwaysSubtle ? boxTxt : iconCol;
-                if (c instanceof ViewGroup) {
-                    styleHeaderInnerSoftKey((ViewGroup) c, pillTxt, pillIcon);
-                }
-                continue;
+        if (BramsPrefs.isSoftKeyView(c)) {
+            c.setTag(TAG_BRAMS_MUTATED, Boolean.TRUE);
+            if (c instanceof ViewGroup) restoreSoftKeyInnerAlpha((ViewGroup) c);
+            if (Build.VERSION.SDK_INT >= 23 && c.getForeground() != null) c.setForeground(null);
+            boolean alwaysSubtle = isTranslateLanguagePill(c.getId(), c.getTag());
+            Drawable curBg = c.getBackground();
+            if (!(curBg instanceof HeaderPillDrawable)
+                    || ((HeaderPillDrawable) curBg).alwaysSubtle != alwaysSubtle) {
+                saveOrigBgOnce(c, curBg);
+                c.setBackground(new HeaderPillDrawable(c, alwaysSubtle));
             }
-
-            if (isTranslateBoxView(c.getId(), c.getTag())) {
-                c.setTag(TAG_BRAMS_MUTATED, Boolean.TRUE);
-                Drawable curBg = c.getBackground();
-                if (!(curBg instanceof HeaderBoxDrawable)) {
-                    if (c.getTag(TAG_ORIG_BG) == null && curBg != null) {
-                        c.setTag(TAG_ORIG_BG, curBg);
-                    }
-                    c.setBackground(new HeaderBoxDrawable(c));
-                }
-                if (c instanceof ImageView) {
-                    ImageView iv = (ImageView) c;
-                    if (c.getTag(TAG_ORIG_IMG_ALPHA) == null) {
-                        c.setTag(TAG_ORIG_IMG_ALPHA, Integer.valueOf(iv.getImageAlpha()));
-                    }
-                    if (iv.getImageAlpha() != 0) iv.setImageAlpha(0);
-                    if (iv.getColorFilter() != null) iv.setColorFilter(null);
-                }
-                if (c instanceof ViewGroup) {
-                    styleHeaderTree((ViewGroup) c, pal, dp, depth + 1);
-                }
-                continue;
+            int pillTxt = alwaysSubtle ? boxTxt : txtCol;
+            int pillIcon = alwaysSubtle ? boxTxt : iconCol;
+            if (c instanceof ViewGroup) {
+                styleHeaderInnerSoftKey((ViewGroup) c, pillTxt, pillIcon);
             }
+            return;
+        }
 
-            if (c instanceof EditText) {
-                EditText et = (EditText) c;
-                et.setTag(TAG_BRAMS_MUTATED, Boolean.TRUE);
-                if (Build.VERSION.SDK_INT >= 23 && et.getForeground() != null) {
-                    et.setForeground(null);
-                }
-                boolean hasQueryHolderSibling = vg.findViewById(ID_TRANSLATE_QUERY_BG) != null;
-                Drawable etBg = et.getBackground();
-                if (!hasQueryHolderSibling && etBg != null && !(etBg instanceof HeaderBoxDrawable)) {
-                    if (et.getTag(TAG_ORIG_BG) == null) et.setTag(TAG_ORIG_BG, etBg);
-                    et.setBackground(new HeaderBoxDrawable(et));
-                } else if (hasQueryHolderSibling && etBg instanceof ColorDrawable) {
-                    if (et.getTag(TAG_ORIG_BG) == null) et.setTag(TAG_ORIG_BG, etBg);
-                    et.setBackground(null);
-                }
-                setTextColorIfChanged(et, boxTxt);
-                setHintColorIfChanged(et, resolveTranslateHintColor(boxTxt, boxFill));
-                et.setHighlightColor((pal.k & 0x00FFFFFF) | 0x55000000);
-                continue;
+        if (isTranslateHeaderRoot(c.getId(), c.getTag())) {
+            c.setTag(TAG_BRAMS_MUTATED, Boolean.TRUE);
+            if (c.getAlpha() < 0.99f) c.setAlpha(1.0f);
+            Drawable curBg = c.getBackground();
+            if (!(curBg instanceof HeaderBackdropDrawable)) {
+                saveOrigBgOnce(c, curBg);
+                c.setBackground(new HeaderBackdropDrawable(c));
             }
-
-            if (c instanceof TextView) {
-                setTextColorIfChanged((TextView) c, txtCol);
-                Drawable bg = c.getBackground();
-                if (bg != null && !(bg instanceof HeaderPillDrawable)) {
-                    if (c.getTag(TAG_ORIG_BG) == null) c.setTag(TAG_ORIG_BG, bg);
-                    c.setBackground(new HeaderPillDrawable(c, true));
-                }
-            } else if (c instanceof ImageView) {
-                setIconTintIfChanged((ImageView) c, iconCol);
-            } else if (c instanceof ViewGroup) {
-                Drawable bg = c.getBackground();
-                if (bg != null && !(bg instanceof HeaderPillDrawable) && !(bg instanceof HeaderBoxDrawable)) {
-                    if (c.getHeight() > 0 && c.getHeight() <= 40f * dp && c.getWidth() < vg.getWidth() * 0.65f) {
-                        if (c.getTag(TAG_ORIG_BG) == null) c.setTag(TAG_ORIG_BG, bg);
-                        c.setBackground(new HeaderPillDrawable(c, true));
-                    } else {
-                        c.setBackground(null);
-                    }
-                }
+            if (c instanceof ViewGroup) {
                 styleHeaderTree((ViewGroup) c, pal, dp, depth + 1);
             }
+            return;
+        }
+
+        if (isTranslateBoxView(c.getId(), c.getTag())) {
+            c.setTag(TAG_BRAMS_MUTATED, Boolean.TRUE);
+            if (c.getAlpha() < 0.99f) c.setAlpha(1.0f);
+            Drawable curBg = c.getBackground();
+            if (!(curBg instanceof HeaderBoxDrawable)) {
+                saveOrigBgOnce(c, curBg);
+                c.setBackground(new HeaderBoxDrawable(c));
+            }
+            if (c instanceof ImageView) {
+                ImageView iv = (ImageView) c;
+                if (c.getTag(TAG_ORIG_IMG_ALPHA) == null) {
+                    c.setTag(TAG_ORIG_IMG_ALPHA, Integer.valueOf(iv.getImageAlpha()));
+                }
+                if (iv.getImageAlpha() != 0) iv.setImageAlpha(0);
+                if (iv.getColorFilter() != null) iv.setColorFilter(null);
+            }
+            if (c instanceof ViewGroup) {
+                styleHeaderTree((ViewGroup) c, pal, dp, depth + 1);
+            }
+            return;
+        }
+
+        if (c instanceof EditText) {
+            styleEditTextWithOpaqueBox((EditText) c, pal, boxFill, boxTxt);
+            return;
+        }
+
+        if (c instanceof TextView) {
+            setTextColorIfChanged((TextView) c, txtCol);
+            Drawable bg = c.getBackground();
+            if (bg != null && !(bg instanceof HeaderPillDrawable)) {
+                saveOrigBgOnce(c, bg);
+                c.setBackground(new HeaderPillDrawable(c, true));
+            }
+        } else if (c instanceof ImageView) {
+            setIconTintIfChanged((ImageView) c, iconCol);
+        } else if (c instanceof ViewGroup) {
+            Drawable bg = c.getBackground();
+            if (bg != null
+                    && !(bg instanceof HeaderPillDrawable)
+                    && !(bg instanceof HeaderBoxDrawable)
+                    && !(bg instanceof HeaderBackdropDrawable)) {
+                int pW = parentVg != null ? parentVg.getWidth() : 0;
+                if (c.getVisibility() == View.VISIBLE && c.getHeight() > 0 && c.getHeight() <= 40f * dp
+                        && pW > 0 && c.getWidth() < pW * 0.65f) {
+                    saveOrigBgOnce(c, bg);
+                    c.setBackground(new HeaderPillDrawable(c, true));
+                } else if (bg instanceof ColorDrawable || (c.getVisibility() == View.VISIBLE && c.getHeight() > 0)) {
+                    c.setBackground(null);
+                }
+            }
+            styleHeaderTree((ViewGroup) c, pal, dp, depth + 1);
+        }
+    }
+
+    private static void styleHeaderTree(ViewGroup vg, q0 pal, float dp, int depth) {
+        if (depth > 12) return;
+        vg.setTag(TAG_BRAMS_MUTATED, Boolean.TRUE);
+        for (int i = 0, n = vg.getChildCount(); i < n; i++) {
+            styleHeaderNode(vg.getChildAt(i), vg, pal, dp, depth);
         }
     }
 
@@ -2763,15 +2974,16 @@ public final class BramsThemes {
 
         for (int i = 0, n = vg.getChildCount(); i < n; i++) {
             View c = vg.getChildAt(i);
-            if (c == null || c.getVisibility() != View.VISIBLE) continue;
+            if (c == null) continue;
             if (c instanceof ViewGroup && BramsPrefs.isSoftKeyView(c)) {
                 restoreSoftKeyInnerAlpha((ViewGroup) c);
             }
             if (isTranslateBoxView(c.getId(), c.getTag())) {
                 c.setTag(TAG_BRAMS_MUTATED, Boolean.TRUE);
+                if (c.getAlpha() < 0.99f) c.setAlpha(1.0f);
                 Drawable curBg = c.getBackground();
                 if (!(curBg instanceof HeaderBoxDrawable)) {
-                    if (c.getTag(TAG_ORIG_BG) == null && curBg != null) c.setTag(TAG_ORIG_BG, curBg);
+                    saveOrigBgOnce(c, curBg);
                     c.setBackground(new HeaderBoxDrawable(c));
                 }
                 if (c instanceof ImageView) {
@@ -2788,20 +3000,10 @@ public final class BramsThemes {
                 continue;
             }
             if (c instanceof EditText) {
-                EditText et = (EditText) c;
-                et.setTag(TAG_BRAMS_MUTATED, Boolean.TRUE);
-                if (Build.VERSION.SDK_INT >= 23 && et.getForeground() != null) et.setForeground(null);
-                boolean hasQuerySibling = vg.findViewById(ID_TRANSLATE_QUERY_BG) != null;
-                Drawable etBg = et.getBackground();
-                if (!hasQuerySibling && etBg != null && !(etBg instanceof HeaderBoxDrawable)) {
-                    if (et.getTag(TAG_ORIG_BG) == null) et.setTag(TAG_ORIG_BG, etBg);
-                    et.setBackground(new HeaderBoxDrawable(et));
-                }
-                setTextColorIfChanged(et, boxTxt);
-                setHintColorIfChanged(et, resolveTranslateHintColor(boxTxt, boxFill));
-                et.setHighlightColor((pal.k & 0x00FFFFFF) | 0x55000000);
+                styleEditTextWithOpaqueBox((EditText) c, pal, boxFill, boxTxt);
                 continue;
             }
+            if (c.getVisibility() != View.VISIBLE) continue;
             if (c instanceof TextView) {
                 CharSequence cs = ((TextView) c).getText();
                 if (cs != null && cs.length() > 0 && Character.getType(Character.codePointAt(cs, 0)) != Character.OTHER_SYMBOL) {
@@ -2874,6 +3076,60 @@ public final class BramsThemes {
         return false;
     }
 
+    private static boolean hasVisibleStyledEditSibling(View v) {
+        if (v == null || !(v.getParent() instanceof ViewGroup)) return false;
+        ViewGroup p = (ViewGroup) v.getParent();
+        for (int i = 0, n = p.getChildCount(); i < n; i++) {
+            View ch = p.getChildAt(i);
+            if (ch != v && ch instanceof EditText
+                    && ch.getVisibility() == View.VISIBLE
+                    && ch.getWidth() > 2 && ch.getHeight() > 2
+                    && ch.getBackground() instanceof HeaderBoxDrawable) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static final class HeaderBackdropDrawable extends Drawable {
+        private final View view;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path path = new Path();
+        private final RectF rectF = new RectF();
+        private final float[] radii = new float[8];
+
+        HeaderBackdropDrawable(View view) {
+            this.view = view;
+        }
+
+        @Override
+        public void draw(Canvas canvas) {
+            q0 pal = getActiveBramsPalette(view.getContext());
+            if (pal == null) return;
+            Rect b = getBounds();
+            if (b.width() <= 0 || b.height() <= 0) return;
+            float dp = view.getResources().getDisplayMetrics().density;
+            int col = resolveHeaderBackdropColor(pal, sThemeMode);
+            float topR = sTopRadiusDp * dp;
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(col);
+            if (topR > 0.5f && view.getTop() <= Math.round(4f * dp)) {
+                radii[0] = radii[1] = radii[2] = radii[3] = topR;
+                radii[4] = radii[5] = radii[6] = radii[7] = 0f;
+                rectF.set(b.left, b.top, b.right, b.bottom);
+                path.reset();
+                path.addRoundRect(rectF, radii, Path.Direction.CW);
+                canvas.drawPath(path, paint);
+            } else {
+                canvas.drawRect(b, paint);
+            }
+        }
+
+        @Override public void setAlpha(int alpha) {}
+        @Override public void setColorFilter(ColorFilter cf) {}
+        @Override public int getOpacity() { return sTopRadiusDp > 0 ? PixelFormat.TRANSLUCENT : PixelFormat.OPAQUE; }
+    }
+
     private static final class HeaderBoxDrawable extends Drawable {
         private final View view;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -2888,10 +3144,29 @@ public final class BramsThemes {
             if (pal == null) return;
             Rect b = getBounds();
             if (b.width() <= 2 || b.height() <= 2) return;
+            boolean isQueryHolder = isTranslateQueryHolderBg(view.getId(), view.getTag());
+            if (shouldSkipSiblingQueryHolderDraw(isQueryHolder, hasVisibleStyledEditSibling(view))) {
+                return;
+            }
             float dp = view.getResources().getDisplayMetrics().density;
             boolean active = view.isActivated() || view.isFocused() || hasFocusedEditSibling(view);
             int fill = resolveTranslateBoxFillColor(pal);
             int stroke = resolveTranslateBoxStrokeColor(pal, fill, active);
+
+            if (view instanceof EditText) {
+                EditText et = (EditText) view;
+                int wantTxt = resolveTranslateBoxTextColor(pal, fill);
+                int wantHint = resolveTranslateHintColor(wantTxt, fill);
+                if (et.getCurrentTextColor() != wantTxt) {
+                    setTextColorIfChanged(et, wantTxt);
+                }
+                ColorStateList hintCsl = et.getHintTextColors();
+                if (hintCsl == null || hintCsl.getDefaultColor() != wantHint) {
+                    et.setTag(TAG_APPLIED_HINT_COL, Integer.valueOf(wantHint));
+                    et.setHintTextColor(wantHint);
+                }
+            }
+
             float inset = 1.0f * dp;
             float r = Math.min(b.height() * 0.34f, 12f * dp);
 
