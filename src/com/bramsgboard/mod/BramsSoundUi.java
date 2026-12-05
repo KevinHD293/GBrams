@@ -298,7 +298,7 @@ public final class BramsSoundUi {
                             ColorStateList.valueOf((0x33FFFFFF & p.blue) | 0x20000000), bg, null);
                     cardViews[i].setBackground(ripple);
                     nameViews[i].setTextColor(chosen ? p.blue : p.label);
-                    nameViews[i].setTypeface(Typeface.create(chosen ? "sans-serif-medium" : "sans-serif", 0));
+                    nameViews[i].setTypeface(AppleHigUi.cachedTypeface(chosen ? 1 : 0));
                     dotViews[i].setVisibility(chosen ? View.VISIBLE : View.GONE);
                 }
             }

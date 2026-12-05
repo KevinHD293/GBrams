@@ -83,6 +83,10 @@ public class BramsSettingsActivity extends Activity {
         super.onCreate(savedInstanceState);
         requestWindowFeature(Window.FEATURE_NO_TITLE);
 
+        BramsThemes.ensurePrefs(this);
+        BramsThemes.onSystemConfigChanged(this, getResources() != null ? getResources().getConfiguration() : null);
+        BramsEffects.ensurePrefs(this);
+
         hig = AppleHigUi.HigPalette.fromContext(this);
         dp = hig.dp;
         dark = hig.dark;
@@ -99,8 +103,6 @@ public class BramsSettingsActivity extends Activity {
         configureSystemBars();
 
         BramsSound.warmUp(this);
-        BramsThemes.ensurePrefs(this);
-        BramsEffects.ensurePrefs(this);
 
         screenRoot = new LinearLayout(this);
         screenRoot.setOrientation(LinearLayout.VERTICAL);
@@ -604,10 +606,16 @@ public class BramsSettingsActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        BramsThemes.onSystemConfigChanged(this, getResources() != null ? getResources().getConfiguration() : null);
+        if (hig != null && hig.dark != BramsPrefs.isSystemDark(this)) {
+            recreate();
+            return;
+        }
         GBramsUpdater.onActivityResume(this);
         if (liquidBackdrop != null && liquidBackdrop.getVisibility() == View.VISIBLE) {
             liquidBackdrop.setRunning(true);
         }
+        setStickyPreviewRunning(true);
         if (!inSubPage && setupBannerHost != null) {
             if (currentTab != 3) {
                 GBramsTypingUi.populateSetupBannerIfNeeded(hig, setupBannerHost);
@@ -624,7 +632,43 @@ public class BramsSettingsActivity extends Activity {
         if (liquidBackdrop != null) {
             liquidBackdrop.setRunning(false);
         }
+        setStickyPreviewRunning(false);
         super.onPause();
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(android.view.MotionEvent ev) {
+        if (liquidBackdrop != null) {
+            liquidBackdrop.notifyActivityTouch();
+        }
+        return super.dispatchTouchEvent(ev);
+    }
+
+    @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (level >= TRIM_MEMORY_UI_HIDDEN) {
+            BramsCustomKeysUi.trimCaches();
+        }
+    }
+
+    private void setStickyPreviewRunning(boolean running) {
+        if (stickyTopHost == null) return;
+        toggleCanvasInTree(stickyTopHost, running);
+    }
+
+    private static void toggleCanvasInTree(View v, boolean running) {
+        if (v instanceof BramsCanvasView) {
+            if (running) ((BramsCanvasView) v).wakeUp();
+            else ((BramsCanvasView) v).pauseAndReleaseTransient();
+            return;
+        }
+        if (v instanceof android.view.ViewGroup) {
+            android.view.ViewGroup vg = (android.view.ViewGroup) v;
+            for (int i = 0, n = vg.getChildCount(); i < n; i++) {
+                toggleCanvasInTree(vg.getChildAt(i), running);
+            }
+        }
     }
 
     private int resolveTabFromIntent(Intent intent) {
@@ -644,7 +688,7 @@ public class BramsSettingsActivity extends Activity {
             int col = sel ? hig.blue : hig.secondaryLabel;
             tabIcons[i].setColor(col);
             tabLabels[i].setTextColor(col);
-            tabLabels[i].setTypeface(Typeface.create(sel ? "sans-serif-medium" : "sans-serif", Typeface.NORMAL));
+            tabLabels[i].setTypeface(AppleHigUi.cachedTypeface(sel ? 1 : 0));
         }
 
         renderCurrentTab();

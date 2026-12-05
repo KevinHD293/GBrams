@@ -128,7 +128,7 @@ public final class BramsThemesUi {
         }
     }
 
-    private static BramsCanvasView createInteractivePreviewCard(
+    static BramsCanvasView createInteractivePreviewCard(
             final AppleHigUi.HigPalette p, LinearLayout host,
             String themeId, String modeStr, final TextView[] metaOut, boolean pinnedDock) {
         final Context ctx = p.ctx;
@@ -297,7 +297,7 @@ public final class BramsThemesUi {
                     bg.setColor(sel ? p.blue : p.tertiary);
                     shapeBtns[i].setBackground(bg);
                     shapeBtns[i].setTextColor(sel ? 0xFFFFFFFF : p.label);
-                    shapeBtns[i].setTypeface(Typeface.create(sel ? "sans-serif-medium" : "sans-serif", Typeface.NORMAL));
+                    shapeBtns[i].setTypeface(AppleHigUi.cachedTypeface(sel ? 1 : 0));
                 }
             }
         };
@@ -327,7 +327,27 @@ public final class BramsThemesUi {
         shapeBox.addView(shapeScroll, new LinearLayout.LayoutParams(MATCH, WRAP));
         styleCard.addView(shapeBox, new LinearLayout.LayoutParams(MATCH, WRAP));
 
-        // 2c. Push Sub-Page Row (or inline sheet if standalone): Định dạng khung & Ký tự
+        // 2c. Push Sub-Page Rows: Nắp phím tuỳ chỉnh (Brams Custom Keycaps) & Định dạng khung & Ký tự
+        final String customKeysSub = BramsCustomKeysUi.currentSummary(ctx);
+        if (actOrNull != null) {
+            AppleHigUi.addNavigationRow(
+                    p, styleCard, AppleHigUi.IOS_PURPLE, AppleHigUi.ICON_PUZZLE,
+                    "Nắp phím tuỳ chỉnh",
+                    customKeysSub,
+                    null,
+                    new Runnable() {
+                        @Override
+                        public void run() {
+                            actOrNull.openSubPage("Giao diện", "Nắp phím tuỳ chỉnh", new BramsSettingsActivity.SubPageBuilder() {
+                                @Override
+                                public void populate(BramsSettingsActivity act, LinearLayout subHost) {
+                                    BramsCustomKeysUi.populateCustomKeysPage(act, subHost);
+                                }
+                            });
+                        }
+                    });
+        }
+
         final String tuningRight = "Chữ " + BramsThemes.getLegendScalePct(ctx) + "%";
         if (actOrNull != null) {
             AppleHigUi.addNavigationRow(
@@ -560,7 +580,7 @@ public final class BramsThemesUi {
                     bg.setColor(sel ? p.blue : p.tertiary);
                     chipViews[i].setBackground(bg);
                     chipViews[i].setTextColor(sel ? 0xFFFFFFFF : p.label);
-                    chipViews[i].setTypeface(Typeface.create(sel ? "sans-serif-medium" : "sans-serif", Typeface.NORMAL));
+                    chipViews[i].setTypeface(AppleHigUi.cachedTypeface(sel ? 1 : 0));
                 }
             }
         };
@@ -850,7 +870,7 @@ public final class BramsThemesUi {
             }
             root.setBackground(gd);
             titleView.setTextColor(sel ? p.blue : p.label);
-            titleView.setTypeface(Typeface.create(sel ? "sans-serif-medium" : "sans-serif", Typeface.NORMAL));
+            titleView.setTypeface(AppleHigUi.cachedTypeface(sel ? 1 : 0));
             checkBadge.setVisibility(sel ? View.VISIBLE : View.GONE);
         }
     }

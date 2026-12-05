@@ -21,7 +21,7 @@ def resolve_target_version() -> str:
     vf = os.path.join(CLEAN, "VERSION")
     if os.path.isfile(vf):
         return open(vf, "r", encoding="utf-8").read().strip().lstrip("vV")
-    return "1.0.2"
+    return "1.0.3"
 
 
 def find_sdk_roots():

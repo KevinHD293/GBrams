@@ -180,22 +180,26 @@ public final class BramsHook {
         } catch (Throwable ignore) {}
     }
 
-    /** GoogleInputMethodService.onCreate() hook for Liquid DarkMode. */
+    /** GoogleInputMethodService.onCreate() hook for Liquid DarkMode & Brams system Day/Night sync. */
     public static void onImeCreate(Context ctx) {
         if (ctx == null) return;
         try {
             if (BramsThemes.isLiquidEngine(ctx)) {
                 DarkMode.force(ctx);
+            } else {
+                BramsThemes.onSystemConfigChanged(ctx, ctx.getResources() != null ? ctx.getResources().getConfiguration() : null);
             }
         } catch (Throwable ignore) {}
     }
 
-    /** GoogleInputMethodService.onConfigurationChanged() hook for Liquid DarkMode. */
+    /** GoogleInputMethodService.onConfigurationChanged() hook for Liquid DarkMode & Brams automatic Day/Night switching. */
     public static void onImeConfigChanged(Context ctx, Configuration cfg) {
         if (ctx == null) return;
         try {
             if (BramsThemes.isLiquidEngine(ctx)) {
                 DarkMode.force(ctx, cfg);
+            } else {
+                BramsThemes.onSystemConfigChanged(ctx, cfg);
             }
         } catch (Throwable ignore) {}
     }

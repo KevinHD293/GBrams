@@ -48,8 +48,14 @@ public final class BramsLatinBridge {
     }
 
     public static void onActivate(LatinIme ime) {
+        onActivate(ime, ime != null ? ime.H : null);
+    }
+
+    public static void onActivate(LatinIme ime, EditorInfo ei) {
         TELEX.reset();
         try {
+            EditorInfo effEi = ei != null ? ei : (ime != null ? ime.H : null);
+            BramsThemes.setPasswordField(BramsThemes.isPasswordEditorInfo(effEi));
             BramsThemes.onKeyboardActivated();
             BramsSound.onKeyboardActivate(ime != null ? ime.C : null);
         } catch (Throwable ignore) {}
@@ -58,6 +64,7 @@ public final class BramsLatinBridge {
     public static void onDeactivate(LatinIme ime) {
         TELEX.reset();
         try {
+            BramsThemes.setPasswordField(false);
             BramsThemes.onKeyboardDeactivated();
             BramsSound.onKeyboardDeactivate();
         } catch (Throwable ignore) {}

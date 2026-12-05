@@ -14,7 +14,6 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
-
 public class a1 extends View {
     public final float I = 1.0f;
     public long B3;
@@ -92,4 +91,10 @@ public class a1 extends View {
     public final PointF getLastPaintTouch() { return null; }
     public final Map getTouchOffsets() { return null; }
     public final void setTouchOffsets(Map m) {}
+    public boolean E5;
+    public final HashMap F5 = new HashMap();
+    public boolean h2;
+    public final void O1(String sticker, Map customKeys, boolean anim) {}
+    public final Map getCustomKeys() { return Collections.emptyMap(); }
+    public final void setPasswordField(boolean v) {}
 }

@@ -1,3 +1,8 @@
+## 1.0.3
+- **Nắp phím tuỳ chỉnh Brams nguyên bản (83 mẫu 3D mở khoá sẵn)**: bổ sung trọn vẹn mục **Nắp phím tuỳ chỉnh** từ Brams vào cài đặt Giao diện Brams — hỗ trợ chọn vị trí gắn (**Đặt ở đâu**: `Shift`, `?123`, `Enter`, `Xoá`), đầy đủ 9 bộ sưu tập (Fan Brams, Card đồ hoạ, Chất liệu, Atelier, SpiderType, Halloween, Đồ trang trí Giáng sinh, Cung hoàng đạo, Cờ), hiệu ứng thay nắp phím 3D trực tiếp, nắp phím động phản hồi gõ và tự tắt phản hồi chạm trong ô mật khẩu.
+- **Sửa triệt để tự động chuyển đổi Sáng / Tối ở chế độ Brams**: đồng bộ tức thì giao diện bàn phím và Cài đặt theo chế độ Sáng / Tối hệ thống (kể cả lịch Hoàng hôn – Bình minh) và tự động gỡ khoá tối `UiModeManager` tồn đọng khi chuyển từ chế độ Liquid sang Brams.
+- **Tối ưu hoá pin toàn diện trên toàn ứng dụng (giữ nguyên 100% tính năng)**: bổ sung đường tắt không duyệt cây View (`Zero-Walk Fast Path`) ở các khung hình chuyển động, điều tiết thông minh nhịp dựng hình sau khi lò xo phím ổn định (từ 120Hz xuống ~24fps rồi tự nghỉ 0 FPS khi chờ), đường tắt chạm `ACTION_MOVE` O(1), bộ nhớ đệm `Typeface`/`Shader` tĩnh, tự dừng luồng tạo ảnh thu nhỏ khi rảnh và tự đóng băng khung xem trước khi ẩn ứng dụng.
+
 ## 1.0.2
 - **Giao diện kép Brams 3D & LiquidGboard 18.6.3 nguyên bản**: chuyển đổi trực tiếp giữa bàn phím cơ 3D Brams (236 chủ đề, 18 dáng phím, khung xem trước ghim đầu trang) và nhân kính lỏng LiquidGboard 18.6.3 (v1.02).
 - **Sửa triệt để lỗi hiển thị Liquid trên Honor MagicOS & đa thiết bị**: khắc phục kẹt `InputView.alpha = 0f` (trắng bàn phím chỉ còn icon quả cầu), khôi phục 100% lớp chữ/icon của `SoftKeyboardView` lưu đệm, đồng bộ theme Silk Material3 và ngắt xung đột cài đặt cũ khi cài đè v1.0.1.

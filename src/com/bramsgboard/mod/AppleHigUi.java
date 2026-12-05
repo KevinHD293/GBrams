@@ -29,7 +29,7 @@ import android.widget.TextView;
  * hairline separators, 29dp squircle icon badges, animated UISwitch, UISegmentedControl, and UITabBar.
  */
 public final class AppleHigUi {
-    public static final String GBRAMS_VERSION = "1.0.2";
+    public static final String GBRAMS_VERSION = "1.0.3";
     public static final int MATCH = -1;
     public static final int WRAP = -2;
 
@@ -236,18 +236,31 @@ public final class AppleHigUi {
     // TYPOGRAPHY & SURFACE PRIMITIVES
     // =========================================================================
 
+    private static Typeface sTfRegular;
+    private static Typeface sTfMedium;
+    private static Typeface sTfBold;
+
+    public static Typeface cachedTypeface(int weight) {
+        if (weight >= 2) {
+            if (sTfBold == null) sTfBold = Typeface.create("sans-serif", Typeface.BOLD);
+            return sTfBold;
+        }
+        if (weight == 1) {
+            if (sTfMedium == null) sTfMedium = Typeface.create("sans-serif-medium", Typeface.NORMAL);
+            return sTfMedium;
+        }
+        if (sTfRegular == null) sTfRegular = Typeface.create("sans-serif", Typeface.NORMAL);
+        return sTfRegular;
+    }
+
     public static TextView label(Context ctx, String str, float spSize, int color, int weight) {
         TextView tv = new TextView(ctx);
         tv.setText(str);
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, spSize);
         tv.setTextColor(color);
+        tv.setTypeface(cachedTypeface(weight));
         if (weight >= 2) {
-            tv.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
             tv.setLetterSpacing(-0.015f);
-        } else if (weight == 1) {
-            tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        } else {
-            tv.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
         }
         return tv;
     }
@@ -601,11 +614,11 @@ public final class AppleHigUi {
                         pill.setColor(p.segmentActive);
                         pill.setStroke(Math.max(1, p.px(0.6f)), p.dark ? 0x28FFFFFF : 0x16000000);
                         items[i].setBackground(pill);
-                        items[i].setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+                        items[i].setTypeface(cachedTypeface(1));
                         items[i].setTextColor(p.label);
                     } else {
                         items[i].setBackground(null);
-                        items[i].setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
+                        items[i].setTypeface(cachedTypeface(0));
                         items[i].setTextColor(p.secondaryLabel);
                     }
                 }

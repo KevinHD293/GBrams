@@ -304,7 +304,7 @@ public final class LiquidThemesUi {
         tv.setTextSize(spSize);
         tv.setTextColor(color);
         if (medium) {
-            tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            tv.setTypeface(AppleHigUi.cachedTypeface(1));
         }
         return tv;
     }
@@ -502,6 +502,7 @@ public final class LiquidThemesUi {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Matrix m = new Matrix();
         private final long t0 = SystemClock.uptimeMillis();
+        private long activeSinceMs = SystemClock.uptimeMillis();
         private boolean running = false;
 
         private final Runnable tick = new Runnable() {
@@ -509,7 +510,9 @@ public final class LiquidThemesUi {
             public void run() {
                 if (!running || !isShown()) return;
                 invalidate();
-                postDelayed(this, 42L);
+                if (SystemClock.uptimeMillis() - activeSinceMs <= 12_000L) {
+                    postDelayed(this, 80L);
+                }
             }
         };
 
@@ -532,7 +535,20 @@ public final class LiquidThemesUi {
             running = run;
             removeCallbacks(tick);
             if (run && getVisibility() == View.VISIBLE) {
+                activeSinceMs = SystemClock.uptimeMillis();
                 post(tick);
+            }
+        }
+
+        public void notifyActivityTouch() {
+            if (running && getVisibility() == View.VISIBLE) {
+                long now = SystemClock.uptimeMillis();
+                boolean wasAsleep = (now - activeSinceMs) > 12_000L;
+                activeSinceMs = now;
+                if (wasAsleep) {
+                    removeCallbacks(tick);
+                    post(tick);
+                }
             }
         }
 

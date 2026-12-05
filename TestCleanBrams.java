@@ -308,8 +308,8 @@ public final class TestCleanBrams {
                 + "and all v1.0.1 crash-fix & battery-saving invariants verified!");
 
         // 8. Verify v1.0.2 Apple HIG Design System, Unified 4-Tab Architecture & Zero-Overlap State Sync!
-        if (!"1.0.2".equals(AppleHigUi.GBRAMS_VERSION)) {
-            throw new AssertionError("Expected GBRAMS_VERSION 1.0.2, got " + AppleHigUi.GBRAMS_VERSION);
+        if (!"1.0.3".equals(AppleHigUi.GBRAMS_VERSION)) {
+            throw new AssertionError("Expected GBRAMS_VERSION 1.0.3, got " + AppleHigUi.GBRAMS_VERSION);
         }
         AppleHigUi.HigPalette lightHig = AppleHigUi.HigPalette.forColors(false, 1.0f);
         AppleHigUi.HigPalette darkHig = AppleHigUi.HigPalette.forColors(true, 1.0f);
@@ -555,5 +555,164 @@ public final class TestCleanBrams {
         }
 
         System.out.println("PASS TestCleanBrams v1.0.2: Dual-engine (Brams + LiquidGboard 18.6.3), Honor/Universal Liquid rendering fixes, GBramsUpdater OTA, Apple HIG palette, edge-to-edge WindowInsets, sticky live preview dock, and zero-overlap state sync verified!");
+
+        // 13. Verify v1.0.3 Brams Custom Keycaps ("Nắp phím tuỳ chỉnh") — 83 designs, 9 collections, 4 slots, single-assignment rule & password masking!
+        if (BramsCustomKeysUi.COUNT != 83
+                || BramsCustomKeysUi.KCC_IDS.length != 83
+                || BramsCustomKeysUi.KCC_NAMES.length != 83
+                || BramsCustomKeysUi.KCC_COLLS.length != 83
+                || BramsCustomKeysUi.KCC_BEST_SLOTS.length != 83
+                || BramsCustomKeysUi.KCC_LIVE.length != 83
+                || BramsCustomKeysUi.KCC_LEGEND.length != 83) {
+            throw new AssertionError("Expected 83 Brams custom keycaps, got " + BramsCustomKeysUi.COUNT);
+        }
+        if (BramsCustomKeysUi.SLOTS.length != 4
+                || !"shift".equals(BramsCustomKeysUi.SLOTS[0])
+                || !"symbols".equals(BramsCustomKeysUi.SLOTS[1])
+                || !"enter".equals(BramsCustomKeysUi.SLOTS[2])
+                || !"backspace".equals(BramsCustomKeysUi.SLOTS[3])) {
+            throw new AssertionError("Expected 4 Brams custom keycap slots: shift, symbols, enter, backspace!");
+        }
+        if (!"Shift".equals(BramsCustomKeysUi.slotLabel("shift"))
+                || !"?123".equals(BramsCustomKeysUi.slotLabel("symbols"))
+                || !"Enter".equals(BramsCustomKeysUi.slotLabel("enter"))
+                || !"Xoá".equals(BramsCustomKeysUi.slotLabel("backspace"))) {
+            throw new AssertionError("Vietnamese slot labels must match Brams strings.xml!");
+        }
+        Set<String> seenKcc = new HashSet<String>();
+        for (int i = 0; i < BramsCustomKeysUi.COUNT; i++) {
+            String kid = BramsCustomKeysUi.KCC_IDS[i];
+            String kname = BramsCustomKeysUi.KCC_NAMES[i];
+            String kcoll = BramsCustomKeysUi.KCC_COLLS[i];
+            String kslot = BramsCustomKeysUi.KCC_BEST_SLOTS[i];
+            if (kid == null || !kid.startsWith("kcc_") || kname == null || kname.isEmpty()) {
+                throw new AssertionError("Invalid custom keycap at " + i + ": " + kid);
+            }
+            if (!seenKcc.add(kid)) {
+                throw new AssertionError("Duplicate custom keycap id: " + kid);
+            }
+            if (BramsCustomKeysUi.findCollectionIndex(kcoll) <= 0) {
+                throw new AssertionError("Unknown custom keycap collection '" + kcoll + "' for " + kid);
+            }
+            if (BramsCustomKeysUi.findSlotIndex(kslot) < 0) {
+                throw new AssertionError("Invalid bestSlot '" + kslot + "' for " + kid);
+            }
+        }
+        // Must include Vietnam flag, RGB GPU fan, Brams Heart, Tree-top Star, etc.
+        for (String reqKcc : new String[]{"kcc_flag_vn", "kcc_gpu_fan_rgb", "kcc_brams_heart", "kcc_xm_tree", "kcc_hw_lantern", "kcc_art_crystal", "kcc_mat_forged", "kcc_zodiac_leo"}) {
+            if (BramsCustomKeysUi.findKeycapIndex(reqKcc) < 0) {
+                throw new AssertionError("Missing signature Brams custom keycap: " + reqKcc);
+            }
+        }
+
+        // Parse & serialize custom_keys_applied ("shift=kcc_xm_tree;enter=kcc_gpu_fan_rgb")
+        java.util.Map<String, String> parsedKcc = BramsCustomKeysUi.parseAppliedMap("enter=kcc_gpu_fan_rgb;invalid=foo;shift=kcc_xm_tree;symbols=unknown_id");
+        if (parsedKcc.size() != 2
+                || !"kcc_xm_tree".equals(parsedKcc.get("shift"))
+                || !"kcc_gpu_fan_rgb".equals(parsedKcc.get("enter"))) {
+            throw new AssertionError("parseAppliedMap failed: " + parsedKcc);
+        }
+        String serKcc = BramsCustomKeysUi.serializeAppliedMap(parsedKcc);
+        if (!"shift=kcc_xm_tree;enter=kcc_gpu_fan_rgb".equals(serKcc)) {
+            throw new AssertionError("serializeAppliedMap order/format mismatch: " + serKcc);
+        }
+        if (!"Tất cả về gốc".equals(BramsCustomKeysUi.formatSummary(java.util.Collections.<String, String>emptyMap()))) {
+            throw new AssertionError("Empty custom keys summary must be 'Tất cả về gốc'!");
+        }
+        String nonEmptySum = BramsCustomKeysUi.formatSummary(parsedKcc);
+        if (!"Shift: Cây thông · Enter: Vòng RGB".equals(nonEmptySum)) {
+            throw new AssertionError("Unexpected custom keys summary: " + nonEmptySum);
+        }
+
+        // Single-assignment rule ("Mỗi mẫu chỉ đặt lên một phím"): moving kcc_xm_tree from shift -> backspace removes shift!
+        java.util.Map<String, String> movedKcc = BramsCustomKeysUi.toggleOrAssignKeycap(parsedKcc, "backspace", "kcc_xm_tree");
+        if (movedKcc.containsKey("shift")
+                || !"kcc_xm_tree".equals(movedKcc.get("backspace"))
+                || !"kcc_gpu_fan_rgb".equals(movedKcc.get("enter"))) {
+            throw new AssertionError("Moving design to another slot must unassign old slot: " + movedKcc);
+        }
+        // Tapping same design on same slot toggles back to stock ("Nắp phím gốc")
+        java.util.Map<String, String> toggledOff = BramsCustomKeysUi.toggleOrAssignKeycap(movedKcc, "backspace", "kcc_xm_tree");
+        if (toggledOff.containsKey("backspace") || toggledOff.size() != 1) {
+            throw new AssertionError("Tapping active design on current slot must restore stock keycap: " + toggledOff);
+        }
+
+        // Password field masking (live custom keycaps must NOT react to touches in password fields)
+        if (!BramsThemes.isPasswordInputType(0x00000081) // TYPE_CLASS_TEXT | TYPE_TEXT_VARIATION_PASSWORD
+                || !BramsThemes.isPasswordInputType(0x00000091) // VISIBLE_PASSWORD
+                || !BramsThemes.isPasswordInputType(0x000000E1) // WEB_PASSWORD
+                || !BramsThemes.isPasswordInputType(0x00000012) // TYPE_CLASS_NUMBER | TYPE_NUMBER_VARIATION_PASSWORD
+                || BramsThemes.isPasswordInputType(0x00000001)) { // normal text
+            throw new AssertionError("BramsThemes.isPasswordInputType detection failed!");
+        }
+
+        // 14. Verify v1.0.3 Brams Automatic Day/Night Switching (System UI Mode + Sunset Schedule + Poison Recovery):
+        if (!Boolean.TRUE.equals(BramsThemes.extractNightFromUiMode(0x21))
+                || !Boolean.FALSE.equals(BramsThemes.extractNightFromUiMode(0x11))
+                || BramsThemes.extractNightFromUiMode(0x01) != null) {
+            throw new AssertionError("BramsThemes.extractNightFromUiMode failed!");
+        }
+        // UiModeManager.MODE_NIGHT_NO (1) must return false even if a stale Resources Configuration was poisoned to 0x20!
+        if (BramsThemes.resolveSystemDarkFromSources(1, Boolean.TRUE, 0x20, 0x20)
+                || !BramsThemes.resolveSystemDarkFromSources(2, Boolean.FALSE, 0x10, 0x10)) {
+            throw new AssertionError("Direct UiModeManager night toggle must override stale/poisoned Configuration!");
+        }
+        // Scheduled Auto/Custom modes (0 or 3) must follow live onConfigurationChanged / Context / System Configuration!
+        if (!BramsThemes.resolveSystemDarkFromSources(0, Boolean.TRUE, 0x10, 0x10)
+                || BramsThemes.resolveSystemDarkFromSources(3, Boolean.FALSE, 0x20, 0x20)
+                || !BramsThemes.resolveSystemDarkFromSources(0, null, 0x20, 0x10)
+                || BramsThemes.resolveSystemDarkFromSources(0, null, 0x00, 0x10)) {
+            throw new AssertionError("Scheduled Auto/Custom Day/Night resolution failed!");
+        }
+        if (BramsThemes.resolveEffectiveDark("system", false)
+                || !BramsThemes.resolveEffectiveDark("system", true)
+                || BramsThemes.resolveEffectiveDark("light", true)
+                || !BramsThemes.resolveEffectiveDark("dark", false)
+                || !BramsThemes.resolveEffectiveDark("amoled", false)) {
+            throw new AssertionError("BramsThemes.resolveEffectiveDark failed!");
+        }
+        if (!BramsThemes.shouldRefreshForSystemUiMode("brams", "system", Boolean.FALSE, true)
+                || !BramsThemes.shouldRefreshForSystemUiMode("brams", "system", Boolean.TRUE, false)
+                || !BramsThemes.shouldRefreshForSystemUiMode("brams", "system", null, false)
+                || BramsThemes.shouldRefreshForSystemUiMode("brams", "system", Boolean.TRUE, true)
+                || BramsThemes.shouldRefreshForSystemUiMode("brams", "dark", Boolean.FALSE, true)
+                || BramsThemes.shouldRefreshForSystemUiMode("liquid", "system", Boolean.FALSE, true)) {
+            throw new AssertionError("BramsThemes.shouldRefreshForSystemUiMode failed!");
+        }
+
+        // 15. Verify v1.0.3 App-Wide Battery Optimization Invariants (Smart VSync/Ambient Throttle, Zero-Walk Fast Path & Zero-Alloc Text Check):
+        // 15a. Frame scheduler: VSync (1) during spring/urgent transitions, Throttled 24fps (2) during post-spring ambient window, Sleep 0fps (0) when idle!
+        if (BramsCanvasView.classifyFrameSchedule(4200L, 4000L, false, false) != 1
+                || BramsCanvasView.classifyFrameSchedule(9000L, 4000L, true, false) != 1
+                || BramsCanvasView.classifyFrameSchedule(5200L, 4000L, false, false) != 2
+                || BramsCanvasView.classifyFrameSchedule(7500L, 4000L, false, false) != 0
+                || BramsCanvasView.classifyFrameSchedule(5200L, 4000L, false, true) != 0) {
+            throw new AssertionError("BramsCanvasView.classifyFrameSchedule battery state machine failed!");
+        }
+        // 15b. Zero-walk SoftKey tree sync fast-path gate
+        if (!BramsThemes.canSkipSoftKeyTreeSync(5, 5, 1080, 1080, 720, 720, 0, 0, 120, 120, false, true, 34)
+                || BramsThemes.canSkipSoftKeyTreeSync(6, 5, 1080, 1080, 720, 720, 0, 0, 120, 120, false, true, 34)
+                || BramsThemes.canSkipSoftKeyTreeSync(5, 5, 1080, 1080, 740, 720, 0, 0, 120, 120, false, true, 34)
+                || BramsThemes.canSkipSoftKeyTreeSync(5, 5, 1080, 1080, 720, 720, 0, 0, 120, 120, true, true, 34)
+                || BramsThemes.canSkipSoftKeyTreeSync(5, 5, 1080, 1080, 720, 720, 0, 0, 120, 120, false, false, 34)
+                || BramsThemes.canSkipSoftKeyTreeSync(5, 5, 1080, 1080, 720, 720, 0, 0, 120, 120, false, true, 0)) {
+            throw new AssertionError("BramsThemes.canSkipSoftKeyTreeSync gate failed!");
+        }
+        // 15c. Zero-allocation CharSequence comparison
+        if (!BramsThemes.charSeqEquals(new StringBuilder("GBrams"), "GBrams")
+                || BramsThemes.charSeqEquals(new StringBuilder("GBrams"), "Brams")
+                || !BramsThemes.charSeqEquals(null, "")
+                || BramsThemes.charSeqEquals("a", "b")) {
+            throw new AssertionError("BramsThemes.charSeqEquals failed!");
+        }
+        // 15d. RGB Mini-Board card timer gate (only animate active selected mode automatically)
+        if (!BramsLightsUi.shouldAutoAnimateRgbCard("cycle", "cycle")
+                || BramsLightsUi.shouldAutoAnimateRgbCard("wave", "cycle")
+                || BramsLightsUi.shouldAutoAnimateRgbCard("static", "static")
+                || BramsLightsUi.shouldAutoAnimateRgbCard("off", "off")) {
+            throw new AssertionError("BramsLightsUi.shouldAutoAnimateRgbCard failed!");
+        }
+
+        System.out.println("PASS TestCleanBrams v1.0.3: 83 Custom Keycaps, Automatic Day/Night Switching, and App-Wide Battery Optimizations verified!");
     }
 }

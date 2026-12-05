@@ -58,12 +58,16 @@ public final class BramsResContext extends ContextWrapper {
      * unless night mode or densityDpi actually changed!
      */
     public static void syncConfigurationIfNeeded(Context base) {
+        syncConfigurationIfNeeded(base, null);
+    }
+
+    public static void syncConfigurationIfNeeded(Context base, Configuration overrideCfg) {
         if (base == null) return;
         Resources bramsRes = sBaseBramsRes;
         if (bramsRes == null) return;
         try {
             Resources src = base.getResources();
-            Configuration cfg = src.getConfiguration();
+            Configuration cfg = overrideCfg != null ? overrideCfg : src.getConfiguration();
             DisplayMetrics dm = src.getDisplayMetrics();
             int night = cfg.uiMode & Configuration.UI_MODE_NIGHT_MASK;
             int dpi = dm.densityDpi;

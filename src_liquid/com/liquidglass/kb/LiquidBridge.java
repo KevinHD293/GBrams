@@ -1,7 +1,10 @@
 package com.liquidglass.kb;
 
+import android.app.UiModeManager;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.content.res.Configuration;
+import android.content.res.Resources;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -208,6 +211,7 @@ public final class LiquidBridge {
                     }
                 }
             } else {
+                releaseForceNight(ctx);
                 try {
                     Tint.stop();
                 } catch (Throwable ignore) {}
@@ -265,6 +269,59 @@ public final class LiquidBridge {
                 ((Runnable) sig).run();
             }
         } catch (Throwable ignore) {}
+    }
+
+    /**
+     * Releases OS-level UiModeManager.setApplicationNightMode(MODE_NIGHT_YES) and any in-place
+     * Resources.updateConfiguration night mutation left behind by Liquid's DarkMode.force().
+     */
+    public static void releaseForceNight(Context ctx) {
+        if (ctx == null) return;
+        try {
+            SharedPreferences sp = Prefs.get(ctx);
+            if (sp != null && sp.getBoolean(Prefs.GLASS_ON, false)) {
+                sp.edit().putBoolean(Prefs.GLASS_ON, false).apply();
+            }
+            // With glass_on=false, DarkMode.force(ctx) updates DarkMode.lastApp=0 and sets MODE_NIGHT_AUTO (0)
+            DarkMode.force(ctx);
+            int realNightBits = queryRealSystemNightBits(ctx);
+            if (realNightBits != 0) {
+                restoreResourcesNightBits(ctx.getResources(), realNightBits);
+                Context app = ctx.getApplicationContext();
+                if (app != null && app.getResources() != ctx.getResources()) {
+                    restoreResourcesNightBits(app.getResources(), realNightBits);
+                }
+            }
+        } catch (Throwable ignore) {}
+    }
+
+    private static int queryRealSystemNightBits(Context ctx) {
+        try {
+            UiModeManager um = ctx.getSystemService(UiModeManager.class);
+            if (um != null) {
+                int nm = um.getNightMode();
+                if (nm == UiModeManager.MODE_NIGHT_NO) return Configuration.UI_MODE_NIGHT_NO;
+                if (nm == UiModeManager.MODE_NIGHT_YES) return Configuration.UI_MODE_NIGHT_YES;
+            }
+        } catch (Throwable ignore) {}
+        try {
+            int sysBits = Resources.getSystem().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+            if (sysBits == Configuration.UI_MODE_NIGHT_NO || sysBits == Configuration.UI_MODE_NIGHT_YES) {
+                return sysBits;
+            }
+        } catch (Throwable ignore) {}
+        return 0;
+    }
+
+    @SuppressWarnings("deprecation")
+    private static void restoreResourcesNightBits(Resources res, int targetNightBits) {
+        if (res == null || targetNightBits == 0) return;
+        Configuration cur = res.getConfiguration();
+        if (cur == null) return;
+        if ((cur.uiMode & Configuration.UI_MODE_NIGHT_MASK) == targetNightBits) return;
+        Configuration fixed = new Configuration(cur);
+        fixed.uiMode = (fixed.uiMode & ~Configuration.UI_MODE_NIGHT_MASK) | targetNightBits;
+        res.updateConfiguration(fixed, res.getDisplayMetrics());
     }
 
     public static boolean isLiquidOwnedDrawable(Object d) {

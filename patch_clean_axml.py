@@ -257,10 +257,10 @@ def read_target_version(base_dir: str) -> str:
     vf = os.path.join(base_dir, "VERSION")
     if os.path.isfile(vf):
         return open(vf, "r", encoding="utf-8").read().strip().lstrip("vV")
-    return "1.0.2"
+    return "1.0.3"
 
 
-def patch_manifest(data: bytes, target_version: str = "1.0.2") -> bytes:
+def patch_manifest(data: bytes, target_version: str = "1.0.3") -> bytes:
     strings, res_ids, flags, chunks = parse_axml(data)
     _, add_str = make_attr_helper(strings, res_ids, chunks)
 

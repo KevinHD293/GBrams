@@ -57,15 +57,7 @@ public final class BramsPrefs {
     }
 
     public static boolean isSystemDark(Context context) {
-        if (context == null) {
-            return true;
-        }
-        try {
-            int ui = context.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
-            return ui == Configuration.UI_MODE_NIGHT_YES;
-        } catch (Throwable ignore) {
-            return true;
-        }
+        return BramsThemes.isSystemDarkLive(context);
     }
 
     public static InputMethodService findIms(Context context) {

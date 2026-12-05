@@ -127,8 +127,9 @@ public final class BramsLightsUi {
                             ColorStateList.valueOf((0x33FFFFFF & p.blue) | 0x20000000), bg, null);
                     modeCards[i].setBackground(rip);
                     modeTitles[i].setTextColor(chosen ? p.blue : p.label);
-                    modeTitles[i].setTypeface(Typeface.create(chosen ? "sans-serif-medium" : "sans-serif", 0));
+                    modeTitles[i].setTypeface(AppleHigUi.cachedTypeface(chosen ? 1 : 0));
                     modeDots[i].setVisibility(chosen ? View.VISIBLE : View.GONE);
+                    if (miniBoards[i] != null) miniBoards[i].setSelectedMode(chosen);
                 }
                 colorBox.setVisibility(BramsEffects.modeUsesColor(curMode) ? View.VISIBLE : View.GONE);
                 speedBox.setVisibility(BramsEffects.modeUsesSpeed(curMode) ? View.VISIBLE : View.GONE);
@@ -156,6 +157,7 @@ public final class BramsLightsUi {
                 item.setClickable(true);
 
                 final RgbMiniBoardView mini = new RgbMiniBoardView(act, modeId, p.dp);
+                mini.setSelectedMode(modeId.equals(BramsEffects.getRgbMode(act)));
                 miniBoards[idx] = mini;
                 item.addView(mini, new LinearLayout.LayoutParams(MATCH, p.px(44f)));
 
@@ -398,6 +400,11 @@ public final class BramsLightsUi {
         parent.addView(hsv, new LinearLayout.LayoutParams(MATCH, WRAP));
     }
 
+    public static boolean shouldAutoAnimateRgbCard(String modeId, String selectedModeId) {
+        if (modeId == null || "off".equals(modeId) || "static".equals(modeId)) return false;
+        return modeId.equals(selectedModeId);
+    }
+
     private static final class SwatchView extends View {
         private static final int[] RAINBOW_RING = {
             0xFFFF1744, 0xFFFF9100, 0xFFFFEA00, 0xFF00E676, 0xFF00E5FF, 0xFF2979FF, 0xFFD500F9, 0xFFFF1744
@@ -406,6 +413,9 @@ public final class BramsLightsUi {
         private final int ringColor;
         private final float dp;
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private SweepGradient cachedSweep;
+        private int sweepW = -1;
+        private int sweepH = -1;
         private boolean chosen;
 
         SwatchView(Context ctx, int swatchVal, int ringColor, float dp) {
@@ -421,10 +431,16 @@ public final class BramsLightsUi {
 
         @Override
         protected void onDraw(Canvas canvas) {
-            float cx = getWidth() * 0.5f, cy = getHeight() * 0.5f, r = Math.min(cx, cy) - dp * 2.5f;
+            int w = getWidth(), h = getHeight();
+            float cx = w * 0.5f, cy = h * 0.5f, r = Math.min(cx, cy) - dp * 2.5f;
             p.setStyle(Paint.Style.FILL);
             if (swatchVal == 1) {
-                p.setShader(new SweepGradient(cx, cy, RAINBOW_RING, null));
+                if (cachedSweep == null || sweepW != w || sweepH != h) {
+                    cachedSweep = new SweepGradient(cx, cy, RAINBOW_RING, null);
+                    sweepW = w;
+                    sweepH = h;
+                }
+                p.setShader(cachedSweep);
                 canvas.drawCircle(cx, cy, r, p);
                 p.setShader(null);
             } else {
@@ -452,6 +468,7 @@ public final class BramsLightsUi {
         private final RectF rect = new RectF();
         private final android.graphics.Rect visRect = new android.graphics.Rect();
         private boolean attached;
+        private boolean selectedCard;
         private long activeSinceMs;
         private long manualTapAt;
 
@@ -459,6 +476,18 @@ public final class BramsLightsUi {
             super(ctx);
             this.modeId = modeId;
             this.dp = dp;
+        }
+
+        void setSelectedMode(boolean sel) {
+            if (this.selectedCard == sel) return;
+            this.selectedCard = sel;
+            removeCallbacks(this);
+            if (sel && attached && shouldAutoAnimateRgbCard(modeId, modeId)) {
+                activeSinceMs = SystemClock.uptimeMillis();
+                postOnAnimation(this);
+            } else {
+                invalidate();
+            }
         }
 
         void pulsePreviewTap() {
@@ -475,7 +504,9 @@ public final class BramsLightsUi {
             super.onAttachedToWindow();
             attached = true;
             activeSinceMs = SystemClock.uptimeMillis();
-            if (!"off".equals(modeId) && !"static".equals(modeId)) postOnAnimation(this);
+            if (selectedCard && shouldAutoAnimateRgbCard(modeId, modeId)) {
+                postOnAnimation(this);
+            }
         }
 
         @Override

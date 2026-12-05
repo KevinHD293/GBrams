@@ -27,14 +27,19 @@ import java.util.ArrayList;
 public final class BramsCanvasView extends a1 {
     public static final long IDLE_SLEEP_NORMAL_MS = 3000L;
     public static final long IDLE_SLEEP_POWERSAVE_MS = 1000L;
-    public static final long SPRING_ACTIVE_WINDOW_MS = 1200L;
-    public static final long MIN_CONT_DELAY_NORMAL_MS = 42L;    // ~24 FPS smooth ambient RGB
+    public static final long SPRING_ACTIVE_WINDOW_MS = 480L;
+    public static final long MIN_CONT_DELAY_NORMAL_MS = 42L;    // ~24 FPS smooth ambient RGB / live keycap
     public static final long MIN_CONT_DELAY_POWERSAVE_MS = 66L; // ~15 FPS in Battery Saver
+
+    public static final int FRAME_SLEEP = 0;
+    public static final int FRAME_VSYNC = 1;
+    public static final int FRAME_THROTTLED_AMBIENT = 2;
 
     private WeakReference<View> hostViewRef;
     private final ArrayList<Runnable> mTrackedCallbacks = new ArrayList<Runnable>(6);
     private volatile long mLastActiveUptimeMs;
     private volatile boolean mPaused;
+    private volatile boolean mAmbientTickScheduled;
     private PowerManager mPowerManager;
     private long mLastPowerCheckMs;
     private boolean mCachedPowerSave;
@@ -76,6 +81,23 @@ public final class BramsCanvasView extends a1 {
     public static long clampContinuousDelayMs(long requestedDelayMs, boolean powerSaveMode) {
         long minDelay = powerSaveMode ? MIN_CONT_DELAY_POWERSAVE_MS : MIN_CONT_DELAY_NORMAL_MS;
         return requestedDelayMs < minDelay ? minDelay : requestedDelayMs;
+    }
+
+    /**
+     * Classifies frame scheduling to eliminate 120Hz GPU drain after key spring settles:
+     * - 1 (FRAME_VSYNC): during active spring window (480ms), finger hold, wave, morph, or custom keycap swap.
+     * - 2 (FRAME_THROTTLED_AMBIENT): post-spring ambient RGB / live custom keycaps (~24fps normal, ~15fps saver).
+     * - 0 (FRAME_SLEEP): 0 FPS once idle window expires.
+     */
+    public static int classifyFrameSchedule(
+            long nowUptimeMs, long lastActiveUptimeMs, boolean hasUrgentTransition, boolean powerSaveMode) {
+        if (hasUrgentTransition || (nowUptimeMs - lastActiveUptimeMs <= SPRING_ACTIVE_WINDOW_MS)) {
+            return FRAME_VSYNC;
+        }
+        if (shouldAllowContinuousFrame(nowUptimeMs, lastActiveUptimeMs, powerSaveMode)) {
+            return FRAME_THROTTLED_AMBIENT;
+        }
+        return FRAME_SLEEP;
     }
 
     /**
@@ -154,6 +176,7 @@ public final class BramsCanvasView extends a1 {
     /** Stops all timers/animations and releases transient wave/shadow bitmaps when keyboard hides. */
     public void pauseAndReleaseTransient() {
         this.mPaused = true;
+        this.mAmbientTickScheduled = false;
         this.mLastActiveUptimeMs = 0L;
         cancelTrackedCallbacks();
         synchronized (BramsThemes.BRAMS_RENDER_LOCK) {
@@ -194,6 +217,7 @@ public final class BramsCanvasView extends a1 {
 
     @Override
     public void draw(Canvas canvas) {
+        this.mAmbientTickScheduled = false;
         synchronized (BramsThemes.BRAMS_RENDER_LOCK) {
             super.draw(canvas);
         }
@@ -235,11 +259,24 @@ public final class BramsCanvasView extends a1 {
         if (!isVisibleForAnimation()) return;
         long now = SystemClock.uptimeMillis();
         boolean ps = isPowerSaveActive(now);
-        boolean activeAnim = (now - mLastActiveUptimeMs <= SPRING_ACTIVE_WINDOW_MS)
-                || this.W4 != null
+        boolean urgent = this.W4 != null
                 || this.l0 != null
-                || !this.p.isEmpty();
-        if (!activeAnim && !shouldAllowContinuousFrame(now, mLastActiveUptimeMs, ps)) {
+                || !this.p.isEmpty()
+                || !this.F5.isEmpty();
+        int sched = classifyFrameSchedule(now, mLastActiveUptimeMs, urgent, ps);
+        if (sched == FRAME_SLEEP) {
+            return;
+        }
+        if (sched == FRAME_THROTTLED_AMBIENT) {
+            if (!mAmbientTickScheduled) {
+                mAmbientTickScheduled = true;
+                long delay = clampContinuousDelayMs(MIN_CONT_DELAY_NORMAL_MS, ps);
+                super.postInvalidateDelayed(delay);
+                View h = resolveHost();
+                if (h != null && h != this) {
+                    h.postInvalidateDelayed(delay);
+                }
+            }
             return;
         }
         super.postInvalidateOnAnimation();

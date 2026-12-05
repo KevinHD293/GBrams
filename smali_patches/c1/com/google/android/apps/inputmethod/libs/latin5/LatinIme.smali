@@ -13831,11 +13831,11 @@
     .line 1
     move-object/from16 v0, p0
 
-    invoke-static {v0}, LBramsLatinBridge;->onActivate(Lcom/google/android/apps/inputmethod/libs/latin5/LatinIme;)V
-
     .line 2
     .line 3
     move-object/from16 v1, p1
+
+    invoke-static {v0, v1}, LBramsLatinBridge;->onActivate(Lcom/google/android/apps/inputmethod/libs/latin5/LatinIme;Landroid/view/inputmethod/EditorInfo;)V
 
     .line 4
     .line 5
