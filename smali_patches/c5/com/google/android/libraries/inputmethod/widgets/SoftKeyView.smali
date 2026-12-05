@@ -4206,10 +4206,6 @@
     .line 15
     invoke-static {}, Landroid/os/Trace;->endSection()V
 
-    invoke-static {p0}, Ldev/jason/gboardpatches/extension/spacebargesture/GboardSpacebarGlobeKeyRuntime;->afterSoftKeyBind(Landroid/view/View;)V
-
-    invoke-static {p0}, Ldev/jason/gboardpatches/extension/spacebargesture/GboardSpacebarChevronRuntime;->afterSoftKeyBind(Landroid/view/View;)V
-
     invoke-static {p0}, Lcom/bramsgboard/mod/BramsHook;->onSoftKeyBind(Landroid/view/View;)V
 
     .line 16
@@ -4449,10 +4445,6 @@
     .line 132
     :cond_96
     invoke-static {}, Landroid/os/Trace;->endSection()V
-
-    invoke-static {p0}, Ldev/jason/gboardpatches/extension/spacebargesture/GboardSpacebarGlobeKeyRuntime;->afterSoftKeyBind(Landroid/view/View;)V
-
-    invoke-static {p0}, Ldev/jason/gboardpatches/extension/spacebargesture/GboardSpacebarChevronRuntime;->afterSoftKeyBind(Landroid/view/View;)V
 
     invoke-static {p0}, Lcom/bramsgboard/mod/BramsHook;->onSoftKeyBind(Landroid/view/View;)V
 

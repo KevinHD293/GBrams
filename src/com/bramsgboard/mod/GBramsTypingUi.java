@@ -219,13 +219,13 @@ public final class GBramsTypingUi {
 
         AppleHigUi.addSwitchRow(
                 p, smartCard, AppleHigUi.IOS_TEAL, AppleHigUi.ICON_SPRING,
-                "Trượt phím cách chuyển con trỏ",
-                null,
-                GBramsEnginePrefs.getBool(ctx, GBramsEnginePrefs.KEY_SCRUB_MOVE, true),
+                "Vuốt & giữ phím cách Brams",
+                "Vuốt ngang trượt thước con trỏ · Giữ 350ms bật bàn di 2 chiều",
+                BramsSpacebarController.isEnabled(ctx),
                 new AppleHigUi.ToggleListener() {
                     @Override
                     public void onToggle(boolean checked) {
-                        GBramsEnginePrefs.putBool(ctx, GBramsEnginePrefs.KEY_SCRUB_MOVE, checked);
+                        BramsSpacebarController.setEnabled(ctx, checked);
                     }
                 });
 

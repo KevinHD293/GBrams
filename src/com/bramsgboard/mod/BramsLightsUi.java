@@ -330,15 +330,15 @@ public final class BramsLightsUi {
         AppleHigUi.addSwitchRow(
                 p, optCard, AppleHigUi.IOS_PURPLE, PATH_SPARKLE,
                 "Hiệu ứng lắp nắp phím khi mở",
-                null,
+                "Mỗi khi mở bàn phím, khung trơ switch cơ học hiện lên rồi nắp phím sập xuống kèm âm thanh",
                 BramsEffects.isCapEntrance(act),
                 new AppleHigUi.ToggleListener() {
                     @Override
                     public void onToggle(boolean checked) {
                         sp.edit().putBoolean(BramsEffects.PREF_CAP_ENTRANCE, checked).apply();
                         if (checked) {
-                            BramsSound.playFx(act, BramsSound.FX_KEYCAP);
                             BramsEffects.triggerEntrancePreview();
+                            act.openTestDrawerForPreview();
                         }
                     }
                 });

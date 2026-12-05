@@ -6,13 +6,16 @@ import android.content.Intent;
 import android.content.res.Configuration;
 import android.graphics.Canvas;
 import android.graphics.drawable.Drawable;
+import android.inputmethodservice.InputMethodService;
 import android.os.Bundle;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.inputmethod.EditorInfo;
 import com.liquidglass.kb.DarkMode;
 import com.liquidglass.kb.Glass;
 import com.liquidglass.kb.Haptics;
 import com.liquidglass.kb.LiquidBridge;
+import java.lang.ref.WeakReference;
 
 /**
  * Dual-engine static hook dispatcher connecting Gboard's InputView, SoftKeyView, Popups,
@@ -24,8 +27,33 @@ import com.liquidglass.kb.LiquidBridge;
 public final class BramsHook {
     private static final View[] downKeyByPtr = new View[16];
     private static boolean sLoggedDrawErr;
+    private static volatile WeakReference<InputMethodService> sImsRef;
+    private static volatile Runnable sComposingFinisher;
 
     private BramsHook() {}
+
+    public static void setComposingFinisher(Runnable finisher) {
+        sComposingFinisher = finisher;
+    }
+
+    public static void finishComposingForSpacebar() {
+        Runnable r = sComposingFinisher;
+        if (r != null) {
+            try {
+                r.run();
+            } catch (Throwable ignore) {}
+        }
+    }
+
+    public static InputMethodService resolveIms(Context ctx) {
+        InputMethodService cached = sImsRef != null ? sImsRef.get() : null;
+        if (cached != null) return cached;
+        InputMethodService found = BramsPrefs.findIms(ctx);
+        if (found != null) {
+            sImsRef = new WeakReference<InputMethodService>(found);
+        }
+        return found;
+    }
 
     /** InputView.onDraw(Canvas): no-op. */
     public static void onInputViewDraw(View inputView, Canvas canvas) {
@@ -77,12 +105,20 @@ public final class BramsHook {
         try {
             Context ctx = inputView.getContext();
             boolean liquid = BramsThemes.isLiquidEngine(ctx);
+            if (BramsSpacebarController.isDispatchingDownstreamCancel()) {
+                if (liquid) {
+                    Haptics.touchConsume(inputView, ev);
+                }
+                return false;
+            }
             int action = ev.getActionMasked();
 
             if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) {
                 int idx = ev.getActionIndex();
                 int pid = ev.getPointerId(idx);
-                View key = BramsPrefs.findSoftKeyAt(inputView, ev.getX(idx), ev.getY(idx));
+                float x = ev.getX(idx);
+                float y = ev.getY(idx);
+                View key = BramsPrefs.findSoftKeyAt(inputView, x, y);
                 int slot = (pid >= 0 && pid < 16) ? pid : 0;
                 downKeyByPtr[slot] = key;
                 if (key != null) {
@@ -90,8 +126,15 @@ public final class BramsHook {
                     if (!liquid) {
                         BramsThemes.onKeyTouchDown(inputView, pid, key);
                     }
+                    if (!BramsPrefs.inHeader(key) && !BramsPrefs.isCandidate(key)
+                            && "space".equals(BramsPrefs.classifyKeyKind(key))) {
+                        BramsSpacebarController.onSpacePointerDown(inputView, pid, x, y);
+                    } else {
+                        BramsSpacebarController.onNonSpacePointerDown();
+                    }
                 }
             } else if (action == MotionEvent.ACTION_MOVE) {
+                boolean spaceConsumed = BramsSpacebarController.onTouchMove(inputView, ev, liquid);
                 if (!liquid) {
                     int count = ev.getPointerCount();
                     for (int i = 0; i < count; i++) {
@@ -99,16 +142,24 @@ public final class BramsHook {
                         BramsThemes.onKeyTouchMove(inputView, pid, ev.getX(i), ev.getY(i));
                     }
                 }
+                if (spaceConsumed) {
+                    return true;
+                }
             } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP) {
                 int idx = ev.getActionIndex();
                 int pid = ev.getPointerId(idx);
+                boolean spaceConsumed = BramsSpacebarController.onPointerUp(inputView, pid, ev.getX(idx), liquid);
                 int slot = (pid >= 0 && pid < 16) ? pid : 0;
                 downKeyByPtr[slot] = null;
                 BramsSound.onPointerUp(pid);
                 if (!liquid) {
                     BramsThemes.onKeyTouchUp(inputView, pid);
                 }
+                if (spaceConsumed) {
+                    return true;
+                }
             } else if (action == MotionEvent.ACTION_CANCEL) {
+                BramsSpacebarController.cancelAll(inputView);
                 for (int i = 0; i < 16; i++) downKeyByPtr[i] = null;
                 BramsSound.onAllPointersCancel();
                 if (!liquid) {
@@ -184,11 +235,47 @@ public final class BramsHook {
     public static void onImeCreate(Context ctx) {
         if (ctx == null) return;
         try {
+            if (ctx instanceof InputMethodService) {
+                sImsRef = new WeakReference<InputMethodService>((InputMethodService) ctx);
+            }
+            GBramsEnginePrefs.putBool(ctx, GBramsEnginePrefs.KEY_SCRUB_MOVE, false);
             if (BramsThemes.isLiquidEngine(ctx)) {
                 DarkMode.force(ctx);
             } else {
                 BramsThemes.onSystemConfigChanged(ctx, ctx.getResources() != null ? ctx.getResources().getConfiguration() : null);
             }
+        } catch (Throwable ignore) {}
+    }
+
+    /** GoogleInputMethodService.onStartInputView() hook for password field detection & Brams canvas wakeup. */
+    public static void onImeStartInputView(Context ctx, EditorInfo ei, boolean restarting) {
+        if (ctx == null) return;
+        try {
+            if (ctx instanceof InputMethodService) {
+                sImsRef = new WeakReference<InputMethodService>((InputMethodService) ctx);
+            }
+            BramsThemes.onKeyboardStartInputView(ctx, ei, restarting);
+        } catch (Throwable ignore) {}
+    }
+
+    /** GoogleInputMethodService.onWindowShown() hook for Brams bare-switch keycap entrance animation. */
+    public static void onImeWindowShown(Context ctx) {
+        if (ctx == null) return;
+        try {
+            if (ctx instanceof InputMethodService) {
+                sImsRef = new WeakReference<InputMethodService>((InputMethodService) ctx);
+            }
+            BramsSound.onKeyboardActivate(ctx);
+            BramsThemes.onKeyboardWindowShown(ctx);
+        } catch (Throwable ignore) {}
+    }
+
+    /** GoogleInputMethodService.onWindowHidden() hook for stopping animations, entrance audio & trackpad state. */
+    public static void onImeWindowHidden(Context ctx) {
+        try {
+            BramsSpacebarController.cancelAll(null);
+            BramsThemes.onKeyboardWindowHidden(ctx);
+            BramsSound.onKeyboardDeactivate();
         } catch (Throwable ignore) {}
     }
 

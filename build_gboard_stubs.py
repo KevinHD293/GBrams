@@ -86,6 +86,7 @@ def generate(out_dir: str):
         [
             (0x0001, "<init>", "()V", 0xB1, 1),
             (0x0011, "C", "(ZLgae;I)Lpdx;", 0xB0, 4),
+            (0x0011, "b", "(Lohe;)V", 0xB1, 2),
         ],
     )
     with open(os.path.join(lat_dir, "LatinIme.class"), "wb") as f:

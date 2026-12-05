@@ -29,7 +29,7 @@ import android.widget.TextView;
  * hairline separators, 29dp squircle icon badges, animated UISwitch, UISegmentedControl, and UITabBar.
  */
 public final class AppleHigUi {
-    public static final String GBRAMS_VERSION = "1.0.3";
+    public static final String GBRAMS_VERSION = "1.0.4";
     public static final int MATCH = -1;
     public static final int WRAP = -2;
 

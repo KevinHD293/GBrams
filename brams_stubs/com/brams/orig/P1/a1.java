@@ -33,7 +33,14 @@ public class a1 extends View {
     public long m0;
     public float n0;
     public boolean o0;
+    public boolean p0;
+    public com.brams.orig.l3.c q0;
     public boolean w0;
+    public boolean L0;
+    public float M0;
+    public boolean d5;
+    public long e5;
+    public float f5;
 
     public a1(Context context, boolean preview) { super(context); }
     public static final Set d2(q0 pal) { return Collections.emptySet(); }
@@ -53,6 +60,9 @@ public class a1 extends View {
     public final void H(Canvas canvas, float top, int edgeCol) {}
     public final void y1(U0 ptr, O0 key) {}
     public final void D1(O0 key) {}
+    public final void s1() {}
+    public final float H1() { return 0.0f; }
+    public final void setOnCapAnimation(com.brams.orig.l3.c cb) {}
     public final void setBacklight(float v) {}
     public final void setBlankKeys(boolean v) {}
     public final void setBloodWear(boolean v) {}

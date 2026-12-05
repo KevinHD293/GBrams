@@ -156,6 +156,11 @@ public final class BramsThemes {
 
     // Live BramsCanvasView instance driving InputView
     private static BramsCanvasView sLiveCanvas;
+    private static volatile boolean sImeWindowShown = false;
+    private static volatile long sLastWindowHiddenUptimeMs = 0L;
+    private static volatile boolean sPendingWindowEntrance = false;
+    private static boolean sLastSuppressedOverlayIcons = false;
+    private static volatile int sLockedSpaceGesturePtrId = -1;
     private static int sAppliedGen = -1;
     private static int sLastChassisW = -1;
     private static int sLastChassisH = -1;
@@ -370,6 +375,128 @@ public final class BramsThemes {
         }
     }
 
+    public static boolean shouldTriggerWindowEntrance(
+            boolean wasWindowShown,
+            String engineId,
+            boolean capEntranceEnabled,
+            boolean isUtilityPanel,
+            boolean isMorphPalette,
+            long nowUptimeMs,
+            long lastHiddenUptimeMs) {
+        if (wasWindowShown) return false;
+        if (!shouldRunBramsRenderer(engineId)) return false;
+        if (!capEntranceEnabled || isUtilityPanel || isMorphPalette) return false;
+        if (lastHiddenUptimeMs > 0L && (nowUptimeMs - lastHiddenUptimeMs) < 220L) {
+            return false;
+        }
+        return true;
+    }
+
+    private static void ensureCapAnimationSoundCallback(final Context ctx, BramsCanvasView bv) {
+        if (bv == null || bv.q0 != null) return;
+        final Context appCtx = (ctx != null && ctx.getApplicationContext() != null) ? ctx.getApplicationContext() : ctx;
+        bv.setOnCapAnimation(new com.brams.orig.l3.c() {
+            @Override
+            public Object invoke(Object arg) {
+                float rate = (arg instanceof Number) ? ((Number) arg).floatValue() : 1.0f;
+                BramsSound.playKeycapEntrance(appCtx, rate);
+                return null;
+            }
+        });
+    }
+
+    public static void onKeyboardStartInputView(Context ctx, EditorInfo ei, boolean restarting) {
+        if (ctx != null) ensurePrefs(ctx);
+        setPasswordField(isPasswordEditorInfo(ei));
+        onKeyboardActivated();
+    }
+
+    public static void onKeyboardWindowShown(Context ctx) {
+        if (ctx != null) ensurePrefs(ctx);
+        long now = SystemClock.uptimeMillis();
+        boolean wasShown = sImeWindowShown;
+        sImeWindowShown = true;
+
+        BramsCanvasView bv = sLiveCanvas;
+        q0 pal = bv != null ? bv.getPalette() : null;
+        boolean isMorph = pal != null && pal.k();
+        if (shouldTriggerWindowEntrance(
+                wasShown,
+                sAppearanceEngine,
+                BramsEffects.isCapEntrance(ctx),
+                sCachedUtilityPanel,
+                isMorph,
+                now,
+                sLastWindowHiddenUptimeMs)) {
+            sPendingWindowEntrance = true;
+            if (bv != null) {
+                ensureCapAnimationSoundCallback(ctx, bv);
+                synchronized (BRAMS_RENDER_LOCK) {
+                    bv.p0 = true;
+                }
+                bv.wakeUp();
+            }
+            View liveIv = sActiveInputViewRef != null ? sActiveInputViewRef.get() : null;
+            if (liveIv != null) {
+                liveIv.invalidate();
+            }
+        } else if (bv != null) {
+            bv.wakeUp();
+        }
+    }
+
+    public static void onKeyboardWindowHidden(Context ctx) {
+        sImeWindowShown = false;
+        sLastWindowHiddenUptimeMs = SystemClock.uptimeMillis();
+        sPendingWindowEntrance = false;
+        sLockedSpaceGesturePtrId = -1;
+        BramsSound.stopEntranceFx();
+        onKeyboardDeactivated();
+    }
+
+    public static void setLockedSpaceGesturePointer(int pointerId) {
+        sLockedSpaceGesturePtrId = pointerId;
+    }
+
+    public static void setSpaceTrackpadActive(View inputView, boolean active) {
+        BramsCanvasView bv = sLiveCanvas;
+        if (bv == null) return;
+        synchronized (BRAMS_RENDER_LOCK) {
+            bv.L0 = active;
+        }
+        bv.wakeUp();
+        if (inputView != null) inputView.invalidate();
+    }
+
+    public static void setSpaceRulerState(View inputView, boolean active, float inputViewX) {
+        BramsCanvasView bv = sLiveCanvas;
+        if (bv == null) return;
+        long now = SystemClock.uptimeMillis();
+        synchronized (BRAMS_RENDER_LOCK) {
+            bv.d5 = active;
+            bv.e5 = now;
+            if (active) {
+                bv.f5 = toCanvasX(inputViewX);
+            }
+        }
+        bv.wakeUp();
+        if (inputView != null) inputView.invalidate();
+    }
+
+    public static void updateSpaceRulerFingerX(View inputView, float inputViewX) {
+        BramsCanvasView bv = sLiveCanvas;
+        if (bv == null) return;
+        synchronized (BRAMS_RENDER_LOCK) {
+            bv.f5 = toCanvasX(inputViewX);
+        }
+        bv.wakeUp();
+        if (inputView != null) inputView.invalidate();
+    }
+
+    public static float toCanvasX(float inputViewX) {
+        return sCachedChL != Integer.MIN_VALUE ? (inputViewX - sCachedChL) : inputViewX;
+    }
+
     public static void onKeyboardActivated() {
         BramsCanvasView bv = sLiveCanvas;
         if (bv != null) {
@@ -379,7 +506,12 @@ public final class BramsThemes {
 
     /** Immediately stops background redraws/timers and frees transient bitmaps when keyboard hides. */
     public static void onKeyboardDeactivated() {
+        sLockedSpaceGesturePtrId = -1;
         onKeyTouchCancelAll(null);
+        if (sLastSuppressedOverlayIcons && !sCachedSoftKeys.isEmpty()) {
+            syncGraphicIconSuppression(sCachedSoftKeys, false);
+        }
+        sLastSuppressedOverlayIcons = false;
         sCachedSyncGen = -1;
         sCachedSoftKeys.clear();
         sCachedHdrPal = null;
@@ -1156,11 +1288,13 @@ public final class BramsThemes {
             view.O1(null, sCustomKeysMap, allowWave);
             view.E5 = true;
 
-            if (BramsEffects.consumeEntrancePreview() && view.getWidth() > 0 && !view.I2.isEmpty()) {
-                view.l0 = view.f0;
-                view.o0 = true;
-                view.m0 = SystemClock.uptimeMillis();
-                view.n0 = view.f0 != null ? view.f0.i : 1.0f;
+            if (BramsEffects.peekEntrancePreview() && view.getWidth() > 0 && !view.I2.isEmpty()) {
+                BramsEffects.consumeEntrancePreview();
+                if (view instanceof BramsCanvasView) {
+                    ensureCapAnimationSoundCallback(ctx, (BramsCanvasView) view);
+                    ((BramsCanvasView) view).wakeUp();
+                }
+                view.s1();
                 view.invalidate();
             }
         }
@@ -1198,6 +1332,7 @@ public final class BramsThemes {
             }
         }
         sLiveCanvas.setHostView(inputView);
+        ensureCapAnimationSoundCallback(ctx, sLiveCanvas);
         if (modeToInt(sThemeMode) == 0) {
             boolean nowSysDark = isSystemDarkLive(ctx);
             if (sLastAppliedSystemDark == null || sLastAppliedSystemDark.booleanValue() != nowSysDark) {
@@ -1408,6 +1543,33 @@ public final class BramsThemes {
                 sCachedHdrPal = pal;
                 sCachedHdrStamp = computeHeaderStamp((ViewGroup) hdrHolder, 0);
             }
+        }
+
+        if ((sPendingWindowEntrance || BramsEffects.peekEntrancePreview())
+                && !sCachedUtilityPanel && cw > 0 && ch > 0 && !bv.I2.isEmpty()) {
+            sPendingWindowEntrance = false;
+            BramsEffects.consumeEntrancePreview();
+            if (!pal.k()) {
+                bv.wakeUp();
+                synchronized (BRAMS_RENDER_LOCK) {
+                    bv.s1();
+                }
+            } else {
+                synchronized (BRAMS_RENDER_LOCK) {
+                    bv.p0 = false;
+                }
+            }
+        } else if (sCachedUtilityPanel && sPendingWindowEntrance) {
+            sPendingWindowEntrance = false;
+            synchronized (BRAMS_RENDER_LOCK) {
+                bv.p0 = false;
+            }
+        }
+
+        boolean suppressIcons = bv.p0 || (bv.l0 != null && bv.o0) || bv.L0 || bv.M0 > 0.01f;
+        if (suppressIcons != sLastSuppressedOverlayIcons) {
+            sLastSuppressedOverlayIcons = suppressIcons;
+            syncGraphicIconSuppression(sCachedSoftKeys, suppressIcons);
         }
 
         int save = canvas.save();
@@ -1818,8 +1980,9 @@ public final class BramsThemes {
                 kb.lastActivated = skv.isActivated();
                 kb.lastSelected = skv.isSelected();
 
+                boolean suppressNow = bv.p0 || (bv.l0 != null && bv.o0) || bv.L0 || bv.M0 > 0.01f;
                 if (skv instanceof ViewGroup) {
-                    setSoftKeyInnerVisibility((ViewGroup) skv, keepGraphicIcon, iconIv, pal.p);
+                    setSoftKeyInnerVisibility((ViewGroup) skv, keepGraphicIcon && !suppressNow, iconIv, pal.p);
                 }
 
                 bv.I2.add(kb.bramsKey);
@@ -2015,6 +2178,21 @@ public final class BramsThemes {
         }
     }
 
+    private static void syncGraphicIconSuppression(ArrayList<View> keys, boolean suppress) {
+        for (int i = 0, n = keys.size(); i < n; i++) {
+            View skv = keys.get(i);
+            if (!(skv instanceof ViewGroup)) continue;
+            Object tag = skv.getTag(TAG_KEY_BINDING);
+            if (!(tag instanceof KeyBinding)) continue;
+            KeyBinding kb = (KeyBinding) tag;
+            if (!kb.keepGraphicIcon) continue;
+            ImageView icon = findFirstVisibleIcon(skv);
+            if (icon != null) {
+                icon.setAlpha(suppress ? 0f : 1f);
+            }
+        }
+    }
+
     // =========================================================================
     // 4. TOUCH FORWARDING INTO BRAMS P1.a1 (y1 & D1)
     // =========================================================================
@@ -2045,6 +2223,9 @@ public final class BramsThemes {
     }
 
     public static void onKeyTouchMove(View inputView, int pointerId, float x, float y) {
+        if (pointerId >= 0 && pointerId == sLockedSpaceGesturePtrId) {
+            return;
+        }
         BramsCanvasView bv = sLiveCanvas;
         if (bv == null || inputView == null) return;
         int slot = (pointerId >= 0 && pointerId < 16) ? pointerId : 0;

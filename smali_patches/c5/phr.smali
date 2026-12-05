@@ -15526,6 +15526,8 @@
 
     invoke-static/range {p0 .. p1}, Ldev/jason/gboardpatches/extension/manualincognito/GboardManualIncognitoRuntime;->onInputViewStarting(Ljava/lang/Object;Landroid/view/inputmethod/EditorInfo;)V
 
+    invoke-static/range {p0 .. p2}, Lcom/bramsgboard/mod/BramsHook;->onImeStartInputView(Landroid/content/Context;Landroid/view/inputmethod/EditorInfo;Z)V
+
     .line 1
     .line 2
     move-object/from16 v0, p0
@@ -17173,6 +17175,8 @@
 
     invoke-static {}, Ldev/jason/gboardpatches/extension/calculator/GboardCalculatorLifecycleRuntime;->onInputWindowHidden()V
 
+    invoke-static {p0}, Lcom/bramsgboard/mod/BramsHook;->onImeWindowHidden(Landroid/content/Context;)V
+
     .line 36
     return-void
 .end method
@@ -17248,6 +17252,8 @@
     .line 34
     .line 35
     invoke-super {p0}, Landroid/inputmethodservice/InputMethodService;->onWindowShown()V
+
+    invoke-static {p0}, Lcom/bramsgboard/mod/BramsHook;->onImeWindowShown(Landroid/content/Context;)V
 
     .line 36
     return-void

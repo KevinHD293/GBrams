@@ -9,9 +9,15 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.SystemClock;
+import android.text.Editable;
+import android.text.TextWatcher;
 import android.view.DisplayCutout;
 import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
@@ -56,6 +62,19 @@ public class BramsSettingsActivity extends Activity {
     private EditText testEdit;
     private TextView testToggleBtn;
     private boolean testBarOpen = false;
+
+    private EditText appSearchEdit;
+    private TextView appSearchClearBtn;
+    private TextView appSearchCancelBtn;
+    private boolean searchActive = false;
+    private boolean suppressSearchWatcher = false;
+
+    private Object mBackCallbackObj;
+    private boolean mBackCallbackRegistered = false;
+    private int edgeSwipePtrId = -1;
+    private float edgeDownX;
+    private float edgeDownY;
+    private boolean edgeSwipeTriggered = false;
 
     /** Sticky dock above ScrollView so Live 3D Keyboard Preview stays pinned while scrolling 236 themes. */
     public LinearLayout stickyTopHost;
@@ -152,6 +171,9 @@ public class BramsSettingsActivity extends Activity {
 
         scrollInner = new LinearLayout(this);
         scrollInner.setOrientation(LinearLayout.VERTICAL);
+        scrollInner.setFocusable(true);
+        scrollInner.setFocusableInTouchMode(true);
+        scrollInner.setDescendantFocusability(ViewGroup.FOCUS_BEFORE_DESCENDANTS);
         int side = px(16);
         scrollInner.setPadding(side, px(4), side, px(28));
 
@@ -297,7 +319,7 @@ public class BramsSettingsActivity extends Activity {
                             AppleHigUi.computeBottomBarPaddingPx(px(8), navBottom));
                 }
 
-                boolean showSticky = AppleHigUi.shouldShowStickyTop(stickyTopHost.getChildCount(), nowIme);
+                boolean showSticky = !searchActive && AppleHigUi.shouldShowStickyTop(stickyTopHost.getChildCount(), nowIme);
                 stickyTopHost.setVisibility(showSticky ? View.VISIBLE : View.GONE);
                 return insets;
             }
@@ -306,7 +328,7 @@ public class BramsSettingsActivity extends Activity {
 
     public LinearLayout prepareStickyTop() {
         stickyTopHost.removeAllViews();
-        stickyTopHost.setVisibility(AppleHigUi.shouldShowStickyTop(1, imeVisible) ? View.VISIBLE : View.GONE);
+        stickyTopHost.setVisibility((!searchActive && AppleHigUi.shouldShowStickyTop(1, imeVisible)) ? View.VISIBLE : View.GONE);
         return stickyTopHost;
     }
 
@@ -338,10 +360,16 @@ public class BramsSettingsActivity extends Activity {
     }
 
     private LinearLayout buildRootHeader() {
+        LinearLayout outer = new LinearLayout(this);
+        outer.setOrientation(LinearLayout.VERTICAL);
+        outer.setFocusable(true);
+        outer.setFocusableInTouchMode(true);
+        outer.setDescendantFocusability(ViewGroup.FOCUS_BEFORE_DESCENDANTS);
+
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.HORIZONTAL);
         box.setGravity(Gravity.CENTER_VERTICAL);
-        box.setPadding(px(20), px(8), px(16), px(8));
+        box.setPadding(px(20), px(8), px(16), px(6));
 
         LinearLayout titleRow = new LinearLayout(this);
         titleRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -388,7 +416,85 @@ public class BramsSettingsActivity extends Activity {
             }
         });
         box.addView(testPill, new LinearLayout.LayoutParams(WRAP, WRAP));
-        return box;
+        outer.addView(box, new LinearLayout.LayoutParams(MATCH, WRAP));
+
+        // Apple HIG Spotlight Function Search Bar (searches all 40+ features across all 4 tabs & subpages)
+        LinearLayout searchWrap = new LinearLayout(this);
+        searchWrap.setOrientation(LinearLayout.HORIZONTAL);
+        searchWrap.setGravity(Gravity.CENTER_VERTICAL);
+        searchWrap.setPadding(px(16), px(2), px(16), px(8));
+
+        LinearLayout searchPill = new LinearLayout(this);
+        searchPill.setOrientation(LinearLayout.HORIZONTAL);
+        searchPill.setGravity(Gravity.CENTER_VERTICAL);
+        GradientDrawable spBg = new GradientDrawable();
+        spBg.setCornerRadius(dp * 10f);
+        spBg.setColor(hig.tertiary);
+        searchPill.setBackground(spBg);
+        searchPill.setPadding(px(10), px(2), px(8), px(2));
+
+        AppleHigUi.VectorGlyphView magIcon = new AppleHigUi.VectorGlyphView(this, AppleHigUi.ICON_SEARCH, hig.secondaryLabel);
+        LinearLayout.LayoutParams milp = new LinearLayout.LayoutParams(px(16), px(16));
+        milp.rightMargin = px(8);
+        searchPill.addView(magIcon, milp);
+
+        appSearchEdit = new EditText(this);
+        appSearchEdit.setHint("Tìm chức năng, cài đặt trong GBrams…");
+        appSearchEdit.setTextColor(hig.label);
+        appSearchEdit.setHintTextColor(hig.secondaryLabel);
+        appSearchEdit.setTextSize(14.5f);
+        appSearchEdit.setSingleLine(true);
+        appSearchEdit.setBackground(null);
+        appSearchEdit.setPadding(0, px(6), 0, px(6));
+        searchPill.addView(appSearchEdit, new LinearLayout.LayoutParams(0, WRAP, 1f));
+
+        appSearchClearBtn = AppleHigUi.label(this, "×", 18f, hig.secondaryLabel, 1);
+        appSearchClearBtn.setPadding(px(8), 0, px(4), 0);
+        appSearchClearBtn.setVisibility(View.GONE);
+        appSearchClearBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (appSearchEdit != null) appSearchEdit.setText("");
+            }
+        });
+        searchPill.addView(appSearchClearBtn, new LinearLayout.LayoutParams(WRAP, WRAP));
+        searchWrap.addView(searchPill, new LinearLayout.LayoutParams(0, WRAP, 1f));
+
+        appSearchCancelBtn = AppleHigUi.label(this, "Huỷ", 14.5f, hig.blue, 1);
+        appSearchCancelBtn.setPadding(px(10), px(6), px(2), px(6));
+        appSearchCancelBtn.setVisibility(View.GONE);
+        appSearchCancelBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                exitSearchMode();
+            }
+        });
+        searchWrap.addView(appSearchCancelBtn, new LinearLayout.LayoutParams(WRAP, WRAP));
+
+        appSearchEdit.setOnFocusChangeListener(new View.OnFocusChangeListener() {
+            @Override
+            public void onFocusChange(View v, boolean hasFocus) {
+                boolean hasText = appSearchEdit.getText() != null && appSearchEdit.getText().length() > 0;
+                appSearchCancelBtn.setVisibility((hasFocus || hasText) ? View.VISIBLE : View.GONE);
+            }
+        });
+
+        appSearchEdit.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override
+            public void afterTextChanged(Editable s) {
+                if (suppressSearchWatcher) return;
+                String q = s != null ? s.toString() : "";
+                boolean nonEmpty = !q.trim().isEmpty();
+                appSearchClearBtn.setVisibility(q.isEmpty() ? View.GONE : View.VISIBLE);
+                appSearchCancelBtn.setVisibility((nonEmpty || appSearchEdit.hasFocus()) ? View.VISIBLE : View.GONE);
+                onAppSearchQueryChanged(q);
+            }
+        });
+
+        outer.addView(searchWrap, new LinearLayout.LayoutParams(MATCH, WRAP));
+        return outer;
     }
 
     private LinearLayout buildSubPageHeader() {
@@ -475,12 +581,17 @@ public class BramsSettingsActivity extends Activity {
         return wrap;
     }
 
+    public void openTestDrawerForPreview() {
+        setTestDrawerOpen(true);
+    }
+
     private void setTestDrawerOpen(boolean open) {
         testBarOpen = open;
         testBarWrap.setVisibility(open ? View.VISIBLE : View.GONE);
         if (testToggleBtn != null) {
             testToggleBtn.setText(open ? "Đóng thử" : "Gõ thử");
         }
+        syncBackCallbackRegistration();
         try {
             InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
             if (open) {
@@ -491,6 +602,98 @@ public class BramsSettingsActivity extends Activity {
                 if (imm != null) imm.hideSoftInputFromWindow(testEdit.getWindowToken(), 0);
             }
         } catch (Throwable ignore) {}
+    }
+
+    private void hideKeyboardFromFocus() {
+        try {
+            View foc = getCurrentFocus();
+            if (foc != null) {
+                foc.clearFocus();
+                InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+                if (imm != null) imm.hideSoftInputFromWindow(foc.getWindowToken(), 0);
+            }
+            if (scrollInner != null) {
+                scrollInner.requestFocus();
+            }
+        } catch (Throwable ignore) {}
+    }
+
+    private void onAppSearchQueryChanged(String query) {
+        String trimmed = query != null ? query.trim() : "";
+        if (trimmed.isEmpty()) {
+            if (searchActive) {
+                searchActive = false;
+                syncBackCallbackRegistration();
+                renderCurrentTab();
+                if (mainScroll != null) mainScroll.scrollTo(0, 0);
+            }
+            return;
+        }
+        searchActive = true;
+        inSubPage = false;
+        subNavHeader.setVisibility(View.GONE);
+        rootNavHeader.setVisibility(View.VISIBLE);
+        clearStickyTop();
+        setLiquidBackdropActive(false);
+        setupBannerHost.removeAllViews();
+        syncBackCallbackRegistration();
+        GBramsSearch.populateSearchResults(this, contentHost, trimmed);
+        if (mainScroll != null) {
+            mainScroll.scrollTo(0, 0);
+        }
+    }
+
+    public void exitSearchMode() {
+        boolean wasSearching = searchActive;
+        searchActive = false;
+        if (appSearchEdit != null) {
+            suppressSearchWatcher = true;
+            appSearchEdit.setText("");
+            suppressSearchWatcher = false;
+            appSearchEdit.clearFocus();
+        }
+        if (appSearchClearBtn != null) appSearchClearBtn.setVisibility(View.GONE);
+        if (appSearchCancelBtn != null) appSearchCancelBtn.setVisibility(View.GONE);
+        hideKeyboardFromFocus();
+        syncBackCallbackRegistration();
+        if (wasSearching) {
+            renderCurrentTab();
+            if (mainScroll != null) mainScroll.scrollTo(0, 0);
+        }
+    }
+
+    public void exitSearchAndSwitchTab(int tabIdx) {
+        searchActive = false;
+        if (appSearchEdit != null) {
+            suppressSearchWatcher = true;
+            appSearchEdit.setText("");
+            suppressSearchWatcher = false;
+            appSearchEdit.clearFocus();
+        }
+        if (appSearchClearBtn != null) appSearchClearBtn.setVisibility(View.GONE);
+        if (appSearchCancelBtn != null) appSearchCancelBtn.setVisibility(View.GONE);
+        hideKeyboardFromFocus();
+        switchToTab(tabIdx);
+    }
+
+    public void exitSearchAndOpenCustomKeys() {
+        exitSearchAndSwitchTab(0);
+        openSubPage("Giao diện", "Nắp phím tuỳ chỉnh", new SubPageBuilder() {
+            @Override
+            public void populate(BramsSettingsActivity act, LinearLayout subHost) {
+                BramsCustomKeysUi.populateCustomKeysPage(act, subHost);
+            }
+        });
+    }
+
+    public void exitSearchAndOpenFrameTypography() {
+        exitSearchAndSwitchTab(0);
+        openSubPage("Giao diện", "Khung & Ký tự", new SubPageBuilder() {
+            @Override
+            public void populate(BramsSettingsActivity act, LinearLayout subHost) {
+                BramsThemesUi.populateFrameTypographySubPage(act, act.hig, act.sp, subHost);
+            }
+        });
     }
 
     private LinearLayout buildBottomTabBar() {
@@ -541,11 +744,79 @@ public class BramsSettingsActivity extends Activity {
         return outer;
     }
 
+    public static boolean shouldInterceptBackNavigation(boolean inSubPage, boolean searchActive, boolean testBarOpen) {
+        return inSubPage || searchActive || testBarOpen;
+    }
+
+    public static boolean shouldTriggerEdgeSwipeBack(
+            boolean inSubPage, float downX, float curX, float downY, float curY, float dp) {
+        if (!inSubPage) return false;
+        float effDp = dp > 0.25f ? dp : 3.0f;
+        if (downX < 0f || downX > 32f * effDp) return false;
+        float dx = curX - downX;
+        float dy = Math.abs(curY - downY);
+        return dx >= 64f * effDp && dx > dy * 1.6f;
+    }
+
+    private static final class Api33BackHelper {
+        static Object createCallback(final BramsSettingsActivity act) {
+            return new android.window.OnBackInvokedCallback() {
+                @Override
+                public void onBackInvoked() {
+                    act.handleBackNavigation();
+                }
+            };
+        }
+
+        static void setRegistered(Activity act, Object cbObj, boolean register) {
+            if (!(cbObj instanceof android.window.OnBackInvokedCallback)) return;
+            android.window.OnBackInvokedDispatcher disp = act.getOnBackInvokedDispatcher();
+            if (disp == null) return;
+            android.window.OnBackInvokedCallback cb = (android.window.OnBackInvokedCallback) cbObj;
+            if (register) {
+                disp.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, cb);
+            } else {
+                disp.unregisterOnBackInvokedCallback(cb);
+            }
+        }
+    }
+
+    private void syncBackCallbackRegistration() {
+        if (Build.VERSION.SDK_INT < 33) return;
+        boolean want = shouldInterceptBackNavigation(inSubPage, searchActive, testBarOpen);
+        if (want == mBackCallbackRegistered) return;
+        try {
+            if (mBackCallbackObj == null) {
+                mBackCallbackObj = Api33BackHelper.createCallback(this);
+            }
+            Api33BackHelper.setRegistered(this, mBackCallbackObj, want);
+            mBackCallbackRegistered = want;
+        } catch (Throwable ignore) {}
+    }
+
+    boolean handleBackNavigation() {
+        if (inSubPage) {
+            closeSubPage();
+            return true;
+        }
+        if (searchActive) {
+            exitSearchMode();
+            return true;
+        }
+        if (testBarOpen) {
+            setTestDrawerOpen(false);
+            return true;
+        }
+        return false;
+    }
+
     public void openSubPage(String backTitle, String title, SubPageBuilder builder) {
         if (!inSubPage) {
             savedMainScrollY = mainScroll != null ? mainScroll.getScrollY() : 0;
         }
+        hideKeyboardFromFocus();
         inSubPage = true;
+        syncBackCallbackRegistration();
         rootNavHeader.setVisibility(View.GONE);
         subNavHeader.setVisibility(View.VISIBLE);
         subBackLabel.setText(backTitle != null ? backTitle : AppleHigUi.TAB_LABELS[currentTab]);
@@ -557,6 +828,9 @@ public class BramsSettingsActivity extends Activity {
         if (builder != null) {
             builder.populate(this, contentHost);
         }
+        if (scrollInner != null) {
+            scrollInner.requestFocus();
+        }
         if (mainScroll != null) {
             mainScroll.scrollTo(0, 0);
         }
@@ -564,7 +838,9 @@ public class BramsSettingsActivity extends Activity {
 
     public void closeSubPage() {
         if (!inSubPage) return;
+        hideKeyboardFromFocus();
         inSubPage = false;
+        syncBackCallbackRegistration();
         subNavHeader.setVisibility(View.GONE);
         rootNavHeader.setVisibility(View.VISIBLE);
         renderCurrentTab();
@@ -581,15 +857,23 @@ public class BramsSettingsActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (inSubPage) {
-            closeSubPage();
-            return;
-        }
-        if (testBarOpen) {
-            setTestDrawerOpen(false);
+        if (handleBackNavigation()) {
             return;
         }
         super.onBackPressed();
+    }
+
+    @Override
+    public boolean onKeyDown(int keyCode, KeyEvent event) {
+        if (keyCode == KeyEvent.KEYCODE_BACK
+                && event != null
+                && event.getRepeatCount() == 0
+                && shouldInterceptBackNavigation(inSubPage, searchActive, testBarOpen)) {
+            if (handleBackNavigation()) {
+                return true;
+            }
+        }
+        return super.onKeyDown(keyCode, event);
     }
 
     @Override
@@ -637,9 +921,59 @@ public class BramsSettingsActivity extends Activity {
     }
 
     @Override
-    public boolean dispatchTouchEvent(android.view.MotionEvent ev) {
+    protected void onDestroy() {
+        if (Build.VERSION.SDK_INT >= 33 && mBackCallbackRegistered && mBackCallbackObj != null) {
+            try {
+                Api33BackHelper.setRegistered(this, mBackCallbackObj, false);
+            } catch (Throwable ignore) {}
+            mBackCallbackRegistered = false;
+        }
+        super.onDestroy();
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent ev) {
         if (liquidBackdrop != null) {
             liquidBackdrop.notifyActivityTouch();
+        }
+        if (ev != null && inSubPage) {
+            int act = ev.getActionMasked();
+            if (act == MotionEvent.ACTION_DOWN) {
+                edgeSwipePtrId = ev.getPointerId(0);
+                edgeDownX = ev.getX(0);
+                edgeDownY = ev.getY(0);
+                edgeSwipeTriggered = false;
+            } else if (act == MotionEvent.ACTION_MOVE && edgeSwipePtrId != -1) {
+                if (edgeSwipeTriggered) {
+                    return true;
+                }
+                int idx = ev.findPointerIndex(edgeSwipePtrId);
+                if (idx >= 0 && ev.getPointerCount() == 1
+                        && shouldTriggerEdgeSwipeBack(inSubPage, edgeDownX, ev.getX(idx), edgeDownY, ev.getY(idx), dp)) {
+                    edgeSwipeTriggered = true;
+                    long now = SystemClock.uptimeMillis();
+                    MotionEvent cancel = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, 0f, 0f, 0);
+                    try {
+                        super.dispatchTouchEvent(cancel);
+                    } finally {
+                        cancel.recycle();
+                    }
+                    BramsSound.playFx(this, BramsSound.FX_SWITCH);
+                    closeSubPage();
+                    return true;
+                }
+            } else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
+                boolean consumed = edgeSwipeTriggered;
+                edgeSwipePtrId = -1;
+                edgeSwipeTriggered = false;
+                if (consumed) {
+                    return true;
+                }
+            }
+        } else if (ev != null && (ev.getActionMasked() == MotionEvent.ACTION_UP
+                || ev.getActionMasked() == MotionEvent.ACTION_CANCEL)) {
+            edgeSwipePtrId = -1;
+            edgeSwipeTriggered = false;
         }
         return super.dispatchTouchEvent(ev);
     }
@@ -678,6 +1012,18 @@ public class BramsSettingsActivity extends Activity {
 
     public void switchToTab(int idx) {
         inSubPage = false;
+        if (searchActive) {
+            searchActive = false;
+            if (appSearchEdit != null) {
+                suppressSearchWatcher = true;
+                appSearchEdit.setText("");
+                suppressSearchWatcher = false;
+                appSearchEdit.clearFocus();
+            }
+            if (appSearchClearBtn != null) appSearchClearBtn.setVisibility(View.GONE);
+            if (appSearchCancelBtn != null) appSearchCancelBtn.setVisibility(View.GONE);
+        }
+        syncBackCallbackRegistration();
         savedMainScrollY = 0;
         subNavHeader.setVisibility(View.GONE);
         rootNavHeader.setVisibility(View.VISIBLE);

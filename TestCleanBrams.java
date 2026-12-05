@@ -308,8 +308,8 @@ public final class TestCleanBrams {
                 + "and all v1.0.1 crash-fix & battery-saving invariants verified!");
 
         // 8. Verify v1.0.2 Apple HIG Design System, Unified 4-Tab Architecture & Zero-Overlap State Sync!
-        if (!"1.0.3".equals(AppleHigUi.GBRAMS_VERSION)) {
-            throw new AssertionError("Expected GBRAMS_VERSION 1.0.3, got " + AppleHigUi.GBRAMS_VERSION);
+        if (!"1.0.4".equals(AppleHigUi.GBRAMS_VERSION)) {
+            throw new AssertionError("Expected GBRAMS_VERSION 1.0.4, got " + AppleHigUi.GBRAMS_VERSION);
         }
         AppleHigUi.HigPalette lightHig = AppleHigUi.HigPalette.forColors(false, 1.0f);
         AppleHigUi.HigPalette darkHig = AppleHigUi.HigPalette.forColors(true, 1.0f);
@@ -714,5 +714,172 @@ public final class TestCleanBrams {
         }
 
         System.out.println("PASS TestCleanBrams v1.0.3: 83 Custom Keycaps, Automatic Day/Night Switching, and App-Wide Battery Optimizations verified!");
+
+        // 16. Verify v1.0.4 Item 1 — Brams Bare-Switch Keycap Entrance Animation ("Hiệu ứng mở bàn phím Brams"):
+        if (!BramsEffects.DEFAULT_CAP_ENTRANCE) {
+            throw new AssertionError("PREF_CAP_ENTRANCE must default to true in v1.0.4 so Brams open animation works out-of-the-box!");
+        }
+        if (BramsSound.clampEntrancePitch(0.2f) != 0.5f
+                || BramsSound.clampEntrancePitch(1.06f) != 1.06f
+                || BramsSound.clampEntrancePitch(3.0f) != 2.0f) {
+            throw new AssertionError("BramsSound.clampEntrancePitch must clamp rate to [0.5f, 2.0f]!");
+        }
+        // Entrance preview flag must support non-destructive peek before view has layout dimensions
+        BramsEffects.triggerEntrancePreview();
+        if (!BramsEffects.peekEntrancePreview() || !BramsEffects.consumeEntrancePreview() || BramsEffects.peekEntrancePreview()) {
+            throw new AssertionError("BramsEffects peek/consume entrance preview state machine failed!");
+        }
+        // Window hidden -> shown gate: fires on genuine Brams open, skips Liquid, disabled pref, utility panel, Morph, or <220ms flicker
+        if (!BramsThemes.shouldTriggerWindowEntrance(false, "brams", true, false, false, 5000L, 4000L)
+                || !BramsThemes.shouldTriggerWindowEntrance(false, "brams", true, false, false, 1000L, 0L)
+                || BramsThemes.shouldTriggerWindowEntrance(true, "brams", true, false, false, 5000L, 4000L)
+                || BramsThemes.shouldTriggerWindowEntrance(false, "liquid", true, false, false, 5000L, 4000L)
+                || BramsThemes.shouldTriggerWindowEntrance(false, "brams", false, false, false, 5000L, 4000L)
+                || BramsThemes.shouldTriggerWindowEntrance(false, "brams", true, true, false, 5000L, 4000L)
+                || BramsThemes.shouldTriggerWindowEntrance(false, "brams", true, false, true, 5000L, 4000L)
+                || BramsThemes.shouldTriggerWindowEntrance(false, "brams", true, false, false, 4150L, 4000L)) {
+            throw new AssertionError("BramsThemes.shouldTriggerWindowEntrance gate failed!");
+        }
+        try {
+            com.brams.orig.P1.a1.class.getDeclaredField("p0");
+            com.brams.orig.P1.a1.class.getDeclaredMethod("s1");
+            com.brams.orig.P1.a1.class.getDeclaredMethod("setOnCapAnimation", com.brams.orig.l3.c.class);
+            BramsHook.class.getDeclaredMethod("onImeWindowShown", android.content.Context.class);
+            BramsHook.class.getDeclaredMethod("onImeWindowHidden", android.content.Context.class);
+            BramsHook.class.getDeclaredMethod("onImeStartInputView", android.content.Context.class, android.view.inputmethod.EditorInfo.class, boolean.class);
+        } catch (NoSuchFieldException | NoSuchMethodException e) {
+            throw new AssertionError("Missing P1.a1 / BramsHook entrance animation bindings: " + e);
+        }
+
+        // 17. Verify v1.0.4 Item 2 — Predictive Back (OnBackInvokedCallback) & Interactive Left-Edge Swipe-Back on SubPages:
+        if (!BramsSettingsActivity.shouldInterceptBackNavigation(true, false, false)
+                || !BramsSettingsActivity.shouldInterceptBackNavigation(false, true, false)
+                || !BramsSettingsActivity.shouldInterceptBackNavigation(false, false, true)
+                || BramsSettingsActivity.shouldInterceptBackNavigation(false, false, false)) {
+            throw new AssertionError("BramsSettingsActivity.shouldInterceptBackNavigation failed!");
+        }
+        // Left-edge swipe-back: triggers when inSubPage, downX <= 32dp, dx >= 64dp, and horizontal dominant
+        if (!BramsSettingsActivity.shouldTriggerEdgeSwipeBack(true, 40f, 260f, 500f, 520f, 3.0f)
+                || BramsSettingsActivity.shouldTriggerEdgeSwipeBack(false, 40f, 260f, 500f, 520f, 3.0f)
+                || BramsSettingsActivity.shouldTriggerEdgeSwipeBack(true, 150f, 380f, 500f, 520f, 3.0f)
+                || BramsSettingsActivity.shouldTriggerEdgeSwipeBack(true, 40f, 180f, 500f, 520f, 3.0f)
+                || BramsSettingsActivity.shouldTriggerEdgeSwipeBack(true, 40f, 260f, 500f, 700f, 3.0f)) {
+            throw new AssertionError("BramsSettingsActivity.shouldTriggerEdgeSwipeBack failed!");
+        }
+
+        // 18. Verify v1.0.4 Item 3 — In-App Function Search (Vietnamese Diacritic-Insensitive + Multi-Token Ranking):
+        if (!"nap phim tuy chinh".equals(GBramsSearch.normalizeText("  Nắp Phím Tuỳ Chỉnh  "))
+                || !" do day va do nay ".trim().equals(GBramsSearch.normalizeText("Độ dày và độ nảy"))) {
+            throw new AssertionError("GBramsSearch.normalizeText Vietnamese normalization failed!");
+        }
+        java.util.List<GBramsSearch.SearchItem> catalog = GBramsSearch.buildCatalog(null);
+        if (catalog == null || catalog.size() < 30) {
+            throw new AssertionError("Expected comprehensive GBramsSearch catalog >= 30 functions, got " + (catalog == null ? 0 : catalog.size()));
+        }
+        String[][] mustFindQueries = new String[][]{
+            {"nap phim tuy chinh", "custom_keys"},
+            {"mo ban phim", "cap_entrance"},
+            {"phim cach", "space_cursor"},
+            {"hang phim so", "number_row"},
+            {"tu dien", "dictionary"},
+            {"bang nho tam", "clipboard"},
+            {"thock", "switches"},
+            {"nhip tho", "rgb_mode"},
+            {"co chu", "legend_scale"},
+            {"cap nhat", "updater"}
+        };
+        for (String[] mq : mustFindQueries) {
+            java.util.List<GBramsSearch.SearchItem> hits = GBramsSearch.search(catalog, mq[0]);
+            boolean found = false;
+            for (GBramsSearch.SearchItem it : hits) {
+                if (mq[1].equals(it.id)) {
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) {
+                throw new AssertionError("GBramsSearch failed to match '" + mq[0] + "' -> expected item id '" + mq[1] + "'");
+            }
+        }
+        if (!GBramsSearch.search(catalog, "zzzz_nonexistent_xyz").isEmpty()) {
+            throw new AssertionError("GBramsSearch must return empty list for unmatched query!");
+        }
+
+        // 19. Verify v1.0.4 Item 4 — Verbatim Brams Spacebar Swipe (14dp slop, 11dp step, ruler) & Hold (350ms 2D trackpad, 11dp X / 26dp Y):
+        if (BramsSpacebarController.HOLD_TIMEOUT_MS != 350L
+                || BramsSpacebarController.QUICK_SWIPE_SLOP_DP != 14.0f
+                || BramsSpacebarController.STEP_X_DP != 11.0f
+                || BramsSpacebarController.STEP_Y_DP != 26.0f) {
+            throw new AssertionError("BramsSpacebarController constants must match Brams 1.5.20 verbatim!");
+        }
+        try {
+            com.brams.orig.P1.a1.class.getDeclaredField("L0");
+            com.brams.orig.P1.a1.class.getDeclaredField("M0");
+            com.brams.orig.P1.a1.class.getDeclaredField("d5");
+            com.brams.orig.P1.a1.class.getDeclaredField("e5");
+            com.brams.orig.P1.a1.class.getDeclaredField("f5");
+            com.brams.orig.P1.a1.class.getDeclaredMethod("H1");
+        } catch (NoSuchFieldException | NoSuchMethodException e) {
+            throw new AssertionError("Missing P1.a1 trackpad/ruler visual bindings: " + e);
+        }
+        // BiDi RTL detection
+        if (BramsSpacebarController.isRtlContext("Hello ", "world")
+                || !BramsSpacebarController.isRtlContext("مرحبا ", "")
+                || !BramsSpacebarController.isRtlContext("123 ", "שלום")) {
+            throw new AssertionError("BramsSpacebarController.isRtlContext BiDi detection failed!");
+        }
+
+        // 19a. Normal tap (< 350ms, |dx| <= 14dp) -> passes through without consuming or cancelling downstream!
+        BramsSpacebarController.GestureEngine ge = new BramsSpacebarController.GestureEngine();
+        ge.onSpaceDown(0, 500f, 1800f, 3.0f); // dp=3 -> slop=42px, stepX=33px, stepY=78px
+        BramsSpacebarController.MoveOutcome tapJitter = ge.onPointerMove(0, 520f, 1805f); // +20px < 42px slop
+        if (tapJitter.consumeEvent || tapJitter.enteredQuickSwipe || tapJitter.stepsX != 0) {
+            throw new AssertionError("Small thumb jitter (<14dp) must NOT trigger quick-swipe!");
+        }
+        BramsSpacebarController.ReleaseOutcome tapUp = ge.onPointerUp(0);
+        if (tapUp.consumeEvent || tapUp.wasQuickSwipe || tapUp.wasHoldTrackpad) {
+            throw new AssertionError("Normal spacebar tap must pass ACTION_UP through to insert space!");
+        }
+
+        // 19b. Quick horizontal swipe (< 350ms, |dx| > 14dp) -> enters ruler mode, cancels hold, steps every 11dp, ignores Y!
+        ge.onSpaceDown(1, 500f, 1800f, 3.0f);
+        BramsSpacebarController.MoveOutcome enterSwipe = ge.onPointerMove(1, 545f, 1800f); // +45px > 42px -> anchor=545
+        if (!enterSwipe.consumeEvent || !enterSwipe.enteredQuickSwipe || !enterSwipe.cancelDownstreamOnce || enterSwipe.stepsX != 0) {
+            throw new AssertionError("Crossing 14dp slop must enter quick-swipe, anchor at crossing X, and cancel downstream tap!");
+        }
+        if (ge.onHoldTimeout()) {
+            throw new AssertionError("350ms hold timeout MUST NOT fire after quick-swipe has started!");
+        }
+        BramsSpacebarController.MoveOutcome swipeRight2 = ge.onPointerMove(1, 615f, 1650f); // +70px -> 2 steps (66px), Y=-150px ignored!
+        if (!swipeRight2.consumeEvent || swipeRight2.cancelDownstreamOnce || swipeRight2.stepsX != 2 || swipeRight2.stepsY != 0) {
+            throw new AssertionError("Expected +2 horizontal steps and 0 vertical steps in quick-swipe, got X=" + swipeRight2.stepsX + " Y=" + swipeRight2.stepsY);
+        }
+        BramsSpacebarController.ReleaseOutcome swipeUp = ge.onPointerUp(1);
+        if (!swipeUp.consumeEvent || !swipeUp.wasQuickSwipe || swipeUp.wasHoldTrackpad) {
+            throw new AssertionError("Quick-swipe release must consume ACTION_UP (no space inserted) and fade out ruler!");
+        }
+
+        // 19c. 350ms Hold-Trackpad -> enters full-keyboard 2D trackpad, steps 11dp X & 26dp Y!
+        ge.onSpaceDown(0, 500f, 1800f, 3.0f);
+        if (!ge.onHoldTimeout() || !ge.isHoldTrackpadActive()) {
+            throw new AssertionError("350ms timeout without movement must enter 2D hold-trackpad!");
+        }
+        BramsSpacebarController.MoveOutcome move2D = ge.onPointerMove(0, 430f, 1640f); // dx=-70px (-2 steps @33px), dy=-160px (-2 steps @78px)
+        if (!move2D.consumeEvent || move2D.stepsX != -2 || move2D.stepsY != -2) {
+            throw new AssertionError("Expected 2D trackpad steps (-2, -2), got (" + move2D.stepsX + ", " + move2D.stepsY + ")");
+        }
+        BramsSpacebarController.ReleaseOutcome holdUp = ge.onPointerUp(0);
+        if (!holdUp.consumeEvent || !holdUp.wasHoldTrackpad || holdUp.wasQuickSwipe) {
+            throw new AssertionError("Hold-trackpad release must consume ACTION_UP and restore 3D keycaps!");
+        }
+
+        // 19d. Two-thumb fast typing rollover (space down, then letter pointer down at +40ms) cancels pending 350ms hold!
+        ge.onSpaceDown(0, 500f, 1800f, 3.0f);
+        ge.onOtherKeyPointerDown();
+        if (ge.onHoldTimeout()) {
+            throw new AssertionError("Two-thumb rollover onto another key must cancel pending spacebar hold timer!");
+        }
+
+        System.out.println("PASS TestCleanBrams v1.0.4: Brams Bare-Switch Entrance Animation, Android 13-16 SubPage Back Navigation, Vietnamese Function Search, and Verbatim Brams Spacebar Swipe & 2D Hold-Trackpad verified!");
     }
 }

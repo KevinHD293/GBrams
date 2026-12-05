@@ -111,6 +111,7 @@ public final class BramsSound {
     private static volatile long lastPressAt;
     private static volatile boolean sKeyboardActive = false;
     private static volatile int previewToken;
+    private static volatile int sActiveEntranceStreamId = 0;
     private static SharedPreferences.OnSharedPreferenceChangeListener prefListener;
     private static final Runnable STANDBY_RELEASE_RUNNABLE = new Runnable() {
         @Override
@@ -599,13 +600,51 @@ public final class BramsSound {
         return 0;
     }
 
-    private static void fireSample(int sampleId, float vol, float rate, int priority) {
+    private static int fireSample(int sampleId, float vol, float rate, int priority) {
         SoundPool sp = pool;
         if (sp == null || sampleId == 0) {
-            return;
+            return 0;
         }
         lastAnySoundAt = SystemClock.uptimeMillis();
-        sp.play(sampleId, vol, vol, priority, 0, rate);
+        return sp.play(sampleId, vol, vol, priority, 0, rate);
+    }
+
+    public static float clampEntrancePitch(float rate) {
+        if (Float.isNaN(rate) || rate < 0.5f) return 0.5f;
+        if (rate > 2.0f) return 2.0f;
+        return rate;
+    }
+
+    public static int playKeycapEntrance(Context context, float rate) {
+        try {
+            ensureInit(context);
+            if (!sEnabled || sVolume <= 0.001f) {
+                return 0;
+            }
+            if (sMuteSilent && !sRingerNormal) {
+                return 0;
+            }
+            int id = fxSamples[FX_KEYCAP];
+            if (id != 0 && loadedIds.contains(Integer.valueOf(id))) {
+                int sid = fireSample(id, Math.min(1.0f, sVolume), clampEntrancePitch(rate), 1);
+                sActiveEntranceStreamId = sid;
+                return sid;
+            }
+        } catch (Throwable ignore) {}
+        return 0;
+    }
+
+    public static void stopEntranceFx() {
+        int sid = sActiveEntranceStreamId;
+        sActiveEntranceStreamId = 0;
+        if (sid != 0) {
+            SoundPool sp = pool;
+            if (sp != null) {
+                try {
+                    sp.stop(sid);
+                } catch (Throwable ignore) {}
+            }
+        }
     }
 
     private static float playDownInternal(Context context, int kind, boolean ignoreMute) {

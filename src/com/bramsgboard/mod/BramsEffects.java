@@ -22,6 +22,7 @@ public final class BramsEffects {
     public static final String PREF_PRESS_COLOR = "brams_press_color";
     public static final String PREF_CAP_ENTRANCE = "brams_cap_entrance";
     public static final String PREF_KEY_SPRING = "brams_key_spring";
+    public static final boolean DEFAULT_CAP_ENTRANCE = true;
 
     public static final String[] RGB_MODES = {
         "off", "static", "breathing", "wave", "waterfall", "cycle",
@@ -58,7 +59,7 @@ public final class BramsEffects {
     private static volatile boolean sReflectAccent = false;
     private static volatile boolean sReflectApp = false;
     private static volatile int sPressColor = -16087809;
-    private static volatile boolean sCapEntrance = false;
+    private static volatile boolean sCapEntrance = DEFAULT_CAP_ENTRANCE;
     private static volatile int sKeySpring = 55;
     private static volatile boolean sEntrancePreviewPending = false;
 
@@ -102,7 +103,7 @@ public final class BramsEffects {
         sReflectAccent = sp.getBoolean(PREF_REFLECT_ACCENT, false);
         sReflectApp = sp.getBoolean(PREF_REFLECT_APP, false);
         sPressColor = sp.getInt(PREF_PRESS_COLOR, -16087809);
-        sCapEntrance = sp.getBoolean(PREF_CAP_ENTRANCE, false);
+        sCapEntrance = sp.getBoolean(PREF_CAP_ENTRANCE, DEFAULT_CAP_ENTRANCE);
         sKeySpring = clamp(sp.getInt(PREF_KEY_SPRING, 55), 0, 100);
     }
 
@@ -117,6 +118,10 @@ public final class BramsEffects {
     public static void triggerEntrancePreview() {
         sEntrancePreviewPending = true;
         BramsThemes.onAppearancePrefsChanged();
+    }
+
+    public static boolean peekEntrancePreview() {
+        return sEntrancePreviewPending;
     }
 
     public static boolean consumeEntrancePreview() {

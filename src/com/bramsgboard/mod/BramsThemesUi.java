@@ -623,7 +623,7 @@ public final class BramsThemesUi {
     }
 
     /** Push Sub-Page: Frame Geometry & Typography with Live 3D Preview pinned at top! */
-    private static void populateFrameTypographySubPage(
+    static void populateFrameTypographySubPage(
             final BramsSettingsActivity act,
             final AppleHigUi.HigPalette p, final SharedPreferences sp, LinearLayout host) {
         final Context ctx = p.ctx;

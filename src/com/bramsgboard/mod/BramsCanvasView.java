@@ -180,8 +180,12 @@ public final class BramsCanvasView extends a1 {
         this.mLastActiveUptimeMs = 0L;
         cancelTrackedCallbacks();
         synchronized (BramsThemes.BRAMS_RENDER_LOCK) {
+            this.p0 = false;
             this.l0 = null;
             this.o0 = false;
+            this.L0 = false;
+            this.M0 = 0.0f;
+            this.d5 = false;
             Bitmap waveBmp = this.W4;
             this.W4 = null;
             if (waveBmp != null && !waveBmp.isRecycled()) {
@@ -261,6 +265,11 @@ public final class BramsCanvasView extends a1 {
         boolean ps = isPowerSaveActive(now);
         boolean urgent = this.W4 != null
                 || this.l0 != null
+                || this.p0
+                || this.L0
+                || this.M0 > 0.0f
+                || this.d5
+                || this.H1() > 0.0f
                 || !this.p.isEmpty()
                 || !this.F5.isEmpty();
         int sched = classifyFrameSchedule(now, mLastActiveUptimeMs, urgent, ps);

@@ -40,6 +40,7 @@ DISABLED_PATCH_FEATURES = {
     "dev.jason.gboardpatches.feature.settings_homepage",
     "dev.jason.gboardpatches.feature.emoji_size",
     "dev.jason.gboardpatches.feature.keypress_haptics",
+    "dev.jason.gboardpatches.feature.samsung_spacebar_gestures",
 }
 
 

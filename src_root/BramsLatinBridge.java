@@ -1,12 +1,14 @@
 import android.text.InputType;
 import android.view.KeyEvent;
 import android.view.inputmethod.EditorInfo;
+import com.bramsgboard.mod.BramsHook;
 import com.bramsgboard.mod.BramsSound;
 import com.bramsgboard.mod.BramsTelex;
 import com.bramsgboard.mod.BramsThemes;
 import com.google.android.apps.inputmethod.libs.latin5.LatinIme;
 import com.google.android.libraries.inputmethod.metadata.ImeDef;
 import com.google.android.libraries.inputmethod.metadata.KeyboardGroupDef;
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 
 /**
@@ -16,6 +18,13 @@ import java.util.ArrayList;
 public final class BramsLatinBridge {
     private static final BramsTelex TELEX = new BramsTelex();
     private static final Object CAND_MARKER = new Object();
+    private static volatile WeakReference<LatinIme> sActiveImeRef;
+    private static final Runnable COMPOSING_FINISHER = new Runnable() {
+        @Override
+        public void run() {
+            finishComposingAndHideCandidates();
+        }
+    };
 
     private BramsLatinBridge() {}
 
@@ -54,6 +63,8 @@ public final class BramsLatinBridge {
     public static void onActivate(LatinIme ime, EditorInfo ei) {
         TELEX.reset();
         try {
+            sActiveImeRef = ime != null ? new WeakReference<LatinIme>(ime) : null;
+            BramsHook.setComposingFinisher(COMPOSING_FINISHER);
             EditorInfo effEi = ei != null ? ei : (ime != null ? ime.H : null);
             BramsThemes.setPasswordField(BramsThemes.isPasswordEditorInfo(effEi));
             BramsThemes.onKeyboardActivated();
@@ -64,9 +75,28 @@ public final class BramsLatinBridge {
     public static void onDeactivate(LatinIme ime) {
         TELEX.reset();
         try {
+            LatinIme cur = sActiveImeRef != null ? sActiveImeRef.get() : null;
+            if (cur == null || cur == ime) {
+                sActiveImeRef = null;
+            }
             BramsThemes.setPasswordField(false);
             BramsThemes.onKeyboardDeactivated();
             BramsSound.onKeyboardDeactivate();
+        } catch (Throwable ignore) {}
+    }
+
+    public static void finishComposingAndHideCandidates() {
+        LatinIme ime = sActiveImeRef != null ? sActiveImeRef.get() : null;
+        if (ime == null) return;
+        try {
+            if (TELEX.isComposing()) {
+                commitActiveComposing(ime);
+            }
+            ime.b(null);
+            if (ime.E != null) {
+                ime.E.j();
+                ime.E.w(false);
+            }
         } catch (Throwable ignore) {}
     }
 
