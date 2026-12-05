@@ -217,17 +217,32 @@ public final class GBramsTypingUi {
                     }
                 });
 
-        AppleHigUi.addSwitchRow(
-                p, smartCard, AppleHigUi.IOS_TEAL, AppleHigUi.ICON_SPRING,
-                "Vuốt & giữ phím cách Brams",
-                "Vuốt ngang trượt thước con trỏ · Giữ 350ms bật bàn di 2 chiều",
-                BramsSpacebarController.isEnabled(ctx),
-                new AppleHigUi.ToggleListener() {
+        AppleHigUi.addInsetSeparator(p, smartCard, true);
+        LinearLayout spaceBox = new LinearLayout(ctx);
+        spaceBox.setOrientation(LinearLayout.VERTICAL);
+        spaceBox.setPadding(p.px(16f), p.px(11f), p.px(14f), p.px(12f));
+        TextView spaceTitle = AppleHigUi.label(ctx, "Cử chỉ phím cách Brams", 15f, p.label, 0);
+        spaceBox.addView(spaceTitle);
+        TextView spaceSub = AppleHigUi.label(
+                ctx,
+                "Vuốt ngang nhanh đổi ngôn ngữ hoặc trượt thước · Giữ 350ms bật bàn di chuột 2 chiều",
+                12.5f,
+                p.secondaryLabel,
+                0);
+        spaceSub.setPadding(0, p.px(2f), 0, p.px(8f));
+        spaceBox.addView(spaceSub);
+        LinearLayout spaceSeg = AppleHigUi.createSegmentedControl(
+                p,
+                BramsSpacebarController.SWIPE_MODE_LABELS_VI,
+                BramsSpacebarController.swipeModeIndex(BramsSpacebarController.getSwipeMode(ctx)),
+                new AppleHigUi.SegmentListener() {
                     @Override
-                    public void onToggle(boolean checked) {
-                        BramsSpacebarController.setEnabled(ctx, checked);
+                    public void onSelect(int index) {
+                        BramsSpacebarController.setSwipeMode(ctx, BramsSpacebarController.SWIPE_MODE_IDS[index]);
                     }
                 });
+        spaceBox.addView(spaceSeg, new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP));
+        smartCard.addView(spaceBox, new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP));
 
         AppleHigUi.addSwitchRow(
                 p, smartCard, AppleHigUi.IOS_PINK, AppleHigUi.ICON_HAND_TAP,

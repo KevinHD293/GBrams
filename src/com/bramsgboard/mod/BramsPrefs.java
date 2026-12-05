@@ -10,7 +10,11 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
 import android.view.Window;
+import android.widget.ImageView;
 import android.widget.TextView;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.util.List;
 import java.util.Locale;
 
 /**
@@ -19,10 +23,22 @@ import java.util.Locale;
 public final class BramsPrefs {
     public static final String PREFS_NAME = "brams_gboard_prefs";
 
-    private static final int TAG_KIND_CACHE = 0x62720090;
+    /** Exact Gboard SoftKeyView primary child IDs (SoftKeyView.smali: 0x7f0b03c2 icon, 0x7f0b05f5 label). */
+    public static final int ID_PRIMARY_ICON = 0x7f0b03c2;
+    public static final int ID_PRIMARY_LABEL = 0x7f0b05f5;
+
+    static final int TAG_KIND_CACHE = 0x62720090;
     private static final int TAG_IS_SOFTKEY = 0x62720091;
     private static final int TAG_RES_ENTRY_NAME = 0x62720092;
     private static volatile SharedPreferences sPrefs;
+
+    private static volatile boolean sSkdHandlesInit;
+    private static Field sSoftKeyDefField;
+    private static Method sActionLookupMethod;
+    private static Object sPressActionEnum;
+    private static Field sActionEntriesField;
+    private static Field sKeyDataCodeField;
+    private static Field sKeyDataPayloadField;
 
     private BramsPrefs() {}
 
@@ -190,6 +206,150 @@ public final class BramsPrefs {
         return !insideInputView;
     }
 
+    private static void ensureSoftKeyHandles(ClassLoader cl) {
+        if (sSkdHandlesInit || cl == null) return;
+        synchronized (BramsPrefs.class) {
+            if (sSkdHandlesInit) return;
+            try {
+                Class<?> skvCls = Class.forName("com.google.android.libraries.inputmethod.widgets.SoftKeyView", false, cl);
+                Class<?> skdCls = Class.forName("com.google.android.libraries.inputmethod.metadata.SoftKeyDef", false, cl);
+                Class<?> actCls = Class.forName("com.google.android.libraries.inputmethod.metadata.ActionDef", false, cl);
+                Class<?> qaeCls = Class.forName("qae", false, cl);
+                Class<?> qbcCls = Class.forName("qbc", false, cl);
+
+                Field skdF = skvCls.getDeclaredField("e");
+                Method lookupM = skdCls.getDeclaredMethod("g", qaeCls);
+                Field entriesF = actCls.getDeclaredField("f");
+                Field codeF = qbcCls.getDeclaredField("c");
+                Field payloadF = qbcCls.getDeclaredField("e");
+                skdF.setAccessible(true);
+                lookupM.setAccessible(true);
+                entriesF.setAccessible(true);
+                codeF.setAccessible(true);
+                payloadF.setAccessible(true);
+
+                @SuppressWarnings({"unchecked", "rawtypes"})
+                Object pressEnum = Enum.valueOf((Class<Enum>) qaeCls.asSubclass(Enum.class), "PRESS");
+
+                sSoftKeyDefField = skdF;
+                sActionLookupMethod = lookupM;
+                sPressActionEnum = pressEnum;
+                sActionEntriesField = entriesF;
+                sKeyDataCodeField = codeF;
+                sKeyDataPayloadField = payloadF;
+            } catch (Throwable ignore) {
+            } finally {
+                sSkdHandlesInit = true;
+            }
+        }
+    }
+
+    /** Returns Gboard's bound SoftKeyDef object on a SoftKeyView (null if unbound or non-SoftKeyView). */
+    public static Object extractSoftKeyDef(View v) {
+        if (v == null || !isSoftKeyView(v)) return null;
+        try {
+            ensureSoftKeyHandles(v.getClass().getClassLoader());
+            Field f = sSoftKeyDefField;
+            return f != null ? f.get(v) : null;
+        } catch (Throwable ignore) {
+            return null;
+        }
+    }
+
+    private static Object extractFirstPressKeyData(Object skd) {
+        if (skd == null || sActionLookupMethod == null || sPressActionEnum == null || sActionEntriesField == null) {
+            return null;
+        }
+        try {
+            Object actDef = sActionLookupMethod.invoke(skd, sPressActionEnum);
+            if (actDef == null) return null;
+            Object entries = sActionEntriesField.get(actDef);
+            if (entries instanceof List) {
+                List<?> list = (List<?>) entries;
+                return list.isEmpty() ? null : list.get(0);
+            }
+            if (entries instanceof Object[]) {
+                Object[] arr = (Object[]) entries;
+                return arr.length == 0 ? null : arr[0];
+            }
+        } catch (Throwable ignore) {}
+        return null;
+    }
+
+    /**
+     * Deterministically resolves "emoji" or "language" role from Gboard SoftKeyDef PRESS metadata,
+     * view ID (e.g. key_pos_switch_to_smiley), and localized contentDescription — immune to secondary
+     * sub-label hint TextViews or contextual key recycling!
+     */
+    public static String resolveSpecialKeyRole(
+            int pressKeycode,
+            String pressPayload,
+            String idName,
+            String cd,
+            String primaryText,
+            boolean hasVisibleIcon) {
+        String pay = pressPayload != null ? pressPayload.toLowerCase(Locale.ROOT) : "";
+        String id = idName != null ? idName : "";
+        String desc = cd != null ? cd : "";
+        String txt = primaryText != null ? primaryText.trim() : "";
+
+        if (pressKeycode == 317) {
+            return "emoji";
+        }
+        if (pressKeycode == -10011 || pressKeycode == -10197 || "globe".equals(pay)) {
+            return "language";
+        }
+        if (pressKeycode == -10004 || pressKeycode == -10030 || pressKeycode == -10095
+                || pressKeycode == -10104 || pressKeycode == -10117
+                || pressKeycode == -10123 || pressKeycode == -10129) {
+            if (pay.contains("smiley") || pay.contains("emoji") || pay.contains("emoticon")) {
+                return "emoji";
+            }
+            if (pay.contains("language") || pay.contains("globe")) {
+                return "language";
+            }
+        }
+
+        boolean iconLike = txt.isEmpty() || hasVisibleIcon;
+        if (iconLike) {
+            if (id.contains("emoji") || id.contains("smiley") || id.contains("emoticon")
+                    || desc.contains("emoji") || desc.contains("smiley") || desc.contains("emoticon")
+                    || desc.contains("biểu tượng cảm xúc") || desc.contains("bàn phím biểu tượng")
+                    || desc.contains("mặt cười")) {
+                return "emoji";
+            }
+            if (id.contains("language") || id.contains("globe")
+                    || desc.contains("ngôn ngữ") || desc.contains("next language")) {
+                return "language";
+            }
+        }
+        return null;
+    }
+
+    public static String detectSpecialKeyRole(
+            View skv, String idName, String cd, String primaryText, boolean hasVisibleIcon) {
+        int code = 0;
+        String payloadStr = null;
+        Object skd = extractSoftKeyDef(skv);
+        if (skd != null) {
+            Object qbc = extractFirstPressKeyData(skd);
+            if (qbc != null) {
+                try {
+                    if (sKeyDataCodeField != null) code = sKeyDataCodeField.getInt(qbc);
+                    if (sKeyDataPayloadField != null) {
+                        Object p = sKeyDataPayloadField.get(qbc);
+                        if (p instanceof CharSequence) payloadStr = p.toString();
+                    }
+                } catch (Throwable ignore) {}
+            }
+        }
+        return resolveSpecialKeyRole(code, payloadStr, idName, cd, primaryText, hasVisibleIcon);
+    }
+
+    /**
+     * Finds the primary label TextView of a SoftKeyView without ever promoting a secondary hint
+     * sub-label on icon keys (such as Emoji / Globe / Backspace / Enter)!
+     */
     public static TextView findMainText(View v) {
         if (v instanceof TextView) {
             return v.getVisibility() == View.VISIBLE ? (TextView) v : null;
@@ -197,20 +357,50 @@ public final class BramsPrefs {
         if (!(v instanceof ViewGroup)) {
             return null;
         }
-        ViewGroup vg = (ViewGroup) v;
+        View primaryLbl = v.findViewById(ID_PRIMARY_LABEL);
+        if (primaryLbl instanceof TextView) {
+            if (primaryLbl.getVisibility() == View.VISIBLE) {
+                CharSequence cs = ((TextView) primaryLbl).getText();
+                if (cs != null && cs.length() > 0) {
+                    return (TextView) primaryLbl;
+                }
+            }
+            View primaryIcon = v.findViewById(ID_PRIMARY_ICON);
+            if (primaryIcon instanceof ImageView
+                    && primaryIcon.getVisibility() == View.VISIBLE
+                    && ((ImageView) primaryIcon).getDrawable() != null) {
+                return null;
+            }
+        } else {
+            View primaryIcon = v.findViewById(ID_PRIMARY_ICON);
+            if (primaryIcon instanceof ImageView
+                    && primaryIcon.getVisibility() == View.VISIBLE
+                    && ((ImageView) primaryIcon).getDrawable() != null) {
+                return null;
+            }
+        }
+        return findMainTextFallback((ViewGroup) v);
+    }
+
+    private static TextView findMainTextFallback(ViewGroup vg) {
         TextView best = null;
         for (int i = 0, n = vg.getChildCount(); i < n; i++) {
             View c = vg.getChildAt(i);
-            if (c.getVisibility() != View.VISIBLE) {
+            if (c == null || c.getVisibility() != View.VISIBLE) {
                 continue;
             }
-            TextView tv = findMainText(c);
-            if (tv != null) {
-                CharSequence cs = tv.getText();
+            if (c instanceof TextView) {
+                CharSequence cs = ((TextView) c).getText();
                 if (cs != null && cs.length() > 0) {
+                    TextView tv = (TextView) c;
                     if (best == null || tv.getTextSize() > best.getTextSize()) {
                         best = tv;
                     }
+                }
+            } else if (c instanceof ViewGroup) {
+                TextView tv = findMainTextFallback((ViewGroup) c);
+                if (tv != null && (best == null || tv.getTextSize() > best.getTextSize())) {
+                    best = tv;
                 }
             }
         }
@@ -226,16 +416,25 @@ public final class BramsPrefs {
         }
         CharSequence cdCs = v.getContentDescription();
         String cd = cdCs != null ? cdCs.toString().toLowerCase(Locale.ROOT) : "";
+        Object skd = extractSoftKeyDef(v);
         Object cached = v.getTag(TAG_KIND_CACHE);
-        if (cached instanceof String[]) {
-            String[] pair = (String[]) cached;
-            if (pair.length == 2 && cd.equals(pair[1])) {
-                return pair[0];
+        if (cached instanceof Object[]) {
+            Object[] triple = (Object[]) cached;
+            if (triple.length == 3 && cd.equals(triple[1]) && skd == triple[2]) {
+                return (String) triple[0];
             }
         }
         String id = resourceEntryNameLower(v);
+        boolean hasPrimaryIcon = false;
+        View pIcon = v.findViewById(ID_PRIMARY_ICON);
+        if (pIcon instanceof ImageView && pIcon.getVisibility() == View.VISIBLE && ((ImageView) pIcon).getDrawable() != null) {
+            hasPrimaryIcon = true;
+        }
+        String specialRole = detectSpecialKeyRole(v, id, cd, "", hasPrimaryIcon);
         String kind;
-        if (id.contains("space") || "space".equals(cd) || cd.contains("phím cách") || cd.contains("spacebar")) {
+        if ("emoji".equals(specialRole) || "language".equals(specialRole)) {
+            kind = "layout";
+        } else if (id.contains("space") || "space".equals(cd) || cd.contains("phím cách") || cd.contains("spacebar")) {
             kind = "space";
         } else if (id.contains("del") || cd.contains("delete") || cd.contains("backspace") || cd.contains("xóa")) {
             kind = "delete";
@@ -246,7 +445,8 @@ public final class BramsPrefs {
                 || "done".equals(cd) || "next".equals(cd) || "go".equals(cd) || "previous".equals(cd)
                 || cd.contains("nhập") || cd.contains("tìm kiếm") || cd.contains("gửi") || cd.contains("xong") || cd.contains("tiếp")) {
             kind = "enter";
-        } else if (id.contains("switch") || id.contains("symbol") || id.contains("emoji") || id.contains("language")
+        } else if (id.contains("switch") || id.contains("symbol") || id.contains("emoji")
+                || id.contains("smiley") || id.contains("emoticon") || id.contains("language")
                 || id.contains("globe") || cd.contains("symbols") || "letters".equals(cd)
                 || cd.contains("emoji") || cd.contains("biểu tượng") || cd.contains("ký hiệu")
                 || cd.contains("switch to") || cd.contains("next language") || cd.contains("ngôn ngữ")
@@ -255,7 +455,7 @@ public final class BramsPrefs {
         } else {
             kind = "key";
         }
-        v.setTag(TAG_KIND_CACHE, new String[]{kind, cd});
+        v.setTag(TAG_KIND_CACHE, new Object[]{kind, cd, skd});
         return kind;
     }
 

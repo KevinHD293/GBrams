@@ -484,9 +484,9 @@ public final class GBramsSearch {
         // --- TAB 4: BÀN PHÍM, NGÔN NGỮ TELEX, CỬ CHỈ PHÍM CÁCH & CÔNG CỤ ---
         list.add(new SearchItem(
                 "space_cursor", AppleHigUi.IOS_TEAL, AppleHigUi.ICON_SPRING,
-                "Vuốt & giữ phím cách Brams",
+                "Cử chỉ phím cách Brams (Đổi ngôn ngữ / Con trỏ)",
                 "Bàn phím › Gõ thông minh & Cử chỉ",
-                "phim cach spacebar con tro cursor thuoc truot ban di chuot 2 chieu trackpad giu 350ms",
+                "phim cach spacebar vuot doi ngon ngu chuyen ngon ngu language swipe con tro cursor thuoc truot ban di chuot 2 chieu trackpad giu 350ms",
                 new BoolBinding() {
                     @Override public boolean get(Context c) { return BramsSpacebarController.isEnabled(c); }
                     @Override public void set(Context c, boolean v) { BramsSpacebarController.setEnabled(c, v); }

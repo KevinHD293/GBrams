@@ -17,6 +17,9 @@ import android.view.View;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import com.brams.orig.P1.O0;
+import com.brams.orig.P1.S0;
+import com.brams.orig.P1.U0;
 
 /**
  * Tab 3 ("Ánh sáng") of GBrams 1.0.2 — Apple HIG Backlight, 13 RGB Modes, Key Reflections,
@@ -49,8 +52,36 @@ public final class BramsLightsUi {
 
     public static void populateLightsTab(final BramsSettingsActivity act, LinearLayout host) {
         final AppleHigUi.HigPalette p = act.hig;
-        final SharedPreferences sp = act.sp;
         final RgbMiniBoardView[] miniBoards = new RgbMiniBoardView[BramsEffects.RGB_MODES.length];
+
+        // 0. Pinned Interactive 3D Keyboard Live Preview at top of Tab 3 (when Brams engine is active)
+        final TextView[] previewMetaRef = new TextView[1];
+        final BramsCanvasView livePreview;
+        if (!BramsThemes.isLiquidEngine(act)) {
+            act.setLiquidBackdropActive(false);
+            LinearLayout sticky = act.prepareStickyTop();
+            livePreview = BramsThemesUi.createInteractivePreviewCard(
+                    p, sticky, BramsThemes.getThemeId(act), BramsThemes.getThemeMode(act), previewMetaRef, true);
+        } else {
+            act.clearStickyTop();
+            livePreview = null;
+        }
+
+        final Runnable syncLivePreview = new Runnable() {
+            @Override
+            public void run() {
+                if (livePreview == null) return;
+                BramsThemes.applySettingsToBramsView(
+                        act, livePreview, BramsThemes.getThemeId(act), BramsThemes.getThemeMode(act), false);
+                livePreview.wakeUp();
+                if (previewMetaRef[0] != null) {
+                    String rm = BramsEffects.getRgbMode(act);
+                    String rmLabel = BramsEffects.RGB_LABELS_VI[BramsEffects.rgbModeIndex(rm)];
+                    previewMetaRef[0].setText("Xem trước trực tiếp  ·  " + BramsThemes.summaryText(act) + "  ·  RGB: " + rmLabel);
+                }
+            }
+        };
+        syncLivePreview.run();
 
         // 1. ĐÈN NỀN KÝ TỰ
         AppleHigUi.addSectionHeader(p, host, "Đèn nền bàn phím");
@@ -63,13 +94,15 @@ public final class BramsLightsUi {
                     @Override
                     public void onProgress(int value, boolean fromUser) {
                         if (fromUser) {
-                            sp.edit().putInt(BramsEffects.PREF_BACKLIGHT, value).apply();
+                            BramsEffects.setBacklight(act, value);
+                            syncLivePreview.run();
                             for (RgbMiniBoardView mb : miniBoards) if (mb != null) mb.invalidate();
                         }
                     }
                     @Override
                     public void onStop(int value) {
-                        sp.edit().putInt(BramsEffects.PREF_BACKLIGHT, value).apply();
+                        BramsEffects.setBacklight(act, value);
+                        syncLivePreview.run();
                     }
                 });
 
@@ -79,11 +112,15 @@ public final class BramsLightsUi {
                 new AppleHigUi.SliderListener() {
                     @Override
                     public void onProgress(int value, boolean fromUser) {
-                        if (fromUser) sp.edit().putInt(BramsEffects.PREF_PAINTED_OPACITY, value).apply();
+                        if (fromUser) {
+                            BramsEffects.setPaintedOpacity(act, value);
+                            syncLivePreview.run();
+                        }
                     }
                     @Override
                     public void onStop(int value) {
-                        sp.edit().putInt(BramsEffects.PREF_PAINTED_OPACITY, value).apply();
+                        BramsEffects.setPaintedOpacity(act, value);
+                        syncLivePreview.run();
                     }
                 });
 
@@ -186,10 +223,12 @@ public final class BramsLightsUi {
                 item.setOnClickListener(new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
-                        sp.edit().putString(BramsEffects.PREF_RGB_MODE, modeId).apply();
+                        BramsEffects.setRgbMode(act, modeId);
                         BramsSound.playFx(act, BramsSound.FX_SWITCH);
                         mini.pulsePreviewTap();
                         updateModeUi.run();
+                        syncLivePreview.run();
+                        pulseDemoRgbOnPreview(livePreview, modeId);
                     }
                 });
 
@@ -206,7 +245,9 @@ public final class BramsLightsUi {
             @Override public int current() { return BramsEffects.getRgbColor(act); }
             @Override
             public void select(int colorVal) {
-                sp.edit().putInt(BramsEffects.PREF_RGB_COLOR, colorVal).apply();
+                BramsEffects.setRgbColor(act, colorVal);
+                syncLivePreview.run();
+                pulseDemoRgbOnPreview(livePreview, BramsEffects.getRgbMode(act));
                 for (RgbMiniBoardView mb : miniBoards) if (mb != null) mb.invalidate();
             }
         });
@@ -218,18 +259,22 @@ public final class BramsLightsUi {
                 new AppleHigUi.SliderListener() {
                     @Override
                     public void onProgress(int value, boolean fromUser) {
-                        if (fromUser) sp.edit().putInt(BramsEffects.PREF_RGB_SPEED, value).apply();
+                        if (fromUser) {
+                            BramsEffects.setRgbSpeed(act, value);
+                            syncLivePreview.run();
+                        }
                     }
                     @Override
                     public void onStop(int value) {
-                        sp.edit().putInt(BramsEffects.PREF_RGB_SPEED, value).apply();
+                        BramsEffects.setRgbSpeed(act, value);
+                        syncLivePreview.run();
                     }
                 });
         rgbCard.addView(speedBox, new LinearLayout.LayoutParams(MATCH, WRAP));
 
         updateModeUi.run();
         AppleHigUi.mountInsetCard(p, host, rgbCard);
-        AppleHigUi.addSectionFooter(p, host, "Hiệu ứng RGB tự động ngủ 0 FPS sau 3 giây nghỉ gõ để tiết kiệm pin tuyệt đối.");
+        AppleHigUi.addSectionFooter(p, host, "Đèn RGB hiển thị trực tiếp khi mở bàn phím và tự động ngắt 0% CPU ngay khi đóng bàn phím.");
 
         // 3. QUANG HỌC & HIỆU ỨNG NẮP PHÍM (Unified 3-Segment Press Color Source!)
         AppleHigUi.addSectionHeader(p, host, "Quang học & Lắp nắp phím");
@@ -246,8 +291,9 @@ public final class BramsLightsUi {
                 new AppleHigUi.ToggleListener() {
                     @Override
                     public void onToggle(boolean checked) {
-                        sp.edit().putBoolean(BramsEffects.PREF_REFLECTIONS, checked).apply();
+                        BramsEffects.setReflections(act, checked);
                         reflIntensityBox.setVisibility(checked ? View.VISIBLE : View.GONE);
+                        syncLivePreview.run();
                     }
                 });
 
@@ -257,11 +303,15 @@ public final class BramsLightsUi {
                 new AppleHigUi.SliderListener() {
                     @Override
                     public void onProgress(int value, boolean fromUser) {
-                        if (fromUser) sp.edit().putInt(BramsEffects.PREF_REFLECTION_INTENSITY, value).apply();
+                        if (fromUser) {
+                            BramsEffects.setReflectionIntensity(act, value);
+                            syncLivePreview.run();
+                        }
                     }
                     @Override
                     public void onStop(int value) {
-                        sp.edit().putInt(BramsEffects.PREF_REFLECTION_INTENSITY, value).apply();
+                        BramsEffects.setReflectionIntensity(act, value);
+                        syncLivePreview.run();
                     }
                 });
         reflIntensityBox.setVisibility(BramsEffects.isReflections(act) ? View.VISIBLE : View.GONE);
@@ -289,9 +339,10 @@ public final class BramsLightsUi {
                 new AppleHigUi.ToggleListener() {
                     @Override
                     public void onToggle(boolean checked) {
-                        sp.edit().putBoolean(BramsEffects.PREF_PRESS_COLOR_ON, checked).apply();
+                        BramsEffects.setPressColorOn(act, checked);
                         pressOptionsBox.setVisibility(checked ? View.VISIBLE : View.GONE);
                         syncPressSwatchesVis.run();
+                        syncLivePreview.run();
                     }
                 });
 
@@ -312,6 +363,7 @@ public final class BramsLightsUi {
                     public void onSelect(int index) {
                         GBramsEnginePrefs.setPressColorSource(act, index);
                         syncPressSwatchesVis.run();
+                        syncLivePreview.run();
                     }
                 });
         srcSegWrap.addView(srcSeg, new LinearLayout.LayoutParams(MATCH, WRAP));
@@ -319,7 +371,11 @@ public final class BramsLightsUi {
 
         populateSwatchRow(p, pressSwatchesBox, "Bảng màu nhấn tùy chọn", BramsEffects.PRESS_SWATCHES, new SwatchBinding() {
             @Override public int current() { return BramsEffects.getPressColor(act); }
-            @Override public void select(int colorVal) { sp.edit().putInt(BramsEffects.PREF_PRESS_COLOR, colorVal).apply(); }
+            @Override
+            public void select(int colorVal) {
+                BramsEffects.setPressColor(act, colorVal);
+                syncLivePreview.run();
+            }
         });
         pressOptionsBox.addView(pressSwatchesBox, new LinearLayout.LayoutParams(MATCH, WRAP));
         pressOptionsBox.setVisibility(BramsEffects.isPressColorOn(act) ? View.VISIBLE : View.GONE);
@@ -334,15 +390,50 @@ public final class BramsLightsUi {
                 new AppleHigUi.ToggleListener() {
                     @Override
                     public void onToggle(boolean checked) {
-                        sp.edit().putBoolean(BramsEffects.PREF_CAP_ENTRANCE, checked).apply();
+                        BramsEffects.setCapEntrance(act, checked);
                         if (checked) {
                             BramsEffects.triggerEntrancePreview();
-                            act.openTestDrawerForPreview();
+                            if (livePreview != null) {
+                                syncLivePreview.run();
+                            } else {
+                                act.openTestDrawerForPreview();
+                            }
                         }
                     }
                 });
 
         AppleHigUi.mountInsetCard(p, host, optCard);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void pulseDemoRgbOnPreview(final BramsCanvasView preview, String modeId) {
+        if (preview == null || (!"reactive".equals(modeId) && !"ripple".equals(modeId))) {
+            return;
+        }
+        synchronized (BramsThemes.BRAMS_RENDER_LOCK) {
+            int n = preview.I2.size();
+            if (n <= 0) return;
+            Object raw = preview.I2.get(n / 2);
+            final O0 target = (raw instanceof O0) ? (O0) raw : null;
+            if (target == null) return;
+            long now = SystemClock.uptimeMillis();
+            if ("ripple".equals(modeId)) {
+                if (preview.B2.size() >= 5) preview.B2.remove(0);
+                preview.B2.add(new S0(target.c.centerX(), target.c.centerY(), now));
+            }
+            U0 demoPtr = new U0(99);
+            preview.y1(demoPtr, target);
+            preview.wakeUp();
+            preview.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    synchronized (BramsThemes.BRAMS_RENDER_LOCK) {
+                        preview.D1(target);
+                    }
+                    preview.wakeUp();
+                }
+            }, 140L);
+        }
     }
 
     private interface SwatchBinding {

@@ -142,6 +142,91 @@ public final class BramsEffects {
     public static boolean isCapEntrance(Context ctx) { ensurePrefs(ctx); return sCapEntrance; }
     public static int getKeySpring(Context ctx) { ensurePrefs(ctx); return sKeySpring; }
 
+    public static void setBacklight(Context ctx, int value) {
+        ensurePrefs(ctx);
+        int clamped = clamp(value, 0, 100);
+        sBacklight = clamped;
+        SharedPreferences sp = BramsPrefs.get(ctx);
+        if (sp != null) sp.edit().putInt(PREF_BACKLIGHT, clamped).apply();
+        BramsThemes.onAppearancePrefsChanged();
+    }
+
+    public static void setPaintedOpacity(Context ctx, int value) {
+        ensurePrefs(ctx);
+        int clamped = clamp(value, 0, 100);
+        sPaintedOpacity = clamped;
+        SharedPreferences sp = BramsPrefs.get(ctx);
+        if (sp != null) sp.edit().putInt(PREF_PAINTED_OPACITY, clamped).apply();
+        BramsThemes.onAppearancePrefsChanged();
+    }
+
+    public static void setRgbMode(Context ctx, String mode) {
+        ensurePrefs(ctx);
+        String norm = RGB_MODES[rgbModeIndex(mode)];
+        sRgbMode = norm;
+        SharedPreferences sp = BramsPrefs.get(ctx);
+        if (sp != null) sp.edit().putString(PREF_RGB_MODE, norm).apply();
+        BramsThemes.onAppearancePrefsChanged();
+    }
+
+    public static void setRgbColor(Context ctx, int colorVal) {
+        ensurePrefs(ctx);
+        sRgbColor = colorVal;
+        SharedPreferences sp = BramsPrefs.get(ctx);
+        if (sp != null) sp.edit().putInt(PREF_RGB_COLOR, colorVal).apply();
+        BramsThemes.onAppearancePrefsChanged();
+    }
+
+    public static void setRgbSpeed(Context ctx, int value) {
+        ensurePrefs(ctx);
+        int clamped = clamp(value, 0, 100);
+        sRgbSpeed = clamped;
+        SharedPreferences sp = BramsPrefs.get(ctx);
+        if (sp != null) sp.edit().putInt(PREF_RGB_SPEED, clamped).apply();
+        BramsThemes.onAppearancePrefsChanged();
+    }
+
+    public static void setReflections(Context ctx, boolean enabled) {
+        ensurePrefs(ctx);
+        sReflections = enabled;
+        SharedPreferences sp = BramsPrefs.get(ctx);
+        if (sp != null) sp.edit().putBoolean(PREF_REFLECTIONS, enabled).apply();
+        BramsThemes.onAppearancePrefsChanged();
+    }
+
+    public static void setReflectionIntensity(Context ctx, int value) {
+        ensurePrefs(ctx);
+        int clamped = clamp(value, 0, 100);
+        sReflectionIntensity = clamped;
+        SharedPreferences sp = BramsPrefs.get(ctx);
+        if (sp != null) sp.edit().putInt(PREF_REFLECTION_INTENSITY, clamped).apply();
+        BramsThemes.onAppearancePrefsChanged();
+    }
+
+    public static void setPressColorOn(Context ctx, boolean enabled) {
+        ensurePrefs(ctx);
+        sPressColorOn = enabled;
+        SharedPreferences sp = BramsPrefs.get(ctx);
+        if (sp != null) sp.edit().putBoolean(PREF_PRESS_COLOR_ON, enabled).apply();
+        BramsThemes.onAppearancePrefsChanged();
+    }
+
+    public static void setPressColor(Context ctx, int colorVal) {
+        ensurePrefs(ctx);
+        sPressColor = colorVal;
+        SharedPreferences sp = BramsPrefs.get(ctx);
+        if (sp != null) sp.edit().putInt(PREF_PRESS_COLOR, colorVal).apply();
+        BramsThemes.onAppearancePrefsChanged();
+    }
+
+    public static void setCapEntrance(Context ctx, boolean enabled) {
+        ensurePrefs(ctx);
+        sCapEntrance = enabled;
+        SharedPreferences sp = BramsPrefs.get(ctx);
+        if (sp != null) sp.edit().putBoolean(PREF_CAP_ENTRANCE, enabled).apply();
+        BramsThemes.onAppearancePrefsChanged();
+    }
+
     public static int rgbModeIndex(String mode) {
         if (mode == null) return 0;
         for (int i = 0; i < RGB_MODES.length; i++) {

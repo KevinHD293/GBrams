@@ -20,6 +20,7 @@ public class a1 extends View {
     public Bitmap W4;
     public final HashMap W2 = new HashMap();
     public final HashMap X2 = new HashMap();
+    public final ArrayList B2 = new ArrayList();
     public final ArrayList I2 = new ArrayList();
     public final ArrayList P2 = new ArrayList();
     public final RectF Q2 = new RectF();
@@ -89,7 +90,9 @@ public class a1 extends View {
     public final void setPreviewToolbar(boolean v) {}
     public final void setReflectionIntensity(float v) {}
     public final void setRgbColor(int col) {}
-    public final void setRgbMode(String mode) {}
+    public String x2 = "off";
+    public final String getRgbMode() { return x2; }
+    public final void setRgbMode(String mode) { this.x2 = mode; }
     public final void setRgbSpeed(int spd) {}
     public final void setShift(C1 shift) {}
     public final void setShiftLit(boolean v) {}

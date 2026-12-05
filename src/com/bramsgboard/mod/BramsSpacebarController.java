@@ -12,34 +12,58 @@ import android.os.Vibrator;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
+import dev.jason.gboardpatches.extension.spacebargesture.GboardSpacebarGestureSettings;
+import dev.jason.gboardpatches.extension.spacebargesture.GboardSpacebarGestureState;
+import dev.jason.gboardpatches.extension.spacebargesture.GboardSpacebarLanguageNavigator;
+import dev.jason.gboardpatches.extension.spacebargesture.GboardSpacebarSwipeDirectionResolver;
 import java.lang.ref.WeakReference;
 
 /**
- * Verbatim port of Brams Keyboard 1.5.20 (P1.a1 + P1.D0 + BramsImeService.k0) spacebar swipe & hold controller:
- * - Quick horizontal swipe (< 350ms, |dx| > 14dp): cancels 350ms hold timer, fades in Brams's 140ms 1:1
- *   scrolling ruler on the spacebar, and moves cursor horizontally every 11dp with BiDi awareness & 50% haptic ticks.
- * - Hold-trackpad (350ms timeout without crossing 14dp X slop): activates Brams's full-keyboard 2D trackpad
- *   (depresses all 3D keycaps to 85% travel over 120ms, replaces legends with 2.6dp 20%-alpha dots, double-click haptic,
- *   and moves cursor across the full keyboard at 11dp X / 26dp Y).
- * - Normal tap (< 350ms, |dx| <= 14dp): passes straight through to insert space cleanly.
+ * Unified Brams 1.5.20 + GboardPatches spacebar gesture controller:
+ * - Language-swipe mode (DEFAULT, "language"):
+ *     * Quick horizontal swipe (< 350ms, |dx| >= 16dp, |dx| >= 1.25*|dy|): switches active language
+ *       immediately via GboardSpacebarLanguageNavigator; falls back seamlessly to Brams's 1D cursor
+ *       ruler if only a single language is enabled.
+ *     * Hold 350ms without swiping: enters Brams's full-keyboard 2D trackpad (depresses 3D keycaps
+ *       to 85% travel with 2.6dp dots, steps 11dp X / 26dp Y with BiDi awareness).
+ * - Cursor-ruler mode ("cursor"):
+ *     * Quick horizontal swipe (> 14dp): Brams 1D scrolling ruler cursor + 350ms 2D hold-trackpad.
+ * - Off ("off"): passes all spacebar touches straight through.
  */
 public final class BramsSpacebarController {
     public static final String PREF_SPACE_CURSOR = "brams_space_cursor_on";
+    public static final String PREF_SPACE_SWIPE_MODE = "brams_space_swipe_mode";
+
+    public static final String SWIPE_MODE_LANGUAGE = "language";
+    public static final String SWIPE_MODE_CURSOR = "cursor";
+    public static final String SWIPE_MODE_OFF = "off";
+
+    public static final String[] SWIPE_MODE_IDS = {
+        SWIPE_MODE_LANGUAGE, SWIPE_MODE_CURSOR, SWIPE_MODE_OFF
+    };
+    public static final String[] SWIPE_MODE_LABELS_VI = {
+        "Đổi ngôn ngữ", "Trượt con trỏ", "Tắt"
+    };
+
     public static final long HOLD_TIMEOUT_MS = 350L;
     public static final float QUICK_SWIPE_SLOP_DP = 14.0f;
+    public static final float LANGUAGE_SWIPE_SLOP_DP = 16.0f;
+    public static final float LANGUAGE_DOMINANCE_RATIO = 1.25f;
     public static final float VERTICAL_ESCAPE_SLOP_DP = 20.0f;
     public static final float STEP_X_DP = 11.0f;
     public static final float STEP_Y_DP = 26.0f;
 
     public static final class MoveOutcome {
-        public static final MoveOutcome NONE = new MoveOutcome(false, false, false, false, 0, 0);
+        public static final MoveOutcome NONE = new MoveOutcome(false, false, false, false, 0, 0, 0);
         public final boolean consumeEvent;
         public final boolean enteredQuickSwipe;
         public final boolean cancelDownstreamOnce;
         public final boolean cancelledPendingHold;
         public final int stepsX;
         public final int stepsY;
+        public final int languageStep;
 
         public MoveOutcome(
                 boolean consumeEvent,
@@ -48,25 +72,47 @@ public final class BramsSpacebarController {
                 boolean cancelledPendingHold,
                 int stepsX,
                 int stepsY) {
+            this(consumeEvent, enteredQuickSwipe, cancelDownstreamOnce, cancelledPendingHold, stepsX, stepsY, 0);
+        }
+
+        public MoveOutcome(
+                boolean consumeEvent,
+                boolean enteredQuickSwipe,
+                boolean cancelDownstreamOnce,
+                boolean cancelledPendingHold,
+                int stepsX,
+                int stepsY,
+                int languageStep) {
             this.consumeEvent = consumeEvent;
             this.enteredQuickSwipe = enteredQuickSwipe;
             this.cancelDownstreamOnce = cancelDownstreamOnce;
             this.cancelledPendingHold = cancelledPendingHold;
             this.stepsX = stepsX;
             this.stepsY = stepsY;
+            this.languageStep = languageStep;
         }
     }
 
     public static final class ReleaseOutcome {
-        public static final ReleaseOutcome NONE = new ReleaseOutcome(false, false, false);
+        public static final ReleaseOutcome NONE = new ReleaseOutcome(false, false, false, false);
         public final boolean consumeEvent;
         public final boolean wasQuickSwipe;
         public final boolean wasHoldTrackpad;
+        public final boolean wasLanguageSwipe;
 
         public ReleaseOutcome(boolean consumeEvent, boolean wasQuickSwipe, boolean wasHoldTrackpad) {
+            this(consumeEvent, wasQuickSwipe, wasHoldTrackpad, false);
+        }
+
+        public ReleaseOutcome(
+                boolean consumeEvent,
+                boolean wasQuickSwipe,
+                boolean wasHoldTrackpad,
+                boolean wasLanguageSwipe) {
             this.consumeEvent = consumeEvent;
             this.wasQuickSwipe = wasQuickSwipe;
             this.wasHoldTrackpad = wasHoldTrackpad;
+            this.wasLanguageSwipe = wasLanguageSwipe;
         }
     }
 
@@ -78,24 +124,32 @@ public final class BramsSpacebarController {
         private float anchorX;
         private float anchorY;
         private float dp = 3.0f;
+        private String swipeMode = SWIPE_MODE_LANGUAGE;
         private boolean pendingHold;
         private boolean quickSwipe;
+        private boolean languageSwipe;
         private boolean holdTrackpad;
 
         public void onSpaceDown(int pointerId, float x, float y, float density) {
+            onSpaceDown(pointerId, x, y, density, SWIPE_MODE_LANGUAGE);
+        }
+
+        public void onSpaceDown(int pointerId, float x, float y, float density, String mode) {
             this.activePid = pointerId;
             this.downX = x;
             this.downY = y;
             this.anchorX = x;
             this.anchorY = y;
             this.dp = density > 0.25f ? density : 3.0f;
-            this.pendingHold = true;
+            this.swipeMode = normalizeSwipeMode(mode);
+            this.pendingHold = !SWIPE_MODE_OFF.equals(this.swipeMode);
             this.quickSwipe = false;
+            this.languageSwipe = false;
             this.holdTrackpad = false;
         }
 
         public boolean onOtherKeyPointerDown() {
-            if (activePid != -1 && pendingHold && !quickSwipe && !holdTrackpad) {
+            if (activePid != -1 && pendingHold && !quickSwipe && !languageSwipe && !holdTrackpad) {
                 pendingHold = false;
                 return true;
             }
@@ -103,7 +157,7 @@ public final class BramsSpacebarController {
         }
 
         public boolean onHoldTimeout() {
-            if (activePid == -1 || !pendingHold || quickSwipe || holdTrackpad) {
+            if (activePid == -1 || !pendingHold || quickSwipe || languageSwipe || holdTrackpad) {
                 return false;
             }
             pendingHold = false;
@@ -113,8 +167,16 @@ public final class BramsSpacebarController {
             return true;
         }
 
+        public void downgradeLanguageSwipeToCursor(float currentX) {
+            if (activePid != -1 && languageSwipe) {
+                languageSwipe = false;
+                quickSwipe = true;
+                anchorX = currentX;
+            }
+        }
+
         public MoveOutcome onPointerMove(int pointerId, float x, float y) {
-            if (activePid == -1 || pointerId != activePid) {
+            if (activePid == -1 || pointerId != activePid || SWIPE_MODE_OFF.equals(swipeMode)) {
                 return MoveOutcome.NONE;
             }
             if (holdTrackpad) {
@@ -128,7 +190,27 @@ public final class BramsSpacebarController {
                 if (dySteps != 0) {
                     anchorY += dySteps * stepY;
                 }
-                return new MoveOutcome(true, false, false, false, dxSteps, dySteps);
+                return new MoveOutcome(true, false, false, false, dxSteps, dySteps, 0);
+            }
+            if (languageSwipe) {
+                return new MoveOutcome(true, false, false, false, 0, 0, 0);
+            }
+
+            if (!quickSwipe && SWIPE_MODE_LANGUAGE.equals(swipeMode)) {
+                float dx = x - downX;
+                float absDx = Math.abs(dx);
+                float absDy = Math.abs(y - downY);
+                if (absDx >= LANGUAGE_SWIPE_SLOP_DP * dp && absDx >= LANGUAGE_DOMINANCE_RATIO * absDy) {
+                    languageSwipe = true;
+                    pendingHold = false;
+                    anchorX = x;
+                    return new MoveOutcome(true, false, true, true, 0, 0, dx > 0f ? 1 : -1);
+                }
+                if (pendingHold && absDy > VERTICAL_ESCAPE_SLOP_DP * dp) {
+                    pendingHold = false;
+                    return new MoveOutcome(false, false, false, true, 0, 0, 0);
+                }
+                return MoveOutcome.NONE;
             }
 
             float slopPx = QUICK_SWIPE_SLOP_DP * dp;
@@ -137,11 +219,11 @@ public final class BramsSpacebarController {
                     quickSwipe = true;
                     pendingHold = false;
                     anchorX = x;
-                    return new MoveOutcome(true, true, true, true, 0, 0);
+                    return new MoveOutcome(true, true, true, true, 0, 0, 0);
                 }
                 if (pendingHold && Math.abs(y - downY) > VERTICAL_ESCAPE_SLOP_DP * dp) {
                     pendingHold = false;
-                    return new MoveOutcome(false, false, false, true, 0, 0);
+                    return new MoveOutcome(false, false, false, true, 0, 0, 0);
                 }
                 return MoveOutcome.NONE;
             }
@@ -151,7 +233,7 @@ public final class BramsSpacebarController {
             if (dxSteps != 0) {
                 anchorX += dxSteps * stepX;
             }
-            return new MoveOutcome(true, false, false, false, dxSteps, 0);
+            return new MoveOutcome(true, false, false, false, dxSteps, 0, 0);
         }
 
         public ReleaseOutcome onPointerUp(int pointerId) {
@@ -160,8 +242,9 @@ public final class BramsSpacebarController {
             }
             boolean qs = quickSwipe;
             boolean ht = holdTrackpad;
+            boolean ls = languageSwipe;
             reset();
-            return new ReleaseOutcome(qs || ht, qs, ht);
+            return new ReleaseOutcome(qs || ht || ls, qs, ht, ls);
         }
 
         public int getActivePointerId() {
@@ -172,23 +255,30 @@ public final class BramsSpacebarController {
             return quickSwipe;
         }
 
+        public boolean isLanguageSwipeActive() {
+            return languageSwipe;
+        }
+
         public boolean isHoldTrackpadActive() {
             return holdTrackpad;
         }
 
         public boolean isIntercepting() {
-            return activePid != -1 && (quickSwipe || holdTrackpad);
+            return activePid != -1 && (quickSwipe || languageSwipe || holdTrackpad);
         }
 
         public void reset() {
             activePid = -1;
             pendingHold = false;
             quickSwipe = false;
+            languageSwipe = false;
             holdTrackpad = false;
         }
     }
 
     private static final GestureEngine ENGINE = new GestureEngine();
+    private static final GboardSpacebarSwipeDirectionResolver DIRECTION_RESOLVER =
+            new GboardSpacebarSwipeDirectionResolver();
     private static volatile Handler sMainHandler;
     private static WeakReference<View> sDownInputViewRef;
     private static boolean sDispatchingDownstreamCancel = false;
@@ -216,22 +306,72 @@ public final class BramsSpacebarController {
         }
     };
 
+    private static final Runnable POST_LANG_SWITCH_SYNC = new Runnable() {
+        @Override
+        public void run() {
+            BramsThemes.onAppearancePrefsChanged();
+        }
+    };
+
     private BramsSpacebarController() {}
 
-    public static boolean isEnabled(Context ctx) {
-        if (ctx == null) return true;
+    public static String normalizeSwipeMode(String raw) {
+        if (SWIPE_MODE_CURSOR.equals(raw)) return SWIPE_MODE_CURSOR;
+        if (SWIPE_MODE_OFF.equals(raw)) return SWIPE_MODE_OFF;
+        return SWIPE_MODE_LANGUAGE;
+    }
+
+    public static int swipeModeIndex(String mode) {
+        String norm = normalizeSwipeMode(mode);
+        if (SWIPE_MODE_CURSOR.equals(norm)) return 1;
+        if (SWIPE_MODE_OFF.equals(norm)) return 2;
+        return 0;
+    }
+
+    public static String getSwipeMode(Context ctx) {
+        if (ctx == null) return SWIPE_MODE_LANGUAGE;
         SharedPreferences sp = BramsPrefs.get(ctx);
-        return sp == null || sp.getBoolean(PREF_SPACE_CURSOR, true);
+        if (sp == null) return SWIPE_MODE_LANGUAGE;
+        String stored = sp.getString(PREF_SPACE_SWIPE_MODE, null);
+        if (stored != null && !stored.isEmpty()) {
+            return normalizeSwipeMode(stored);
+        }
+        if (!sp.getBoolean(PREF_SPACE_CURSOR, true)) {
+            return SWIPE_MODE_OFF;
+        }
+        try {
+            if (!GboardSpacebarGestureSettings.isSpacebarLanguageSwipeEnabled(ctx)) {
+                return SWIPE_MODE_CURSOR;
+            }
+        } catch (Throwable ignore) {}
+        return SWIPE_MODE_LANGUAGE;
+    }
+
+    public static void setSwipeMode(Context ctx, String mode) {
+        if (ctx == null) return;
+        String norm = normalizeSwipeMode(mode);
+        boolean enabled = !SWIPE_MODE_OFF.equals(norm);
+        SharedPreferences sp = BramsPrefs.get(ctx);
+        if (sp != null) {
+            sp.edit()
+                    .putString(PREF_SPACE_SWIPE_MODE, norm)
+                    .putBoolean(PREF_SPACE_CURSOR, enabled)
+                    .apply();
+        }
+        try {
+            GboardSpacebarGestureSettings.writeSpacebarLanguageSwipeEnabled(
+                    ctx, SWIPE_MODE_LANGUAGE.equals(norm));
+            GboardSpacebarGestureSettings.invalidateCache();
+        } catch (Throwable ignore) {}
+        GBramsEnginePrefs.putBool(ctx, GBramsEnginePrefs.KEY_SCRUB_MOVE, false);
+    }
+
+    public static boolean isEnabled(Context ctx) {
+        return !SWIPE_MODE_OFF.equals(getSwipeMode(ctx));
     }
 
     public static void setEnabled(Context ctx, boolean enabled) {
-        if (ctx == null) return;
-        SharedPreferences sp = BramsPrefs.get(ctx);
-        if (sp != null) {
-            sp.edit().putBoolean(PREF_SPACE_CURSOR, enabled).apply();
-        }
-        // Always keep stock Gboard scrub_move disabled so Gboard never competes with Brams!
-        GBramsEnginePrefs.putBool(ctx, GBramsEnginePrefs.KEY_SCRUB_MOVE, false);
+        setSwipeMode(ctx, enabled ? SWIPE_MODE_LANGUAGE : SWIPE_MODE_OFF);
     }
 
     public static boolean isDispatchingDownstreamCancel() {
@@ -271,13 +411,14 @@ public final class BramsSpacebarController {
     public static void onSpacePointerDown(View inputView, int pointerId, float x, float y) {
         if (inputView == null) return;
         Context ctx = inputView.getContext();
-        if (!isEnabled(ctx)) return;
+        String mode = getSwipeMode(ctx);
+        if (SWIPE_MODE_OFF.equals(mode)) return;
         cancelHoldTimer();
         float dp = ctx != null && ctx.getResources() != null
                 ? ctx.getResources().getDisplayMetrics().density
                 : 3.0f;
         sDownInputViewRef = new WeakReference<View>(inputView);
-        ENGINE.onSpaceDown(pointerId, x, y, dp);
+        ENGINE.onSpaceDown(pointerId, x, y, dp, mode);
         mainHandler().postDelayed(HOLD_RUNNABLE, HOLD_TIMEOUT_MS);
     }
 
@@ -303,6 +444,28 @@ public final class BramsSpacebarController {
             cancelHoldTimer();
         }
         Context ctx = inputView != null ? inputView.getContext() : null;
+
+        if (out.languageStep != 0) {
+            BramsThemes.setLockedSpaceGesturePointer(activePid);
+            if (out.cancelDownstreamOnce && inputView != null) {
+                dispatchDownstreamCancel(inputView);
+            }
+            boolean switched = ctx != null && switchLanguageBySwipe(ctx, out.languageStep);
+            if (switched) {
+                playHoldActivationHaptic(ctx);
+                BramsThemes.onAppearancePrefsChanged();
+                mainHandler().removeCallbacks(POST_LANG_SWITCH_SYNC);
+                mainHandler().postDelayed(POST_LANG_SWITCH_SYNC, 65L);
+            } else {
+                // Single active language -> seamlessly downgrade into Brams 1D scrolling ruler cursor!
+                ENGINE.downgradeLanguageSwipeToCursor(x);
+                if (!liquid) {
+                    BramsThemes.setSpaceRulerState(inputView, true, x);
+                }
+            }
+            return true;
+        }
+
         if (out.enteredQuickSwipe) {
             BramsThemes.setLockedSpaceGesturePointer(activePid);
             if (out.cancelDownstreamOnce && inputView != null) {
@@ -352,6 +515,36 @@ public final class BramsSpacebarController {
         }
         if (wasSwipe) {
             BramsThemes.setSpaceRulerState(inputView, false, 0f);
+        }
+    }
+
+    private static boolean switchLanguageBySwipe(Context ctx, int rawDirection) {
+        InputMethodService ims = BramsHook.resolveIms(ctx);
+        if (ims == null || rawDirection == 0) return false;
+        BramsHook.finishComposingForSpacebar();
+        try {
+            InputConnection ic = ims.getCurrentInputConnection();
+            if (ic != null) ic.finishComposingText();
+        } catch (Throwable ignore) {}
+
+        try {
+            String navMode = GboardSpacebarGestureSettings.getSpacebarLanguageSwipeMode(ctx);
+            if (navMode == null || navMode.isEmpty()) navMode = "samsung";
+            EditorInfo ei = null;
+            try {
+                ei = ims.getCurrentInputEditorInfo();
+            } catch (Throwable ignore) {}
+            String editorSig = ei != null
+                    ? ((ei.packageName != null ? ei.packageName : "") + ":" + ei.fieldId + ":" + ei.inputType)
+                    : "";
+            GboardSpacebarGestureState.LanguageDirection dir = rawDirection > 0
+                    ? GboardSpacebarGestureState.LanguageDirection.NEXT
+                    : GboardSpacebarGestureState.LanguageDirection.PREVIOUS;
+            int step = DIRECTION_RESOLVER.resolveStep(navMode, dir, SystemClock.elapsedRealtime(), editorSig);
+            if (step == 0) step = rawDirection > 0 ? 1 : -1;
+            return GboardSpacebarLanguageNavigator.switchByStep(ims, step, "gboard".equals(navMode));
+        } catch (Throwable ignore) {
+            return false;
         }
     }
 

@@ -380,7 +380,7 @@ shutil.rmtree(c11_smali_dir, ignore_errors=True)
 run(["java", "-cp", f"{TOOLS_DIR}:{APKTOOL_JAR}", "DisassembleDex", f"{CLEAN}/verify_dex/classes10.dex", c10_smali_dir, "29"])
 run(["java", "-cp", f"{TOOLS_DIR}:{APKTOOL_JAR}", "DisassembleDex", f"{CLEAN}/verify_dex/classes11.dex", c11_smali_dir, "29"])
 
-for root_s in (c10_smali_dir, c11_smali_dir, f"{CLEAN}/bsm_c1"):
+for root_s in (c10_smali_dir, c11_smali_dir, f"{CLEAN}/bsm_c1", f"{CLEAN}/bsm_c6/dev/jason/gboardpatches/extension/spacebargesture"):
     for dp, _, fns in os.walk(root_s):
         for fn in fns:
             if not fn.endswith(".smali"):
@@ -449,7 +449,7 @@ def get_framework_class_info(desc):
 def resolve_target_method(cd, sig):
     cur = cd
     while cur:
-        if cur.startswith(("Lcom/brams/orig/", "Lcom/liquidglass/kb/")) or cur in ("Lqvt;", "Lfdm;"):
+        if cur.startswith(("Lcom/brams/orig/", "Lcom/liquidglass/kb/", "Ldev/jason/gboardpatches/extension/spacebargesture/")) or cur in ("Lqvt;", "Lfdm;"):
             if (cur, sig) in c10_methods:
                 return cur, c10_methods[(cur, sig)]
             cur = c10_supers.get(cur)
@@ -469,7 +469,7 @@ c9_smali_dir = f"{CLEAN}/verify_dex/c9_smali"
 shutil.rmtree(c9_smali_dir, ignore_errors=True)
 run(["java", "-cp", f"{TOOLS_DIR}:{APKTOOL_JAR}", "DisassembleDex", f"{CLEAN}/verify_dex/classes9.dex", c9_smali_dir, "29"])
 
-insn_ref_re = re.compile(r"^(invoke-\w+|[is](?:get|put)(?:-\w+)?)\s+\{[^}]*\},\s*(Lcom/brams/orig/[^->]+|Lcom/liquidglass/kb/(?!LiquidBridge[;$])[^->]+|Lqvt;|Lfdm;)->(\S+)")
+insn_ref_re = re.compile(r"^(invoke-\w+|[is](?:get|put)(?:-\w+)?)\s+\{[^}]*\},\s*(Lcom/brams/orig/[^->]+|Lcom/liquidglass/kb/(?!LiquidBridge[;$])[^->]+|Ldev/jason/gboardpatches/extension/spacebargesture/[^->]+|Lqvt;|Lfdm;)->(\S+)")
 
 checked_overrides = 0
 checked_insns = 0
@@ -520,7 +520,7 @@ for dp, _, fns in os.walk(c9_smali_dir):
                     else:
                         cur = target_cls
                         fflags = None
-                        while cur and (cur.startswith(("Lcom/brams/orig/", "Lcom/liquidglass/kb/")) or cur in ("Lqvt;", "Lfdm;")):
+                        while cur and (cur.startswith(("Lcom/brams/orig/", "Lcom/liquidglass/kb/", "Ldev/jason/gboardpatches/extension/spacebargesture/")) or cur in ("Lqvt;", "Lfdm;")):
                             if (cur, member) in c10_fields:
                                 fflags = c10_fields[(cur, member)]
                                 break

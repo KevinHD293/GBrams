@@ -72,10 +72,36 @@ public final class BramsCanvasView extends a1 {
         });
     }
 
+    public static boolean isAmbientRgbActive(String rgbMode, boolean hasActiveRipples) {
+        if (rgbMode == null || "off".equals(rgbMode) || "static".equals(rgbMode) || "reactive".equals(rgbMode)) {
+            return false;
+        }
+        if ("ripple".equals(rgbMode)) {
+            return hasActiveRipples;
+        }
+        return "breathing".equals(rgbMode)
+                || "wave".equals(rgbMode)
+                || "waterfall".equals(rgbMode)
+                || "cycle".equals(rgbMode)
+                || "starlight".equals(rgbMode)
+                || "spiral".equals(rgbMode)
+                || "rain".equals(rgbMode)
+                || "visor".equals(rgbMode)
+                || "fire".equals(rgbMode);
+    }
+
     public static boolean shouldAllowContinuousFrame(long nowUptimeMs, long lastActiveUptimeMs, boolean powerSaveMode) {
         long limit = powerSaveMode ? IDLE_SLEEP_POWERSAVE_MS : IDLE_SLEEP_NORMAL_MS;
         long dt = nowUptimeMs - lastActiveUptimeMs;
         return dt <= limit;
+    }
+
+    public static boolean shouldAllowContinuousFrame(
+            long nowUptimeMs, long lastActiveUptimeMs, boolean powerSaveMode, boolean ambientRgbActive) {
+        if (ambientRgbActive) {
+            return true;
+        }
+        return shouldAllowContinuousFrame(nowUptimeMs, lastActiveUptimeMs, powerSaveMode);
     }
 
     public static long clampContinuousDelayMs(long requestedDelayMs, boolean powerSaveMode) {
@@ -87,14 +113,23 @@ public final class BramsCanvasView extends a1 {
      * Classifies frame scheduling to eliminate 120Hz GPU drain after key spring settles:
      * - 1 (FRAME_VSYNC): during active spring window (480ms), finger hold, wave, morph, or custom keycap swap.
      * - 2 (FRAME_THROTTLED_AMBIENT): post-spring ambient RGB / live custom keycaps (~24fps normal, ~15fps saver).
-     * - 0 (FRAME_SLEEP): 0 FPS once idle window expires.
+     * - 0 (FRAME_SLEEP): 0 FPS once idle window expires (when no ambient RGB is active).
      */
     public static int classifyFrameSchedule(
             long nowUptimeMs, long lastActiveUptimeMs, boolean hasUrgentTransition, boolean powerSaveMode) {
+        return classifyFrameSchedule(nowUptimeMs, lastActiveUptimeMs, hasUrgentTransition, powerSaveMode, false);
+    }
+
+    public static int classifyFrameSchedule(
+            long nowUptimeMs,
+            long lastActiveUptimeMs,
+            boolean hasUrgentTransition,
+            boolean powerSaveMode,
+            boolean ambientRgbActive) {
         if (hasUrgentTransition || (nowUptimeMs - lastActiveUptimeMs <= SPRING_ACTIVE_WINDOW_MS)) {
             return FRAME_VSYNC;
         }
-        if (shouldAllowContinuousFrame(nowUptimeMs, lastActiveUptimeMs, powerSaveMode)) {
+        if (shouldAllowContinuousFrame(nowUptimeMs, lastActiveUptimeMs, powerSaveMode, ambientRgbActive)) {
             return FRAME_THROTTLED_AMBIENT;
         }
         return FRAME_SLEEP;
@@ -272,7 +307,8 @@ public final class BramsCanvasView extends a1 {
                 || this.H1() > 0.0f
                 || !this.p.isEmpty()
                 || !this.F5.isEmpty();
-        int sched = classifyFrameSchedule(now, mLastActiveUptimeMs, urgent, ps);
+        boolean ambientRgb = isAmbientRgbActive(this.x2, !this.B2.isEmpty());
+        int sched = classifyFrameSchedule(now, mLastActiveUptimeMs, urgent, ps, ambientRgb);
         if (sched == FRAME_SLEEP) {
             return;
         }
@@ -300,7 +336,8 @@ public final class BramsCanvasView extends a1 {
         if (!isVisibleForAnimation()) return;
         long now = SystemClock.uptimeMillis();
         boolean ps = isPowerSaveActive(now);
-        if (!shouldAllowContinuousFrame(now, mLastActiveUptimeMs, ps)) {
+        boolean ambientRgb = isAmbientRgbActive(this.x2, !this.B2.isEmpty());
+        if (!shouldAllowContinuousFrame(now, mLastActiveUptimeMs, ps, ambientRgb)) {
             return;
         }
         long clamped = clampContinuousDelayMs(delayMilliseconds, ps);
@@ -327,8 +364,9 @@ public final class BramsCanvasView extends a1 {
         if (action == null || !isVisibleForAnimation()) return false;
         long now = SystemClock.uptimeMillis();
         boolean ps = isPowerSaveActive(now);
-        // Block eternal 300ms R3/C3 RGB polling loops when keyboard is idle!
-        if (delayMillis >= 40L && delayMillis <= 400L && !shouldAllowContinuousFrame(now, mLastActiveUptimeMs, ps)) {
+        boolean ambientRgb = isAmbientRgbActive(this.x2, !this.B2.isEmpty());
+        // Block eternal 300ms R3/C3 RGB polling loops when keyboard is idle and no ambient RGB is active!
+        if (delayMillis >= 40L && delayMillis <= 400L && !shouldAllowContinuousFrame(now, mLastActiveUptimeMs, ps, ambientRgb)) {
             return false;
         }
         trackCallback(action);

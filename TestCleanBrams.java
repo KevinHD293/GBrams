@@ -308,8 +308,8 @@ public final class TestCleanBrams {
                 + "and all v1.0.1 crash-fix & battery-saving invariants verified!");
 
         // 8. Verify v1.0.2 Apple HIG Design System, Unified 4-Tab Architecture & Zero-Overlap State Sync!
-        if (!"1.0.6".equals(AppleHigUi.GBRAMS_VERSION)) {
-            throw new AssertionError("Expected GBRAMS_VERSION 1.0.6, got " + AppleHigUi.GBRAMS_VERSION);
+        if (!"1.0.7".equals(AppleHigUi.GBRAMS_VERSION)) {
+            throw new AssertionError("Expected GBRAMS_VERSION 1.0.7, got " + AppleHigUi.GBRAMS_VERSION);
         }
         AppleHigUi.HigPalette lightHig = AppleHigUi.HigPalette.forColors(false, 1.0f);
         AppleHigUi.HigPalette darkHig = AppleHigUi.HigPalette.forColors(true, 1.0f);
@@ -843,8 +843,8 @@ public final class TestCleanBrams {
             throw new AssertionError("Normal spacebar tap must pass ACTION_UP through to insert space!");
         }
 
-        // 19b. Quick horizontal swipe (< 350ms, |dx| > 14dp) -> enters ruler mode, cancels hold, steps every 11dp, ignores Y!
-        ge.onSpaceDown(1, 500f, 1800f, 3.0f);
+        // 19b. Quick horizontal swipe in CURSOR mode (< 350ms, |dx| > 14dp) -> enters ruler mode, cancels hold, steps every 11dp, ignores Y!
+        ge.onSpaceDown(1, 500f, 1800f, 3.0f, BramsSpacebarController.SWIPE_MODE_CURSOR);
         BramsSpacebarController.MoveOutcome enterSwipe = ge.onPointerMove(1, 545f, 1800f); // +45px > 42px -> anchor=545
         if (!enterSwipe.consumeEvent || !enterSwipe.enteredQuickSwipe || !enterSwipe.cancelDownstreamOnce || enterSwipe.stepsX != 0) {
             throw new AssertionError("Crossing 14dp slop must enter quick-swipe, anchor at crossing X, and cancel downstream tap!");
@@ -884,9 +884,9 @@ public final class TestCleanBrams {
 
         System.out.println("PASS TestCleanBrams v1.0.4: Brams Bare-Switch Entrance Animation, Android 13-16 SubPage Back Navigation, Vietnamese Function Search, and Verbatim Brams Spacebar Swipe & 2D Hold-Trackpad verified!");
 
-        // 20. Verify v1.0.5+ Release — Version 1.0.6, Liquid Anti-Flicker Guards & Large-Font Update Popup Layout:
-        if (!"1.0.6".equals(AppleHigUi.GBRAMS_VERSION)) {
-            throw new AssertionError("Expected AppleHigUi.GBRAMS_VERSION == '1.0.6', got '" + AppleHigUi.GBRAMS_VERSION + "'");
+        // 20. Verify v1.0.5+ Release — Version 1.0.7, Liquid Anti-Flicker Guards & Large-Font Update Popup Layout:
+        if (!"1.0.7".equals(AppleHigUi.GBRAMS_VERSION)) {
+            throw new AssertionError("Expected AppleHigUi.GBRAMS_VERSION == '1.0.7', got '" + AppleHigUi.GBRAMS_VERSION + "'");
         }
 
         // 20a. Liquid anti-flicker guards:
@@ -1035,5 +1035,122 @@ public final class TestCleanBrams {
         }
 
         System.out.println("PASS TestCleanBrams v1.0.6: On-Demand Zero-Background Architecture verified!");
+
+        // 22. Verify v1.0.7 Fixes: Spacebar Swipe Language Switch, Rock-Solid Emoji Key Identity, and Unblocked RGB Lighting!
+        // 22a. Spacebar default mode is LANGUAGE swipe (with 350ms 2D hold-trackpad preserved + single-language cursor fallback!):
+        if (!BramsSpacebarController.SWIPE_MODE_LANGUAGE.equals(BramsSpacebarController.normalizeSwipeMode(null))
+                || !BramsSpacebarController.SWIPE_MODE_CURSOR.equals(BramsSpacebarController.normalizeSwipeMode("cursor"))
+                || !BramsSpacebarController.SWIPE_MODE_OFF.equals(BramsSpacebarController.normalizeSwipeMode("off"))) {
+            throw new AssertionError("BramsSpacebarController.normalizeSwipeMode failed!");
+        }
+        BramsSpacebarController.GestureEngine langGe = new BramsSpacebarController.GestureEngine();
+        langGe.onSpaceDown(0, 500f, 1800f, 3.0f, BramsSpacebarController.SWIPE_MODE_LANGUAGE);
+        // Horizontal swipe right +54px (18dp >= 16dp) -> triggers +1 language step once, cancels 350ms hold, consumes stream
+        BramsSpacebarController.MoveOutcome langRight = langGe.onPointerMove(0, 554f, 1804f);
+        if (!langRight.consumeEvent || langRight.languageStep != 1 || !langRight.cancelDownstreamOnce || !langRight.cancelledPendingHold || langRight.stepsX != 0) {
+            throw new AssertionError("Expected +1 languageStep on right spacebar swipe, got step=" + langRight.languageStep + " stepsX=" + langRight.stepsX);
+        }
+        // Further movement in same swipe must stay consumed without firing duplicate language switches
+        BramsSpacebarController.MoveOutcome langCont = langGe.onPointerMove(0, 640f, 1806f);
+        if (!langCont.consumeEvent || langCont.languageStep != 0 || langCont.stepsX != 0) {
+            throw new AssertionError("Continued finger drag after language switch must not double-switch or move cursor!");
+        }
+        if (langGe.onHoldTimeout()) {
+            throw new AssertionError("Hold timeout must not fire after language swipe!");
+        }
+        BramsSpacebarController.ReleaseOutcome langUp = langGe.onPointerUp(0);
+        if (!langUp.consumeEvent || !langUp.wasLanguageSwipe || langUp.wasQuickSwipe || langUp.wasHoldTrackpad) {
+            throw new AssertionError("Language swipe release must consume ACTION_UP without inserting space!");
+        }
+        // Left swipe -54px -> -1 language step; and if only 1 language is enabled, downgradeLanguageSwipeToCursor seamlessly switches to cursor ruler!
+        langGe.onSpaceDown(2, 500f, 1800f, 3.0f, BramsSpacebarController.SWIPE_MODE_LANGUAGE);
+        BramsSpacebarController.MoveOutcome langLeft = langGe.onPointerMove(2, 446f, 1802f);
+        if (langLeft.languageStep != -1) {
+            throw new AssertionError("Expected -1 languageStep on left spacebar swipe, got " + langLeft.languageStep);
+        }
+        langGe.downgradeLanguageSwipeToCursor(446f);
+        if (!langGe.isQuickSwipeActive()) {
+            throw new AssertionError("downgradeLanguageSwipeToCursor must activate 1D cursor ruler when single-language!");
+        }
+        BramsSpacebarController.MoveOutcome fallbackMove = langGe.onPointerMove(2, 380f, 1802f); // -66px -> -2 cursor steps!
+        if (fallbackMove.stepsX != -2) {
+            throw new AssertionError("Expected -2 fallback cursor steps, got " + fallbackMove.stepsX);
+        }
+        langGe.onPointerUp(2);
+        // Holding 350ms in LANGUAGE mode still enters 2D full-keyboard trackpad!
+        langGe.onSpaceDown(3, 500f, 1800f, 3.0f, BramsSpacebarController.SWIPE_MODE_LANGUAGE);
+        if (!langGe.onHoldTimeout() || !langGe.isHoldTrackpadActive()) {
+            throw new AssertionError("350ms hold in LANGUAGE mode must still enter Brams 2D trackpad!");
+        }
+        langGe.reset();
+
+        // 22b. Emoji key deterministic role & cache invalidation (never turns into ?123, Enter, or secondary hint key!):
+        if (BramsPrefs.ID_PRIMARY_ICON != 0x7f0b03c2 || BramsPrefs.ID_PRIMARY_LABEL != 0x7f0b05f5) {
+            throw new AssertionError("Gboard SoftKeyView primary icon/label IDs mismatch!");
+        }
+        if (!"emoji".equals(BramsPrefs.resolveSpecialKeyRole(0, null, "key_pos_switch_to_smiley", "", "", true))
+                || !"emoji".equals(BramsPrefs.resolveSpecialKeyRole(0, null, "key_pos_switch_to_smiley", "ẩn bàn phím biểu tượng", ",", true))
+                || !"emoji".equals(BramsPrefs.resolveSpecialKeyRole(-10004, "smiley", "key_pos_ime_action", "", "", true))
+                || !"emoji".equals(BramsPrefs.resolveSpecialKeyRole(-10004, "emoji", "key_pos_bottom_symbol_1", "", "", true))
+                || !"emoji".equals(BramsPrefs.resolveSpecialKeyRole(317, null, "key_pos_header_end_extra_key", "", "", true))
+                || !"language".equals(BramsPrefs.resolveSpecialKeyRole(-10011, null, "key_pos_switch_to_next_language", "", "", true))
+                || !"language".equals(BramsPrefs.resolveSpecialKeyRole(0, "globe", "key_pos_qwerty_globe", "", "", true))
+                || BramsPrefs.resolveSpecialKeyRole(-10004, "symbol", "key_pos_switch_to_symbol", "?123", "?123", false) != null
+                || BramsPrefs.resolveSpecialKeyRole(66, null, "key_pos_ime_action", "nhập", "", true) != null
+                || BramsPrefs.resolveSpecialKeyRole(0, ",", "key_pos_bottom_symbol_1", ",", ",", false) != null) {
+            throw new AssertionError("BramsPrefs.resolveSpecialKeyRole misclassified Emoji/Language/Symbol/Enter/Comma key!");
+        }
+        if (!BramsThemes.shouldInvalidateBodySyncOnBind(false, true, false)
+                || !BramsThemes.shouldInvalidateBodySyncOnBind(false, false, true)
+                || BramsThemes.shouldInvalidateBodySyncOnBind(true, true, true)
+                || BramsThemes.shouldInvalidateBodySyncOnBind(false, false, false)) {
+            throw new AssertionError("BramsThemes.shouldInvalidateBodySyncOnBind failed!");
+        }
+        if (BramsThemes.canReuseKeyBinding(
+                com.brams.orig.P1.x0.m, com.brams.orig.P1.x0.m, "", "", "", "", "symbols", "sym_alt", 3, 3, true, true)
+                || BramsThemes.canReuseKeyBinding(
+                com.brams.orig.P1.x0.m, com.brams.orig.P1.x0.C, "", "", "", "", "sym_alt", "emoji", 3, 3, true, false)
+                || !BramsThemes.canReuseKeyBinding(
+                com.brams.orig.P1.x0.C, com.brams.orig.P1.x0.C, "", "", "", "", "emoji", "emoji", 3, 3, false, false)) {
+            throw new AssertionError("BramsThemes.canReuseKeyBinding failed to isolate slots/actions!");
+        }
+
+        // 22c. RGB lighting unblocked on painted themes (e.g. default 'braun' where A=true, G=false) + continuous visible ambient animation:
+        com.brams.orig.L1.q0 paintedPal = new com.brams.orig.L1.q0();
+        paintedPal.A = true;
+        paintedPal.G = false;
+        if (!paintedPal.A || paintedPal.G) {
+            throw new AssertionError("Expected painted palette test fixture to have A=true, G=false!");
+        }
+        for (String rm : BramsEffects.RGB_MODES) {
+            if (!rm.equals(BramsThemes.resolveLiveRgbMode(rm))) {
+                throw new AssertionError("BramsThemes.resolveLiveRgbMode must preserve RGB mode '" + rm + "' across all themes!");
+            }
+        }
+        if (!"off".equals(BramsThemes.resolveLiveRgbMode(null))
+                || !"off".equals(BramsThemes.resolveLiveRgbMode("invalid_mode"))) {
+            throw new AssertionError("BramsThemes.resolveLiveRgbMode must normalize null/invalid to 'off'!");
+        }
+        String[] contModes = {"breathing", "wave", "waterfall", "cycle", "starlight", "spiral", "rain", "visor", "fire"};
+        for (String cm : contModes) {
+            if (!BramsCanvasView.isAmbientRgbActive(cm, false)) {
+                throw new AssertionError("Continuous RGB mode '" + cm + "' must be marked ambient-active!");
+            }
+            if (!BramsCanvasView.shouldAllowContinuousFrame(25_000L, 1_000L, false, BramsCanvasView.isAmbientRgbActive(cm, false))) {
+                throw new AssertionError("Continuous RGB mode '" + cm + "' must NOT freeze after 3s while keyboard is visible!");
+            }
+        }
+        if (BramsCanvasView.isAmbientRgbActive("off", false)
+                || BramsCanvasView.isAmbientRgbActive("static", false)
+                || BramsCanvasView.isAmbientRgbActive("reactive", false)
+                || BramsCanvasView.isAmbientRgbActive("ripple", false)
+                || !BramsCanvasView.isAmbientRgbActive("ripple", true)) {
+            throw new AssertionError("BramsCanvasView.isAmbientRgbActive static/reactive/ripple classification failed!");
+        }
+        if (BramsCanvasView.shouldAllowContinuousFrame(25_000L, 1_000L, false, false)) {
+            throw new AssertionError("Idle non-animated RGB ('off'/'static'/'reactive') must still sleep at 0 FPS after 3s!");
+        }
+
+        System.out.println("PASS TestCleanBrams v1.0.7: Spacebar Language Swipe + 2D Trackpad, Deterministic Emoji Key Identity, and Full 13-Mode RGB Lighting verified!");
     }
 }

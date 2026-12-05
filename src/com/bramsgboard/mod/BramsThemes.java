@@ -257,6 +257,8 @@ public final class BramsThemes {
         int rowIdx = -1;
         boolean keepGraphicIcon;
         TextView cachedMainTv;
+        Object cachedSoftKeyDef;
+        Drawable cachedIconDrawable;
         String cachedRawMain = "";
         String cachedCd = "";
         int lastLeft;
@@ -318,6 +320,7 @@ public final class BramsThemes {
     }
 
     private static void reloadPrefs(Context context) {
+        BramsEffects.reloadPrefs(context);
         SharedPreferences sp = BramsPrefs.get(context);
         if (sp == null) return;
 
@@ -366,6 +369,10 @@ public final class BramsThemes {
         BramsCanvasView host = sLiveCanvas;
         if (host != null) {
             host.wakeUp();
+        }
+        View liveIv = sActiveInputViewRef != null ? sActiveInputViewRef.get() : null;
+        if (liveIv != null) {
+            liveIv.invalidate();
         }
     }
 
@@ -1313,12 +1320,14 @@ public final class BramsThemes {
             view.setPressColor(pressCol);
 
             view.setBacklight(BramsEffects.getBacklight(ctx) / 100.0f);
-            String rgbMode = BramsEffects.getRgbMode(ctx);
-            boolean allowRgb = !pal.A || pal.G;
-            view.setRgbMode(allowRgb ? rgbMode : "off");
+            String rgbMode = resolveLiveRgbMode(BramsEffects.getRgbMode(ctx));
+            view.setRgbMode(rgbMode);
             view.setRgbColor(BramsEffects.getRgbColor(ctx));
             view.setRgbSpeed(BramsEffects.getRgbSpeed(ctx));
             view.setKeySpring(BramsEffects.getKeySpring(ctx));
+            if (view instanceof BramsCanvasView && !"off".equals(rgbMode)) {
+                ((BramsCanvasView) view).wakeUp();
+            }
 
             view.setCopperWear("eanasir".equals(themeId));
             view.setBloodWear("keybill".equals(themeId));
@@ -1341,6 +1350,18 @@ public final class BramsThemes {
                 view.invalidate();
             }
         }
+    }
+
+    public static String resolveLiveRgbMode(String configuredMode) {
+        if (configuredMode == null || configuredMode.isEmpty()) {
+            return "off";
+        }
+        for (int i = 0; i < BramsEffects.RGB_MODES.length; i++) {
+            if (BramsEffects.RGB_MODES[i].equals(configuredMode)) {
+                return configuredMode;
+            }
+        }
+        return "off";
     }
 
     // =========================================================================
@@ -1703,11 +1724,23 @@ public final class BramsThemes {
             if (skv.isActivated() != kb.lastActivated || skv.isSelected() != kb.lastSelected) {
                 return false;
             }
-            CharSequence curText = kb.cachedMainTv != null ? kb.cachedMainTv.getText() : null;
+            if (BramsPrefs.extractSoftKeyDef(skv) != kb.cachedSoftKeyDef) {
+                return false;
+            }
+            TextView curMainTv = BramsPrefs.findMainText(skv);
+            if (curMainTv != kb.cachedMainTv) {
+                return false;
+            }
+            CharSequence curText = curMainTv != null ? curMainTv.getText() : null;
             if (!charSeqEquals(curText, kb.cachedRawMain)) {
                 return false;
             }
             if (!charSeqEquals(skv.getContentDescription(), kb.cachedCd)) {
+                return false;
+            }
+            ImageView curIconIv = findFirstVisibleIcon(skv);
+            Drawable curIconDr = curIconIv != null ? curIconIv.getDrawable() : null;
+            if (curIconDr != kb.cachedIconDrawable) {
                 return false;
             }
         }
@@ -1894,6 +1927,7 @@ public final class BramsThemes {
                 CharSequence cdCs = skv.getContentDescription();
                 String cd = cdCs != null ? cdCs.toString().toLowerCase(Locale.ROOT) : "";
                 String idName = BramsPrefs.resourceEntryNameLower(skv);
+                String specialRole = BramsPrefs.detectSpecialKeyRole(skv, idName, cd, mainText, iconIv != null);
 
                 x0 action;
                 String bramsLabel = mainText;
@@ -1901,7 +1935,17 @@ public final class BramsThemes {
                 boolean keepGraphicIcon = false;
                 String slot;
 
-                if ("space".equals(kind)) {
+                if ("emoji".equals(specialRole)) {
+                    action = x0.C;
+                    bramsLabel = "";
+                    bramsHint = null;
+                    slot = "emoji";
+                } else if ("language".equals(specialRole)) {
+                    action = x0.D;
+                    bramsLabel = "";
+                    bramsHint = null;
+                    slot = "language";
+                } else if ("space".equals(kind)) {
                     action = x0.l;
                     bramsLabel = "";
                     bramsHint = null;
@@ -1932,16 +1976,6 @@ public final class BramsThemes {
                     else if (cd.contains("next") || cd.contains("tiếp") || cd.contains("go") || cd.contains("đi")) enterIcon = IC_K_ARROW;
                     if (bv.U1 != enterIcon) bv.setEnterIcon(enterIcon);
                     slot = "enter";
-                } else if ((idName.contains("emoji") || cd.contains("emoji") || cd.contains("biểu tượng cảm xúc")) && mainText.isEmpty()) {
-                    action = x0.C;
-                    bramsLabel = "";
-                    bramsHint = null;
-                    slot = "emoji";
-                } else if ((idName.contains("language") || idName.contains("globe") || cd.contains("ngôn ngữ") || cd.contains("next language")) && mainText.isEmpty()) {
-                    action = x0.D;
-                    bramsLabel = "";
-                    bramsHint = null;
-                    slot = "language";
                 } else if ("layout".equals(kind) || (mainText.length() > 1 && !"space".equals(kind))) {
                     action = x0.m;
                     bramsHint = null;
@@ -2017,6 +2051,8 @@ public final class BramsThemes {
                         skv, action, bramsLabel, bramsHint, slot, r,
                         cellL, cellT, cellR, cellB, capL, capT, capR, capB, keepGraphicIcon);
                 kb.cachedMainTv = mainTv;
+                kb.cachedSoftKeyDef = BramsPrefs.extractSoftKeyDef(skv);
+                kb.cachedIconDrawable = iconIv != null ? iconIv.getDrawable() : null;
                 kb.cachedRawMain = rawMainStr;
                 kb.cachedCd = cdCs != null ? cdCs.toString() : "";
                 kb.lastLeft = skv.getLeft();
@@ -2053,6 +2089,25 @@ public final class BramsThemes {
         }
     }
 
+    public static boolean canReuseKeyBinding(
+            x0 prevAction, x0 nextAction,
+            String prevLbl, String nextLbl,
+            String prevHint, String nextHint,
+            String prevSlot, String nextSlot,
+            int prevRow, int nextRow,
+            boolean prevKeepIcon, boolean nextKeepIcon) {
+        if (prevAction != nextAction || prevRow != nextRow || prevKeepIcon != nextKeepIcon) {
+            return false;
+        }
+        String pl = prevLbl != null ? prevLbl : "";
+        String nl = nextLbl != null ? nextLbl : "";
+        String ph = prevHint != null ? prevHint : "";
+        String nh = nextHint != null ? nextHint : "";
+        String ps = prevSlot != null ? prevSlot : "";
+        String ns = nextSlot != null ? nextSlot : "";
+        return pl.equals(nl) && ph.equals(nh) && ps.equals(ns);
+    }
+
     private static KeyBinding updateOrCreateKeyBinding(
             View skv, x0 action, String label, String hint, String slot, int rowIdx,
             float oL, float oT, float oR, float oB,
@@ -2060,17 +2115,17 @@ public final class BramsThemes {
             boolean keepGraphicIcon) {
         String safeLbl = label != null ? label : "";
         String safeHint = hint != null ? hint : "";
+        String safeSlot = slot != null ? slot : "";
         Object tag = skv.getTag(TAG_KEY_BINDING);
         KeyBinding kb = (tag instanceof KeyBinding) ? (KeyBinding) tag : null;
 
         if (kb != null && kb.bramsKey != null
-                && kb.action == action
-                && kb.label.equals(safeLbl)
-                && kb.hint.equals(safeHint)
-                && kb.rowIdx == rowIdx) {
+                && canReuseKeyBinding(
+                        kb.action, action, kb.label, safeLbl, kb.hint, safeHint,
+                        kb.slot, safeSlot, kb.rowIdx, rowIdx, kb.keepGraphicIcon, keepGraphicIcon)) {
             kb.bramsKey.b.set(oL, oT, oR, oB);
             kb.bramsKey.c.set(cL, cT, cR, cB);
-            kb.bramsKey.e = slot;
+            kb.bramsKey.e = safeSlot;
             kb.keepGraphicIcon = keepGraphicIcon;
             return kb;
         }
@@ -2480,11 +2535,18 @@ public final class BramsThemes {
         }
     }
 
+    public static boolean shouldInvalidateBodySyncOnBind(
+            boolean inPopupOrFloating, boolean hadKeyBinding, boolean hadBramsMutated) {
+        return !inPopupOrFloating && (hadKeyBinding || hadBramsMutated);
+    }
+
     public static void onSoftKeyBind(View skv) {
         if (skv == null) return;
+        skv.setTag(BramsPrefs.TAG_KIND_CACHE, null);
         Context ctx = skv.getContext();
         ensurePrefs(ctx);
-        if (BramsPrefs.inPopupOrFloating(skv)) {
+        boolean inPopup = BramsPrefs.inPopupOrFloating(skv);
+        if (inPopup) {
             q0 pal = getActiveBramsPalette(ctx);
             if (pal == null) return;
             skv.setTag(TAG_BRAMS_MUTATED, Boolean.TRUE);
@@ -2498,6 +2560,11 @@ public final class BramsThemes {
                 int leg = (sel ? pal.o : pal.x) | 0xFF000000;
                 styleHeaderInnerSoftKey((ViewGroup) skv, leg, leg);
             }
+        } else if (shouldInvalidateBodySyncOnBind(
+                false, skv.getTag(TAG_KEY_BINDING) != null, skv.getTag(TAG_BRAMS_MUTATED) != null)) {
+            sCachedSyncGen = -1;
+            sCachedHdrStamp = 0;
+            onAppearancePrefsChanged();
         }
     }
 
