@@ -432,15 +432,6 @@ public final class BramsCustomKeysUi {
             this.slot = slot;
         }
 
-        void setSlot(String newSlot) {
-            if (!newSlot.equals(this.slot)) {
-                this.slot = newSlot;
-                if (KCC_LEGEND[kccIdx]) {
-                    invalidate();
-                }
-            }
-        }
-
         @Override
         protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);

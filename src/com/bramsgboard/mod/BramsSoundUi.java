@@ -8,7 +8,6 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Path;
-import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.media.AudioManager;
@@ -390,14 +389,6 @@ public final class BramsSoundUi {
             container.addView(rowLayout, rlp);
         }
         paintSelection.run();
-    }
-
-    public static TextView text(Context ctx, String str, int spSize, int color, boolean medium) {
-        return AppleHigUi.label(ctx, str, spSize, color, medium ? 1 : 0);
-    }
-
-    public static int px(float dp, float val) {
-        return Math.round(dp * val);
     }
 
     public static int blendColor(float ratio, int c1, int c2) {

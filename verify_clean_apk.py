@@ -258,7 +258,7 @@ subprocess.run([
     f"{CLEAN}/verify_dex/classes9.dex",
 ], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 for rel_src, syms in [
-    ("com/bramsgboard/mod/GBramsUpdater.java", ("parseRelease", "compareVersions", "validApkUrl", "checkOnAppOpen", "showUpdatePopup", "installApk")),
+    ("com/bramsgboard/mod/GBramsUpdater.java", ("parseRelease", "compareVersions", "validApkUrl", "checkOnAppOpen", "showUpdatePopup", "installApk", "computePopupWidthPx", "shouldStackPopupButtons", "computePopupNotesMaxHeightPx")),
     ("com/bramsgboard/mod/AppleHigUi.java", ("HigSwitchView", "createSegmentedControl", "createInsetCard", "addSwitchRow", "computeHeaderTopInsetPx", "shouldShowStickyTop", "shouldKeepBackdropBehindIme")),
     ("com/bramsgboard/mod/GBramsEnginePrefs.java", ("setDigitHintsUnified", "setSwitchKeyMode", "openGboardSubPage", "openAdvancedExtensions")),
     ("com/bramsgboard/mod/GBramsTypingUi.java", ("populateTypingTab", "setDigitHintsUnified", "setSwitchKeyMode", "checkManual")),
@@ -269,7 +269,7 @@ for rel_src, syms in [
     ("com/bramsgboard/mod/BramsThemesUi.java", ("prepareStickyTop", "createInteractivePreviewCard", "ENGINE_LABELS", "populateCustomKeysPage")),
     ("com/bramsgboard/mod/BramsCustomKeysUi.java", ("populateCustomKeysPage", "toggleOrAssignKeycap", "parseAppliedMap", "formatSummary")),
     ("com/bramsgboard/mod/LiquidThemesUi.java", ("populateLiquidTab", "GLASS_SLIDERS", "LiquidBlobBackdrop")),
-    ("com/liquidglass/kb/LiquidBridge.java", ("syncMasterEngine", "releaseForceNight", "isHonorAvailable", "applyHonorPanel", "shouldAttachNow", "shouldForceOpaqueInputView", "ensureAttachedAndRevealed", "restyleSubtree")),
+    ("com/liquidglass/kb/LiquidBridge.java", ("syncMasterEngine", "releaseForceNight", "isHonorAvailable", "applyHonorPanel", "shouldAttachNow", "shouldForceOpaqueInputView", "ensureAttachedAndRevealed", "restyleSubtree", "popupWindow", "popupWindowOff", "createPopupBlur", "shouldUsePerKeyRenderEffect", "shouldIgnoreAdaptiveTintSample", "onLiquidSoftKeyBound")),
     ("com/bramsgboard/mod/BramsThemes.java", ("renderInputViewPre", "BRAMS_RENDER_LOCK", "shouldUseBrandTypeface", "BramsCanvasView", "gboardThemeResForEngine", "needsSubtreeLiquidRestore", "restoreViewIfBramsMutated", "onSystemConfigChanged", "canSkipSoftKeyTreeSync", "setCustomKeysApplied", "shouldTriggerWindowEntrance", "onKeyboardWindowShown", "setSpaceTrackpadActive", "setSpaceRulerState")),
     ("com/bramsgboard/mod/BramsCanvasView.java", ("shouldAllowContinuousFrame", "clampContinuousDelayMs", "classifyFrameSchedule", "pauseAndReleaseTransient")),
     ("com/bramsgboard/mod/BramsSound.java", ("shouldReleaseStandbyPool", "onKeyboardDeactivate")),
@@ -299,6 +299,9 @@ for dex_f, single_cls, expected_sym, strict_zero in [
     (f"{CLEAN}/verify_dex/classes2.dex", "com.google.android.libraries.inputmethod.freecursor.TriggerFreeCursorMotionEventHandler", "public final void g(MotionEvent motionEvent) {\n    }", False),
     (f"{CLEAN}/verify_dex/classes6.dex", "dev.jason.gboardpatches.extension.settings.GboardSupportCoffeeFeature", "return false", True),
     (f"{CLEAN}/verify_dex/classes6.dex", "dev.jason.gboardpatches.extension.settings.GboardSettingsText", "GBrams", True),
+    (f"{CLEAN}/verify_dex/classes11.dex", "com.liquidglass.kb.Universal", "shouldUsePerKeyRenderEffect", True),
+    (f"{CLEAN}/verify_dex/classes11.dex", "com.liquidglass.kb.Tint", "shouldIgnoreAdaptiveTintSample", True),
+    (f"{CLEAN}/verify_dex/classes11.dex", "com.liquidglass.kb.GlassPopup", "popupWindow", False),
 ]:
     out_java = f"{CLEAN}/verify_jadx/{single_cls.replace('.', '_')}.java"
     jadx_cmd = [JADX_BIN]

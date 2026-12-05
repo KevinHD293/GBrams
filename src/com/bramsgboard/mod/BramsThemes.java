@@ -8,7 +8,6 @@ import android.content.res.Configuration;
 import android.content.res.Resources;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
-import android.graphics.Color;
 import android.graphics.ColorFilter;
 import android.graphics.Paint;
 import android.graphics.Path;
@@ -178,6 +177,7 @@ public final class BramsThemes {
     private static WeakReference<View> sCachedActiveBodyChildRef;
     private static int sCachedBodyChildCount = -1;
     private static boolean sCachedUtilityPanel = false;
+    private static volatile boolean sEverRenderedBrams = false;
     private static final ArrayList<View> sCachedSoftKeys = new ArrayList<View>(64);
     private static q0 sCachedHdrPal;
     private static int sCachedHdrStamp = 0;
@@ -362,6 +362,7 @@ public final class BramsThemes {
 
     public static void onAppearancePrefsChanged() {
         sGen++;
+        if (!shouldRunBramsRenderer(sAppearanceEngine)) return;
         BramsCanvasView host = sLiveCanvas;
         if (host != null) {
             host.wakeUp();
@@ -369,6 +370,7 @@ public final class BramsThemes {
     }
 
     public static void wakeLiveCanvas() {
+        if (!shouldRunBramsRenderer(sAppearanceEngine)) return;
         BramsCanvasView bv = sLiveCanvas;
         if (bv != null) {
             bv.wakeUp();
@@ -440,7 +442,7 @@ public final class BramsThemes {
             if (liveIv != null) {
                 liveIv.invalidate();
             }
-        } else if (bv != null) {
+        } else if (bv != null && shouldRunBramsRenderer(sAppearanceEngine)) {
             bv.wakeUp();
         }
     }
@@ -459,6 +461,7 @@ public final class BramsThemes {
     }
 
     public static void setSpaceTrackpadActive(View inputView, boolean active) {
+        if (!shouldRunBramsRenderer(sAppearanceEngine)) return;
         BramsCanvasView bv = sLiveCanvas;
         if (bv == null) return;
         synchronized (BRAMS_RENDER_LOCK) {
@@ -469,6 +472,7 @@ public final class BramsThemes {
     }
 
     public static void setSpaceRulerState(View inputView, boolean active, float inputViewX) {
+        if (!shouldRunBramsRenderer(sAppearanceEngine)) return;
         BramsCanvasView bv = sLiveCanvas;
         if (bv == null) return;
         long now = SystemClock.uptimeMillis();
@@ -484,6 +488,7 @@ public final class BramsThemes {
     }
 
     public static void updateSpaceRulerFingerX(View inputView, float inputViewX) {
+        if (!shouldRunBramsRenderer(sAppearanceEngine)) return;
         BramsCanvasView bv = sLiveCanvas;
         if (bv == null) return;
         synchronized (BRAMS_RENDER_LOCK) {
@@ -498,6 +503,7 @@ public final class BramsThemes {
     }
 
     public static void onKeyboardActivated() {
+        if (!shouldRunBramsRenderer(sAppearanceEngine)) return;
         BramsCanvasView bv = sLiveCanvas;
         if (bv != null) {
             bv.wakeUp();
@@ -691,7 +697,7 @@ public final class BramsThemes {
     }
 
     public static boolean needsSubtreeLiquidRestore(int childCleanedEpoch, int currentEngineEpoch, boolean hasBramsMutatedTag) {
-        return hasBramsMutatedTag || childCleanedEpoch != currentEngineEpoch;
+        return hasBramsMutatedTag;
     }
 
     public static void registerInputView(final View inputView) {
@@ -768,9 +774,36 @@ public final class BramsThemes {
             }
             LiquidBridge.syncMasterEngine(inputView.getContext(), true, sLiquidSavedGlassOn, inputView);
         }
-        cleanHolderChildrenForLiquid(inputView, inputView.findViewById(ID_BODY_HOLDER));
-        cleanHolderChildrenForLiquid(inputView, inputView.findViewById(ID_HEADER_HOLDER));
+        if (sEverRenderedBrams) {
+            cleanHolderChildrenForLiquid(inputView, inputView.findViewById(ID_BODY_HOLDER));
+            cleanHolderChildrenForLiquid(inputView, inputView.findViewById(ID_HEADER_HOLDER));
+        }
         LiquidBridge.ensureAttachedAndRevealed(inputView, sLiquidSavedGlassOn);
+    }
+
+    private static boolean hasBramsMutatedInSubtree(View v, int depth) {
+        if (v == null || depth > 5) return false;
+        if (v.getTag(TAG_BRAMS_MUTATED) != null) return true;
+        if (v instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) v;
+            for (int i = 0, n = vg.getChildCount(); i < n; i++) {
+                if (hasBramsMutatedInSubtree(vg.getChildAt(i), depth + 1)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static void markDirectChildrenMutated(View holder) {
+        if (!(holder instanceof ViewGroup)) return;
+        ViewGroup hg = (ViewGroup) holder;
+        for (int i = 0, n = hg.getChildCount(); i < n; i++) {
+            View ch = hg.getChildAt(i);
+            if (ch != null) {
+                ch.setTag(TAG_BRAMS_MUTATED, Boolean.TRUE);
+            }
+        }
     }
 
     private static void cleanHolderChildrenForLiquid(View inputView, View holder) {
@@ -782,13 +815,16 @@ public final class BramsThemes {
             if (ch == null) continue;
             Object epObj = ch.getTag(TAG_LIQUID_CLEANED_EPOCH);
             int childEpoch = (epObj instanceof Integer) ? ((Integer) epObj).intValue() : 0;
-            boolean mutated = ch.getTag(TAG_BRAMS_MUTATED) != null;
+            if (childEpoch == epoch && ch.getTag(TAG_BRAMS_MUTATED) == null) {
+                continue;
+            }
+            boolean mutated = hasBramsMutatedInSubtree(ch, 0);
+            ch.setTag(TAG_LIQUID_CLEANED_EPOCH, Integer.valueOf(epoch));
             if (needsSubtreeLiquidRestore(childEpoch, epoch, mutated)) {
                 if (ch instanceof ViewGroup) {
                     restoreTreeFromBrams((ViewGroup) ch, 0);
                 }
                 ch.setTag(TAG_BRAMS_MUTATED, null);
-                ch.setTag(TAG_LIQUID_CLEANED_EPOCH, Integer.valueOf(epoch));
                 LiquidBridge.restyleSubtree(inputView, ch);
             }
         }
@@ -1136,13 +1172,6 @@ public final class BramsThemes {
                 }
             }
         } catch (Throwable ignore) {}
-    }
-
-    public static int getActiveAccentColor(Context context, int fallback) {
-        q0 pal = getActiveBramsPalette(context);
-        if (pal == null) return fallback;
-        int c = pal.g0 != null ? pal.g0.intValue() : pal.k;
-        return c | 0xFF000000;
     }
 
     public static int[] resolveActivePalette(Context context) {
@@ -1498,6 +1527,9 @@ public final class BramsThemes {
                 && verifyCachedSoftKeysUnchanged(sCachedSoftKeys);
 
         if (!fastHit) {
+            sEverRenderedBrams = true;
+            markDirectChildrenMutated(bodyHolder);
+            markDirectChildrenMutated(hdrHolder);
             stripStockContainers(iv, iv, 0);
 
             boolean isUtilityPanel = (bodyHolder instanceof ViewGroup) && hasUtilityPanelViews((ViewGroup) bodyHolder, 0);

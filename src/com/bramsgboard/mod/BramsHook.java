@@ -25,7 +25,6 @@ import java.lang.ref.WeakReference;
  * with strict mutual exclusion so neither renderer ever pollutes or redraws the other!
  */
 public final class BramsHook {
-    private static final View[] downKeyByPtr = new View[16];
     private static boolean sLoggedDrawErr;
     private static volatile WeakReference<InputMethodService> sImsRef;
     private static volatile Runnable sComposingFinisher;
@@ -53,10 +52,6 @@ public final class BramsHook {
             sImsRef = new WeakReference<InputMethodService>(found);
         }
         return found;
-    }
-
-    /** InputView.onDraw(Canvas): no-op. */
-    public static void onInputViewDraw(View inputView, Canvas canvas) {
     }
 
     /** InputView.onAttachedToWindow(): registers visibility hook and attaches LiquidGlass when visible. */
@@ -90,10 +85,6 @@ public final class BramsHook {
         }
     }
 
-    /** InputView.dispatchDraw(Canvas) post-super. */
-    public static void onInputViewDispatchDrawPost(View inputView, Canvas canvas) {
-    }
-
     /**
      * InputView.dispatchTouchEvent(MotionEvent):
      * - Plays 0ms mechanical switch sound (if enabled in Tab 2).
@@ -119,8 +110,6 @@ public final class BramsHook {
                 float x = ev.getX(idx);
                 float y = ev.getY(idx);
                 View key = BramsPrefs.findSoftKeyAt(inputView, x, y);
-                int slot = (pid >= 0 && pid < 16) ? pid : 0;
-                downKeyByPtr[slot] = key;
                 if (key != null) {
                     BramsSound.onPointerDown(ctx, pid, key);
                     if (!liquid) {
@@ -149,8 +138,6 @@ public final class BramsHook {
                 int idx = ev.getActionIndex();
                 int pid = ev.getPointerId(idx);
                 boolean spaceConsumed = BramsSpacebarController.onPointerUp(inputView, pid, ev.getX(idx), liquid);
-                int slot = (pid >= 0 && pid < 16) ? pid : 0;
-                downKeyByPtr[slot] = null;
                 BramsSound.onPointerUp(pid);
                 if (!liquid) {
                     BramsThemes.onKeyTouchUp(inputView, pid);
@@ -160,7 +147,6 @@ public final class BramsHook {
                 }
             } else if (action == MotionEvent.ACTION_CANCEL) {
                 BramsSpacebarController.cancelAll(inputView);
-                for (int i = 0; i < 16; i++) downKeyByPtr[i] = null;
                 BramsSound.onAllPointersCancel();
                 if (!liquid) {
                     BramsThemes.onKeyTouchCancelAll(inputView);
@@ -205,6 +191,7 @@ public final class BramsHook {
         try {
             if (BramsThemes.isLiquidEngine(softKeyView.getContext())) {
                 BramsThemes.restoreViewIfBramsMutated(softKeyView);
+                LiquidBridge.onLiquidSoftKeyBound(softKeyView);
             } else {
                 BramsThemes.onSoftKeyBind(softKeyView);
             }

@@ -397,8 +397,6 @@
 
     invoke-super {p0, p1}, Landroid/widget/FrameLayout;->dispatchDraw(Landroid/graphics/Canvas;)V
 
-    invoke-static {p0, p1}, Lcom/bramsgboard/mod/BramsHook;->onInputViewDispatchDrawPost(Landroid/view/View;Landroid/graphics/Canvas;)V
-
     .line 2
     .line 3
     .line 4
@@ -556,8 +554,6 @@
     .registers 2
 
     invoke-super {p0, p1}, Landroid/widget/FrameLayout;->onDraw(Landroid/graphics/Canvas;)V
-
-    invoke-static {p0, p1}, Lcom/bramsgboard/mod/BramsHook;->onInputViewDraw(Landroid/view/View;Landroid/graphics/Canvas;)V
 
     return-void
 .end method

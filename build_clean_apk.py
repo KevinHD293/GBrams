@@ -84,8 +84,6 @@ LIQUID_APK = os.path.join(CLEAN, "input", "LiquidGboard-18.6.3.1002251336-releas
 UNSIGNED_APK = os.path.join(CLEAN, "out", "unsigned.apk")
 ALIGNED_APK = os.path.join(CLEAN, "out", "aligned.apk")
 FINAL_APK = os.path.join(CLEAN, "out", f"GBrams-{TARGET_VERSION}-vi.apk")
-LEGACY_APK = os.path.join(CLEAN, "out", "GBrams-18.5.4-vi.apk")
-COMPAT_APK = os.path.join(CLEAN, "out", "GboardSamsung-18.5.4-BramsEdition-vi.apk")
 
 KEYSTORE = os.environ.get("GBRAMS_KEYSTORE_FILE", "").strip() or os.path.join(CLEAN, "keystore", "liquidgboard-brams.jks")
 if not os.path.isfile(KEYSTORE) and os.path.isfile("/opt/openclaw/gboard-mod/keystore/liquidgboard-brams.jks"):
@@ -298,7 +296,7 @@ def main():
 
     # 6. Repackage APK
     os.makedirs(os.path.join(CLEAN, "out"), exist_ok=True)
-    for f in (UNSIGNED_APK, ALIGNED_APK, FINAL_APK, LEGACY_APK, COMPAT_APK):
+    for f in (UNSIGNED_APK, ALIGNED_APK, FINAL_APK):
         if os.path.exists(f):
             os.remove(f)
 
@@ -397,13 +395,10 @@ def main():
     ])
     os.remove(UNSIGNED_APK)
     os.remove(ALIGNED_APK)
-    shutil.copy2(FINAL_APK, LEGACY_APK)
-    shutil.copy2(FINAL_APK, COMPAT_APK)
     if os.path.isdir("/root"):
         try:
             os.makedirs("/root/mod-apks", exist_ok=True)
             shutil.copy2(FINAL_APK, f"/root/mod-apks/GBrams-{TARGET_VERSION}-vi.apk")
-            shutil.copy2(FINAL_APK, "/root/mod-apks/GBrams-18.5.4-vi.apk")
         except PermissionError:
             pass
     print(f"Built signed APK: {FINAL_APK} ({os.path.getsize(FINAL_APK):,} bytes)")

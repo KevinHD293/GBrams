@@ -111,10 +111,6 @@ public final class BramsEffects {
         return v < lo ? lo : (v > hi ? hi : v);
     }
 
-    public static void notifyThemeChanged() {
-        BramsThemes.onAppearancePrefsChanged();
-    }
-
     public static void triggerEntrancePreview() {
         sEntrancePreviewPending = true;
         BramsThemes.onAppearancePrefsChanged();

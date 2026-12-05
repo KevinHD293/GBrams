@@ -1,7 +1,5 @@
 package com.bramsgboard.mod;
 
-import java.util.Arrays;
-
 /**
  * Standard Vietnamese Telex composition engine (UniKey / EVKey / Bộ GD&ĐT NFC standard) for GBrams.
  *

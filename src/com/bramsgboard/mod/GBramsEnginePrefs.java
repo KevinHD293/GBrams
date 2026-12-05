@@ -55,7 +55,6 @@ public final class GBramsEnginePrefs {
     public static final int HEADER_LANGUAGE = 0x7f140a74;
     public static final int HEADER_PREFERENCES = 0x7f140a79;
     public static final int HEADER_CORRECTION = 0x7f140a6c;
-    public static final int HEADER_GESTURE = 0x7f140a71;
     public static final int HEADER_VOICE = 0x7f140a81;
     public static final int HEADER_CLIPBOARD = 0x7f140a6b;
     public static final int HEADER_DICTIONARY = 0x7f140a6e;

@@ -6,6 +6,6 @@ Bàn phím GBrams kết hợp chuẩn giao diện **Apple Human Interface Guidel
 - **Tối ưu tiết kiệm pin toàn diện**, **Tiếng Việt Telex chuẩn** & **Tự động kiểm tra cập nhật trực tiếp từ GitHub Releases**.
 
 ## Quy trình phát hành phiên bản mới
-1. Cập nhật số phiên bản trong tệp `VERSION` (ví dụ `1.0.4`) và ghi chú thay đổi ở đầu tệp `CHANGELOG.md`.
-2. Đẩy mã nguồn lên nhánh `main` (hoặc gắn thẻ `v1.0.4`): GitHub Actions sẽ tự động biên dịch, chạy kiểm thử 9 cổng, ký số APK và phát hành trên **GitHub Releases**.
+1. Cập nhật số phiên bản trong tệp `VERSION` (ví dụ `1.0.5`) và ghi chú thay đổi ở đầu tệp `CHANGELOG.md`.
+2. Đẩy mã nguồn lên nhánh `main` (hoặc gắn thẻ `v1.0.5`): GitHub Actions sẽ tự động biên dịch, chạy kiểm thử 9 cổng, ký số APK và phát hành trên **GitHub Releases**.
 3. Khi người dùng mở ứng dụng **GBrams**, popup cập nhật sẽ tự động thông báo, kiểm tra toàn vẹn SHA-256 và cài đặt trực tiếp.

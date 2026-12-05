@@ -18,5 +18,8 @@ final class HonorGlass {
         return false;
     }
     static void clear(View view) {}
+    static boolean window(View view, Context context, boolean dark, boolean panel, boolean picker, RectF shape, float radius) {
+        return false;
+    }
     static void windowOff(View view) {}
 }

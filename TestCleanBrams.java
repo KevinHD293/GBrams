@@ -308,8 +308,8 @@ public final class TestCleanBrams {
                 + "and all v1.0.1 crash-fix & battery-saving invariants verified!");
 
         // 8. Verify v1.0.2 Apple HIG Design System, Unified 4-Tab Architecture & Zero-Overlap State Sync!
-        if (!"1.0.4".equals(AppleHigUi.GBRAMS_VERSION)) {
-            throw new AssertionError("Expected GBRAMS_VERSION 1.0.4, got " + AppleHigUi.GBRAMS_VERSION);
+        if (!"1.0.5".equals(AppleHigUi.GBRAMS_VERSION)) {
+            throw new AssertionError("Expected GBRAMS_VERSION 1.0.5, got " + AppleHigUi.GBRAMS_VERSION);
         }
         AppleHigUi.HigPalette lightHig = AppleHigUi.HigPalette.forColors(false, 1.0f);
         AppleHigUi.HigPalette darkHig = AppleHigUi.HigPalette.forColors(true, 1.0f);
@@ -477,9 +477,11 @@ public final class TestCleanBrams {
                 || BramsThemes.gboardThemeResForEngine("brams", false) != 0x7f1408dc) {
             throw new AssertionError("Engine Gboard theme resource mapping failed!");
         }
-        // 11d. Off-tree cached SoftKeyboardView / SoftKeyView Brams-mutation restoration epoch check
-        if (!BramsThemes.needsSubtreeLiquidRestore(0, 2, false)
+        // 11d. Off-tree cached SoftKeyboardView / SoftKeyView Brams-mutation restoration epoch check:
+        // ONLY subtrees actually carrying TAG_BRAMS_MUTATED may be restored/restyled; unmutated Liquid subtrees must NOT flicker!
+        if (!BramsThemes.needsSubtreeLiquidRestore(0, 2, true)
                 || !BramsThemes.needsSubtreeLiquidRestore(2, 2, true)
+                || BramsThemes.needsSubtreeLiquidRestore(0, 2, false)
                 || BramsThemes.needsSubtreeLiquidRestore(2, 2, false)) {
             throw new AssertionError("Cached SoftKeyboardView subtree restoration epoch check failed!");
         }
@@ -881,5 +883,79 @@ public final class TestCleanBrams {
         }
 
         System.out.println("PASS TestCleanBrams v1.0.4: Brams Bare-Switch Entrance Animation, Android 13-16 SubPage Back Navigation, Vietnamese Function Search, and Verbatim Brams Spacebar Swipe & 2D Hold-Trackpad verified!");
+
+        // 20. Verify v1.0.5 Release — Version 1.0.5, Liquid Anti-Flicker Guards & Large-Font Update Popup Layout:
+        if (!"1.0.5".equals(AppleHigUi.GBRAMS_VERSION)) {
+            throw new AssertionError("Expected AppleHigUi.GBRAMS_VERSION == '1.0.5', got '" + AppleHigUi.GBRAMS_VERSION + "'");
+        }
+
+        // 20a. Liquid anti-flicker guards:
+        // - In-window key-press popups sharing InputView's DecorView / bodyRoot must NEVER clobber IME SurfaceControl blur or ViewRootImpl BlurAggregator
+        Object fakeDecor = new Object();
+        Object fakeOtherWindow = new Object();
+        if (!com.liquidglass.kb.LiquidBridge.isSameWindowRootObj(fakeDecor, fakeDecor, null)
+                || !com.liquidglass.kb.LiquidBridge.isSameWindowRootObj(fakeDecor, null, fakeDecor)
+                || com.liquidglass.kb.LiquidBridge.isSameWindowRootObj(fakeOtherWindow, fakeDecor, fakeDecor)
+                || com.liquidglass.kb.LiquidBridge.isSameWindowRootObj(null, fakeDecor, fakeDecor)) {
+            throw new AssertionError("LiquidBridge.isSameWindowRootObj popup window isolation failed!");
+        }
+        // - Per-key View.setRenderEffect FBO layer toggling must stay disabled to prevent HWUI layer flicker on taps
+        if (com.liquidglass.kb.LiquidBridge.shouldUsePerKeyRenderEffect()) {
+            throw new AssertionError("LiquidBridge.shouldUsePerKeyRenderEffect must be false to prevent per-keystroke FBO flicker!");
+        }
+        // - Honor adaptive Tint must ignore transient finger/press luminance spikes while actively typing once initialized
+        if (!com.liquidglass.kb.LiquidBridge.shouldIgnoreAdaptiveTintSample(true, true)
+                || com.liquidglass.kb.LiquidBridge.shouldIgnoreAdaptiveTintSample(true, false)
+                || com.liquidglass.kb.LiquidBridge.shouldIgnoreAdaptiveTintSample(false, true)) {
+            throw new AssertionError("LiquidBridge.shouldIgnoreAdaptiveTintSample gate failed!");
+        }
+
+        // 20b. GBramsUpdater large-font & zoomed-screen popup layout invariants ("Cập nhật ngay" button always visible!):
+        // Normal font (1.0x) on standard 1080x2400 (dp=3.0): side-by-side buttons, generous scrollable release notes box
+        int normW = GBramsUpdater.computePopupWidthPx(1080, 3.0f, 1.0f);
+        if (normW < 900 || normW > 1080 - Math.round(24f * 3.0f)) {
+            throw new AssertionError("Unexpected normal popup width: " + normW);
+        }
+        if (GBramsUpdater.shouldStackPopupButtons(normW, 3.0f, 1.0f)) {
+            throw new AssertionError("Normal 1.0x font on 360dp+ screen must keep horizontal Apple HIG buttons!");
+        }
+        // Large font (1.4x .. 2.0x) or narrow zoomed display (320dp width): must stack buttons vertically so "Cập nhật ngay" is never clipped!
+        int largeW = GBramsUpdater.computePopupWidthPx(1080, 3.375f, 1.75f); // 320dp zoomed width, 1.75x font
+        if (!GBramsUpdater.shouldStackPopupButtons(largeW, 3.375f, 1.75f)
+                || !GBramsUpdater.shouldStackPopupButtons(normW, 3.0f, 1.35f)
+                || !GBramsUpdater.shouldStackPopupButtons(Math.round(280f * 3.0f), 3.0f, 1.0f)) {
+            throw new AssertionError("GBramsUpdater.shouldStackPopupButtons must stack on large fontScale or narrow zoomed screens!");
+        }
+        // Notes ScrollView max height must strictly leave vertical budget for header + progress + action buttons at ALL font scales & screen heights!
+        float[][] screenConfigs = new float[][]{
+            // {screenH_px, dp, fontScale}
+            {2400f, 3.0f, 1.0f},
+            {2400f, 3.0f, 1.6f},
+            {1920f, 3.375f, 2.0f}, // 568dp tall zoomed + 200% fontScale!
+            {1280f, 3.0f, 1.8f},   // 426dp short screen + 180% fontScale!
+            {1080f, 3.0f, 1.5f}    // 360dp landscape + 150% fontScale!
+        };
+        for (float[] cfg : screenConfigs) {
+            int sh = Math.round(cfg[0]);
+            float dp = cfg[1];
+            float fs = cfg[2];
+            int w = GBramsUpdater.computePopupWidthPx(Math.round(360f * dp), dp, fs);
+            boolean stacked = GBramsUpdater.shouldStackPopupButtons(w, dp, fs);
+            int maxIdle = GBramsUpdater.computePopupNotesMaxHeightPx(sh, dp, fs, false, stacked);
+            int maxProg = GBramsUpdater.computePopupNotesMaxHeightPx(sh, dp, fs, true, stacked);
+            if (maxIdle < Math.round(36f * dp) || maxProg < Math.round(36f * dp)) {
+                throw new AssertionError("Notes ScrollView height collapsed too small: idle=" + maxIdle + " prog=" + maxProg);
+            }
+            if (maxProg > maxIdle) {
+                throw new AssertionError("Showing download progress must not increase notes maxHeight: idle=" + maxIdle + " prog=" + maxProg);
+            }
+            // Verify guaranteed remaining height for header + buttons + margins (>= 180dp on portrait, >= 145dp on 360dp landscape)
+            int minReservedPx = Math.round((sh >= Math.round(480f * dp) ? 185f : 145f) * dp);
+            if (sh - maxProg < minReservedPx) {
+                throw new AssertionError("Insufficient vertical room for Update button! sh=" + sh + " maxProg=" + maxProg + " minReserved=" + minReservedPx);
+            }
+        }
+
+        System.out.println("PASS TestCleanBrams v1.0.5: Liquid Anti-Flicker Engine, Redundant Code Cleanup, and Large-Font Update Popup verified!");
     }
 }

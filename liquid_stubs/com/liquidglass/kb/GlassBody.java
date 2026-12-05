@@ -1,9 +1,12 @@
 package com.liquidglass.kb;
 
+import android.graphics.drawable.Drawable;
 import android.view.View;
 
 final class GlassBody {
     private GlassBody() {}
 
     static View bodyHost(View view) { return view; }
+    static View bodyRoot() { return null; }
+    static Drawable createBlur(View view, int radius, float cornerRadius) { return null; }
 }

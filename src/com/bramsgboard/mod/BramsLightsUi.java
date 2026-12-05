@@ -7,7 +7,6 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.RectF;
 import android.graphics.SweepGradient;
-import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.os.SystemClock;
@@ -708,7 +707,7 @@ public final class BramsLightsUi {
 
             paint.setColor(leg);
             paint.setTextSize(12.5f * dp);
-            paint.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            paint.setTypeface(AppleHigUi.cachedTypeface(2));
             paint.setTextAlign(Paint.Align.CENTER);
             float textY = (y + (y + kh - curSkirt)) * 0.5f - ((paint.descent() + paint.ascent()) * 0.5f);
             canvas.drawText("Nảy", w * 0.5f, textY, paint);

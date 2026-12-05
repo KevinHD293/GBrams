@@ -16,7 +16,9 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.provider.Settings;
+import android.text.TextUtils;
 import android.util.DisplayMetrics;
+import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -709,9 +711,17 @@ public final class GBramsUpdater {
         dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
         dlg.setCanceledOnTouchOutside(false);
 
+        final DisplayMetrics dm = act.getResources().getDisplayMetrics();
+        final float fontScale = act.getResources().getConfiguration() != null
+                ? act.getResources().getConfiguration().fontScale
+                : 1.0f;
+        final int targetW = computePopupWidthPx(dm.widthPixels, p.dp, fontScale);
+        final boolean stackBtns = shouldStackPopupButtons(targetW, p.dp, fontScale);
+
         LinearLayout card = new LinearLayout(act);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(p.px(20f), p.px(20f), p.px(20f), p.px(16f));
+        int padH = p.px(stackBtns ? 16f : 20f);
+        card.setPadding(padH, p.px(18f), padH, p.px(16f));
         GradientDrawable cardBg = new GradientDrawable();
         cardBg.setCornerRadius(p.dp * 20f);
         cardBg.setColor(p.dark ? 0xFF1E1E22 : 0xFFFFFFFF);
@@ -738,41 +748,60 @@ public final class GBramsUpdater {
 
         LinearLayout titleCol = new LinearLayout(act);
         titleCol.setOrientation(LinearLayout.VERTICAL);
-        TextView title = AppleHigUi.label(act, "Có bản mới GBrams " + rel.version, 17.5f, p.label, 2);
+        TextView title = popupLabel(act, "Có bản mới GBrams " + rel.version, 17.5f, fontScale, p.label, 2, false);
+        title.setMaxLines(2);
+        title.setEllipsize(TextUtils.TruncateAt.END);
         titleCol.addView(title);
-        TextView meta = AppleHigUi.label(
+        TextView meta = popupLabel(
                 act,
                 "Đang dùng: " + currentVersion(act) + " · " + formatMb(rel.apkSize),
-                12.5f, p.secondaryLabel, 0);
+                12.5f, fontScale, p.secondaryLabel, 0, false);
+        meta.setMaxLines(2);
+        meta.setEllipsize(TextUtils.TruncateAt.END);
         meta.setPadding(0, p.px(2f), 0, 0);
         titleCol.addView(meta);
         topRow.addView(titleCol, new LinearLayout.LayoutParams(0, AppleHigUi.WRAP, 1f));
         card.addView(topRow, new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP));
 
-        // Release notes box
+        // Progress Track + Status Label (created before notesScroll so notesScroll's dynamic height cap knows its visibility)
+        final LinearLayout progWrap = new LinearLayout(act);
+        progWrap.setOrientation(LinearLayout.VERTICAL);
+        progWrap.setVisibility(View.GONE);
+
+        // Release notes box (strictly height-capped so action buttons NEVER get pushed off-screen on large fontScale!)
         String notesText = !rel.notes.isEmpty()
                 ? rel.notes
                 : "Bản cập nhật mới đã sẵn sàng để tải về và cài đặt trực tiếp.";
-        ScrollView notesScroll = new ScrollView(act);
-        notesScroll.setVerticalScrollBarEnabled(false);
+        final ScrollView notesScroll = new ScrollView(act) {
+            @Override
+            protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+                int curScreenH = getResources().getDisplayMetrics().heightPixels;
+                int cap = computePopupNotesMaxHeightPx(
+                        curScreenH, p.dp, fontScale, progWrap.getVisibility() == View.VISIBLE, stackBtns);
+                int mode = MeasureSpec.getMode(heightMeasureSpec);
+                int size = MeasureSpec.getSize(heightMeasureSpec);
+                int capped = MeasureSpec.makeMeasureSpec(
+                        mode == MeasureSpec.UNSPECIFIED ? cap : Math.min(size, cap),
+                        MeasureSpec.AT_MOST);
+                super.onMeasure(widthMeasureSpec, capped);
+            }
+        };
+        notesScroll.setVerticalScrollBarEnabled(true);
+        notesScroll.setScrollbarFadingEnabled(false);
         GradientDrawable notesBg = new GradientDrawable();
         notesBg.setCornerRadius(p.dp * 12f);
         notesBg.setColor(p.dark ? 0xFF2C2C30 : 0xFFF2F2F7);
         notesScroll.setBackground(notesBg);
-        TextView notesTv = AppleHigUi.label(act, notesText, 13.5f, p.label, 0);
+        TextView notesTv = popupLabel(act, notesText, 13.5f, fontScale, p.label, 0, true);
         notesTv.setLineSpacing(p.px(2.5f), 1.0f);
         notesTv.setPadding(p.px(12f), p.px(10f), p.px(12f), p.px(10f));
         notesScroll.addView(notesTv, new FrameLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP));
         LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP);
-        nlp.topMargin = p.px(14f);
+        nlp.topMargin = p.px(12f);
         card.addView(notesScroll, nlp);
 
-        // Progress Track + Status Label (hidden until user taps Update)
-        final LinearLayout progWrap = new LinearLayout(act);
-        progWrap.setOrientation(LinearLayout.VERTICAL);
-        progWrap.setVisibility(View.GONE);
         LinearLayout.LayoutParams pwLp = new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP);
-        pwLp.topMargin = p.px(14f);
+        pwLp.topMargin = p.px(12f);
 
         final FrameLayout barTrack = new FrameLayout(act);
         GradientDrawable trackBg = new GradientDrawable();
@@ -788,18 +817,22 @@ public final class GBramsUpdater {
         barTrack.addView(barFill, new FrameLayout.LayoutParams(0, p.px(6f)));
         progWrap.addView(barTrack, new LinearLayout.LayoutParams(AppleHigUi.MATCH, p.px(6f)));
 
-        final TextView statusTv = AppleHigUi.label(act, "Đang chuẩn bị tải…", 12f, p.secondaryLabel, 0);
+        final TextView statusTv = popupLabel(act, "Đang chuẩn bị tải…", 12f, fontScale, p.secondaryLabel, 0, false);
+        statusTv.setMaxLines(2);
+        statusTv.setEllipsize(TextUtils.TruncateAt.END);
         statusTv.setPadding(0, p.px(6f), 0, 0);
         progWrap.addView(statusTv);
         card.addView(progWrap, pwLp);
 
-        // Action Buttons Row
+        // Action Buttons Row (horizontal on normal screens, full-width vertical stack on large fontScale / narrow display zoom!)
         LinearLayout btnRow = new LinearLayout(act);
-        btnRow.setOrientation(LinearLayout.HORIZONTAL);
+        btnRow.setOrientation(stackBtns ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams brLp = new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP);
-        brLp.topMargin = p.px(16f);
+        brLp.topMargin = p.px(14f);
 
-        final TextView laterBtn = AppleHigUi.label(act, "Để sau", 15f, p.label, 1);
+        final TextView laterBtn = popupLabel(act, "Để sau", 15f, fontScale, p.label, 1, false);
+        laterBtn.setSingleLine(true);
+        laterBtn.setEllipsize(TextUtils.TruncateAt.END);
         laterBtn.setGravity(Gravity.CENTER);
         laterBtn.setPadding(p.px(12f), p.px(11f), p.px(12f), p.px(11f));
         GradientDrawable laterBg = new GradientDrawable();
@@ -807,7 +840,9 @@ public final class GBramsUpdater {
         laterBg.setColor(p.tertiary);
         laterBtn.setBackground(laterBg);
 
-        final TextView updateBtn = AppleHigUi.label(act, "Cập nhật ngay", 15f, 0xFFFFFFFF, 1);
+        final TextView updateBtn = popupLabel(act, "Cập nhật ngay", 15f, fontScale, 0xFFFFFFFF, 1, false);
+        updateBtn.setSingleLine(true);
+        updateBtn.setEllipsize(TextUtils.TruncateAt.END);
         updateBtn.setGravity(Gravity.CENTER);
         updateBtn.setPadding(p.px(12f), p.px(11f), p.px(12f), p.px(11f));
         final GradientDrawable updBg = new GradientDrawable();
@@ -838,6 +873,7 @@ public final class GBramsUpdater {
                 }
                 downloading[0] = true;
                 progWrap.setVisibility(View.VISIBLE);
+                notesScroll.requestLayout();
                 statusTv.setTextColor(p.secondaryLabel);
                 statusTv.setText("Đang kết nối GitHub Releases…");
                 updateBtn.setText("Đang tải…");
@@ -886,49 +922,122 @@ public final class GBramsUpdater {
             }
         });
 
-        LinearLayout.LayoutParams b1 = new LinearLayout.LayoutParams(0, AppleHigUi.WRAP, 1f);
-        b1.rightMargin = p.px(8f);
-        LinearLayout.LayoutParams b2 = new LinearLayout.LayoutParams(0, AppleHigUi.WRAP, 1.25f);
-        btnRow.addView(laterBtn, b1);
-        btnRow.addView(updateBtn, b2);
+        if (stackBtns) {
+            LinearLayout.LayoutParams bUpd = new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP);
+            bUpd.bottomMargin = p.px(8f);
+            LinearLayout.LayoutParams bLater = new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP);
+            btnRow.addView(updateBtn, bUpd);
+            btnRow.addView(laterBtn, bLater);
+        } else {
+            LinearLayout.LayoutParams b1 = new LinearLayout.LayoutParams(0, AppleHigUi.WRAP, 1f);
+            b1.rightMargin = p.px(8f);
+            LinearLayout.LayoutParams b2 = new LinearLayout.LayoutParams(0, AppleHigUi.WRAP, 1.25f);
+            btnRow.addView(laterBtn, b1);
+            btnRow.addView(updateBtn, b2);
+        }
         card.addView(btnRow, brLp);
 
         dlg.setContentView(card);
         Window win = dlg.getWindow();
         if (win != null) {
             win.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            DisplayMetrics dm = act.getResources().getDisplayMetrics();
-            int targetW = Math.min(dm.widthPixels - p.px(36f), p.px(356f));
             win.setLayout(targetW, WindowManager.LayoutParams.WRAP_CONTENT);
         }
         sActiveDialog = dlg;
         dlg.show();
     }
 
+    public static int computePopupWidthPx(int screenWidthPx, float dp, float fontScale) {
+        float safeDp = dp > 0f ? dp : 1f;
+        float fs = fontScale > 0f ? fontScale : 1f;
+        int marginPx = Math.round((fs >= 1.25f ? 24f : 36f) * safeDp);
+        int capPx = Math.round((fs >= 1.25f ? 388f : 356f) * safeDp);
+        return Math.max(Math.round(220f * safeDp), Math.min(screenWidthPx - marginPx, capPx));
+    }
+
+    public static boolean shouldStackPopupButtons(int dialogWidthPx, float dp, float fontScale) {
+        float safeDp = dp > 0f ? dp : 1f;
+        return fontScale >= 1.25f || dialogWidthPx < Math.round(310f * safeDp);
+    }
+
+    public static float clampPopupChromeScale(float fontScale) {
+        if (fontScale <= 0f) return 1.0f;
+        return Math.max(0.85f, Math.min(1.30f, fontScale));
+    }
+
+    public static float clampPopupNotesScale(float fontScale) {
+        if (fontScale <= 0f) return 1.0f;
+        return Math.max(0.85f, Math.min(1.42f, fontScale));
+    }
+
+    public static int computePopupNotesMaxHeightPx(
+            int screenHeightPx, float dp, float fontScale, boolean progressVisible, boolean stackedButtons) {
+        float safeDp = dp > 0f ? dp : 1f;
+        float cs = clampPopupChromeScale(fontScale);
+        int usableH = Math.round(screenHeightPx * 0.84f);
+        float chromeDp = 68f + (60f * cs) + ((stackedButtons ? 106f : 52f) * cs)
+                + (progressVisible ? (46f * cs) : 0f);
+        int reservedInCardPx = Math.round(chromeDp * safeDp);
+        int minTotalReservedPx = Math.round((screenHeightPx >= Math.round(480f * safeDp) ? 195f : 155f) * safeDp);
+        int avail = Math.min(usableH - reservedInCardPx, screenHeightPx - minTotalReservedPx);
+        int hardCap = Math.round(screenHeightPx * 0.44f);
+        return Math.max(Math.round(36f * safeDp), Math.min(avail, hardCap));
+    }
+
+    private static TextView popupLabel(
+            Context ctx, String str, float baseSp, float fontScale, int color, int weight, boolean isNotes) {
+        TextView tv = AppleHigUi.label(ctx, str, baseSp, color, weight);
+        float scale = isNotes ? clampPopupNotesScale(fontScale) : clampPopupChromeScale(fontScale);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, baseSp * scale);
+        return tv;
+    }
+
     private static void showInfoDialog(Activity act, String titleStr, String bodyStr) {
         if (act == null || act.isFinishing()) return;
-        AppleHigUi.HigPalette p = AppleHigUi.HigPalette.fromContext(act);
+        final AppleHigUi.HigPalette p = AppleHigUi.HigPalette.fromContext(act);
+        final float fontScale = act.getResources().getConfiguration() != null
+                ? act.getResources().getConfiguration().fontScale
+                : 1.0f;
         final Dialog dlg = new Dialog(act);
         dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
 
         LinearLayout card = new LinearLayout(act);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(p.px(20f), p.px(20f), p.px(20f), p.px(16f));
+        card.setPadding(p.px(20f), p.px(18f), p.px(20f), p.px(16f));
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(p.dp * 18f);
         bg.setColor(p.dark ? 0xFF1E1E22 : 0xFFFFFFFF);
         bg.setStroke(Math.max(1, Math.round(p.dp * 0.7f)), p.separator);
         card.setBackground(bg);
 
-        TextView t = AppleHigUi.label(act, titleStr, 17f, p.label, 2);
+        TextView t = popupLabel(act, titleStr, 17f, fontScale, p.label, 2, false);
+        t.setMaxLines(2);
+        t.setEllipsize(TextUtils.TruncateAt.END);
         card.addView(t);
 
-        TextView b = AppleHigUi.label(act, bodyStr, 14f, p.secondaryLabel, 0);
+        ScrollView bodyScroll = new ScrollView(act) {
+            @Override
+            protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+                int cap = computePopupNotesMaxHeightPx(
+                        getResources().getDisplayMetrics().heightPixels, p.dp, fontScale, false, false);
+                int mode = MeasureSpec.getMode(heightMeasureSpec);
+                int size = MeasureSpec.getSize(heightMeasureSpec);
+                int capped = MeasureSpec.makeMeasureSpec(
+                        mode == MeasureSpec.UNSPECIFIED ? cap : Math.min(size, cap),
+                        MeasureSpec.AT_MOST);
+                super.onMeasure(widthMeasureSpec, capped);
+            }
+        };
+        TextView b = popupLabel(act, bodyStr, 14f, fontScale, p.secondaryLabel, 0, true);
         b.setLineSpacing(p.px(2f), 1.0f);
-        b.setPadding(0, p.px(8f), 0, p.px(16f));
-        card.addView(b);
+        b.setPadding(0, p.px(8f), 0, p.px(8f));
+        bodyScroll.addView(b, new FrameLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP));
+        LinearLayout.LayoutParams bslp = new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP);
+        bslp.bottomMargin = p.px(10f);
+        card.addView(bodyScroll, bslp);
 
-        TextView ok = AppleHigUi.label(act, "Đóng", 15f, 0xFFFFFFFF, 1);
+        TextView ok = popupLabel(act, "Đóng", 15f, fontScale, 0xFFFFFFFF, 1, false);
+        ok.setSingleLine(true);
         ok.setGravity(Gravity.CENTER);
         ok.setPadding(p.px(12f), p.px(10f), p.px(12f), p.px(10f));
         GradientDrawable okBg = new GradientDrawable();
@@ -946,7 +1055,7 @@ public final class GBramsUpdater {
         if (win != null) {
             win.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
             DisplayMetrics dm = act.getResources().getDisplayMetrics();
-            win.setLayout(Math.min(dm.widthPixels - p.px(40f), p.px(330f)), WindowManager.LayoutParams.WRAP_CONTENT);
+            win.setLayout(computePopupWidthPx(dm.widthPixels, p.dp, fontScale), WindowManager.LayoutParams.WRAP_CONTENT);
         }
         dlg.show();
     }

@@ -1,12 +1,10 @@
 package com.bramsgboard.mod;
 
-import android.R;
 import android.animation.ValueAnimator;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.content.res.Resources;
 import android.graphics.Canvas;
-import android.graphics.Color;
 import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
@@ -29,7 +27,7 @@ import android.widget.TextView;
  * hairline separators, 29dp squircle icon badges, animated UISwitch, UISegmentedControl, and UITabBar.
  */
 public final class AppleHigUi {
-    public static final String GBRAMS_VERSION = "1.0.4";
+    public static final String GBRAMS_VERSION = "1.0.5";
     public static final int MATCH = -1;
     public static final int WRAP = -2;
 
@@ -64,7 +62,6 @@ public final class AppleHigUi {
     public static final String ICON_GAUGE = BramsLightsUi.PATH_GAUGE;
     public static final String ICON_HAND_TAP = BramsLightsUi.PATH_HAND_TAP;
     public static final String ICON_SPRING = BramsLightsUi.PATH_ARROWS_SPRING;
-    public static final String ICON_WARNING = BramsSoundUi.PATH_WARNING;
 
     public static final String ICON_KEYBOARD =
             "M224,56H32A24,24,0,0,0,8,80V176a24,24,0,0,0,24,24H224a24,24,0,0,0,24-24V80A24,24,0,0,0,224,56Zm8,120a8,8,0,0,1-8,8H32a8,8,0,0,1-8-8V80a8,8,0,0,1,8-8H224a8,8,0,0,1,8,8ZM64,104h16v16H64Zm32,0h16v16H96Zm32,0h16v16H128Zm32,0h16v16H160Zm32,0h16v16H192ZM48,132H64v16H48Zm32,0H176v16H80Zm112,0h16v16H192Z";

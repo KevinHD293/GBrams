@@ -5,11 +5,14 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
 import android.content.res.Resources;
+import android.graphics.RectF;
+import android.graphics.drawable.Drawable;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 
@@ -112,11 +115,88 @@ public final class LiquidBridge {
         if (subtreeRoot == null) return;
         try {
             clearStyledTree(subtreeRoot, 0);
-            Glass.generation++;
             if (inputView != null
                     && inputView.getTag(Glass.TAG_DONE) != null
                     && shouldAttachNow(inputView.isAttachedToWindow(), inputView.getWindowVisibility())) {
-                Glass.contrastChanged(inputView);
+                Object sig = inputView.getTag(Glass.TAG_SIG);
+                if (sig instanceof Runnable) {
+                    inputView.removeCallbacks((Runnable) sig);
+                    inputView.post((Runnable) sig);
+                } else {
+                    Glass.contrastChanged(inputView);
+                }
+            }
+        } catch (Throwable ignore) {}
+    }
+
+    /** Pure root-identity check: true when a popup view lives inside the main IME window's DecorView. */
+    public static boolean isSameWindowRootObj(Object popupRoot, Object imeDecorRoot, Object bodyRoot) {
+        if (popupRoot == null) return false;
+        return popupRoot == imeDecorRoot || popupRoot == bodyRoot;
+    }
+
+    /**
+     * Returns true when v is mounted inside Gboard's in-window overlay (same DecorView / SurfaceControl / ViewRootImpl
+     * as InputView), where mutating HonorGlass.window or ViewRootImpl BackgroundBlurDrawable per tap causes keyboard flicker.
+     */
+    public static boolean isInMainImeWindow(View v) {
+        if (v == null) return false;
+        try {
+            View popupRoot = v.getRootView();
+            if (popupRoot == null) return false;
+            Window win = GlassWindow.imeWindow != null ? GlassWindow.imeWindow.get() : null;
+            View imeDecor = win != null ? win.getDecorView() : null;
+            View bRoot = GlassBody.bodyRoot();
+            View bodyDecor = bRoot != null ? bRoot.getRootView() : null;
+            return isSameWindowRootObj(popupRoot, imeDecor, bodyDecor);
+        } catch (Throwable ignore) {
+            return false;
+        }
+    }
+
+    /** Safe Honor popup window blur wrapper: never clobbers the main IME keyboard SurfaceControl with a popup bubble rect. */
+    public static boolean popupWindow(
+            View view, Context ctx, boolean dark, boolean panel, boolean picker, RectF shape, float radius) {
+        if (isInMainImeWindow(view)) {
+            return true;
+        }
+        return HonorGlass.window(view, ctx, dark, panel, picker, shape, radius);
+    }
+
+    /** Safe Honor popup windowOff wrapper: never disables window blur on the main IME SurfaceControl when a popup closes. */
+    public static void popupWindowOff(View view) {
+        if (isInMainImeWindow(view)) {
+            return;
+        }
+        HonorGlass.windowOff(view);
+    }
+
+    /** Safe Universal popup blur wrapper: avoids per-keystroke BackgroundBlurDrawable churn on InputView's ViewRootImpl. */
+    public static Drawable createPopupBlur(View key, int radius, float cornerRadius) {
+        if (isInMainImeWindow(key)) {
+            return null;
+        }
+        return GlassBody.createBlur(key, radius, cornerRadius);
+    }
+
+    /** Prevents per-keystroke View.setRenderEffect FBO layer promotion/demotion flicker on Universal HWUI. */
+    public static boolean shouldUsePerKeyRenderEffect() {
+        return false;
+    }
+
+    /** Ignores finger/press-highlight luminance spikes over sampleKey while actively typing once Tint is initialized. */
+    public static boolean shouldIgnoreAdaptiveTintSample(boolean typingRecentlyOrDown, boolean alreadyInitialized) {
+        return typingRecentlyOrDown && alreadyInitialized;
+    }
+
+    /** Immediately strips stock inner keycap backgrounds when Gboard re-binds an already-glassed SoftKeyView. */
+    public static void onLiquidSoftKeyBound(View skv) {
+        if (skv == null) return;
+        try {
+            if (!Prefs.b(skv.getContext(), Prefs.GLASS_ON)) return;
+            Drawable bg = skv.getBackground();
+            if (isLiquidOwnedDrawable(bg)) {
+                GlassStyle.keyRefreshed(skv);
             }
         } catch (Throwable ignore) {}
     }

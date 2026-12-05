@@ -43,7 +43,6 @@ public final class BramsSound {
     public static final int KIND_MOD = 4;
     private static final String[] KIND_NAMES = {"letter", "space", "enter", "back", "mod"};
 
-    public static final int FX_CLIPBOARD = 0;
     public static final int FX_SWITCH = 1;
     public static final int FX_KEYCAP = 2;
     private static final String[] FX_NAMES = {"clipboard", "switch", "keycap"};
@@ -201,13 +200,6 @@ public final class BramsSound {
             }
         }
         return 0;
-    }
-
-    public static int activeSwitchColor(Context context) {
-        if (!initialized && context != null) {
-            syncPrefsFromStorage(context);
-        }
-        return PROFILE_COLORS[profileIndex(sWantedProfile)];
     }
 
     public static String currentProfile(Context context) {
@@ -538,10 +530,6 @@ public final class BramsSound {
                 ensureInit(context);
             }
         } catch (Throwable ignore) {}
-    }
-
-    public static void wakeAudioHal(Context context) {
-        // Intentional no-op in v1.0.1: avoids spinning silent FastMixer streams that keep Audio DSP awake!
     }
 
     public static int classifyKey(View view, int keyCode) {
