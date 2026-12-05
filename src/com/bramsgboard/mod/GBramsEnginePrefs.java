@@ -31,6 +31,8 @@ public final class GBramsEnginePrefs {
     // Exact Gboard preference keys from res/0CM.xml, res/OjD.xml, res/J_u.xml
     public static final String KEY_NUMBER_ROW = "enable_number_row";
     public static final String KEY_SUGGESTION_STRIP = "show_suggestion_strip";
+    public static final String KEY_SHOW_SUGGESTIONS = "show_suggestions";
+    public static final String PREF_HIDE_WORD_SUGGESTIONS = "brams_hide_word_suggestions";
     public static final String KEY_SECONDARY_DIGITS = "enable_secondary_digits";
     public static final String KEY_SECONDARY_SYMBOLS = "enable_secondary_symbols";
     public static final String KEY_LANG_SWITCH = "show_language_switch_key";
@@ -175,6 +177,36 @@ public final class GBramsEnginePrefs {
     // UNIFIED TWO-WAY SYNCHRONIZED PREFERENCES (ZERO GBOARD <-> BRAMS DRIFT!)
     // =========================================================================
 
+    /**
+     * Pure state mapper for "Ẩn gợi ý từ nhưng thanh công cụ vẫn hiện":
+     * @return boolean[]{show_suggestions, show_suggestion_strip}
+     */
+    public static boolean[] computeSuggestionFlags(boolean hideWords, boolean currentToolbarEnabled) {
+        return new boolean[]{!hideWords, hideWords ? true : currentToolbarEnabled};
+    }
+
+    public static boolean isHideWordSuggestions(Context ctx) {
+        if (ctx == null) return false;
+        SharedPreferences bsp = BramsPrefs.get(ctx);
+        if (bsp != null && bsp.contains(PREF_HIDE_WORD_SUGGESTIONS)) {
+            return bsp.getBoolean(PREF_HIDE_WORD_SUGGESTIONS, false);
+        }
+        return !getBool(ctx, KEY_SHOW_SUGGESTIONS, true);
+    }
+
+    public static void setHideWordSuggestions(Context ctx, boolean hideWords) {
+        if (ctx == null) return;
+        SharedPreferences bsp = BramsPrefs.get(ctx);
+        if (bsp != null) {
+            bsp.edit().putBoolean(PREF_HIDE_WORD_SUGGESTIONS, hideWords).apply();
+        }
+        boolean curStrip = getBool(ctx, KEY_SUGGESTION_STRIP, true);
+        boolean[] flags = computeSuggestionFlags(hideWords, curStrip);
+        putBool(ctx, KEY_SHOW_SUGGESTIONS, flags[0]);
+        putBool(ctx, KEY_SUGGESTION_STRIP, flags[1]);
+        BramsThemes.onAppearancePrefsChanged();
+    }
+
     public static boolean isDigitHintsUnified(Context ctx) {
         return BramsThemes.isDigitHints(ctx);
     }
@@ -251,18 +283,7 @@ public final class GBramsEnginePrefs {
     }
 
     public static void previewHapticTick(Context ctx, int ms) {
-        if (ctx == null) return;
-        try {
-            Vibrator vib = (Vibrator) ctx.getSystemService(Context.VIBRATOR_SERVICE);
-            if (vib != null && vib.hasVibrator()) {
-                long dur = ms <= 0 ? 14L : Math.max(5L, Math.min(80L, ms));
-                if (Build.VERSION.SDK_INT >= 26) {
-                    vib.vibrate(VibrationEffect.createOneShot(dur, VibrationEffect.DEFAULT_AMPLITUDE));
-                } else {
-                    vib.vibrate(dur);
-                }
-            }
-        } catch (Throwable ignore) {}
+        BramsHaptics.previewStrength(ctx, ms);
     }
 
     public static int getLongPressDelayMs(Context ctx) {

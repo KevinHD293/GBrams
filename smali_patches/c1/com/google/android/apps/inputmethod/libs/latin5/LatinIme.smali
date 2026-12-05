@@ -17860,6 +17860,17 @@
 .method protected o(Landroid/view/inputmethod/EditorInfo;)Z
     .registers 5
 
+    invoke-static {p0}, LBramsLatinBridge;->isWordSuggestionsHidden(Lcom/google/android/apps/inputmethod/libs/latin5/LatinIme;)Z
+
+    move-result v0
+
+    if-eqz v0, :brams_show_sugg_cont
+
+    const/4 v0, 0x0
+
+    return v0
+
+    :brams_show_sugg_cont
     .line 1
     iget-object v0, p0, Lcom/google/android/apps/inputmethod/libs/latin5/LatinIme;->F:Lcom/google/android/libraries/inputmethod/metadata/ImeDef;
 

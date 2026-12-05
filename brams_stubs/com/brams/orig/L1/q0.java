@@ -55,5 +55,16 @@ public final class q0 {
     public Integer g0;
     public int l() { return b; }
     public boolean k() { return false; }
-    public q0 p() { return this; }
+    public q0 p() {
+        q0 oled = new q0();
+        oled.a = true;
+        oled.b = 0xFF000000;
+        oled.e = this.e;
+        oled.k = this.k;
+        oled.n = this.n;
+        oled.p = this.p;
+        oled.r = this.r;
+        oled.v = 0xFF000000;
+        return oled;
+    }
 }

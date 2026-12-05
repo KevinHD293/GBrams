@@ -308,8 +308,8 @@ public final class TestCleanBrams {
                 + "and all v1.0.1 crash-fix & battery-saving invariants verified!");
 
         // 8. Verify v1.0.2 Apple HIG Design System, Unified 4-Tab Architecture & Zero-Overlap State Sync!
-        if (!"1.0.7".equals(AppleHigUi.GBRAMS_VERSION)) {
-            throw new AssertionError("Expected GBRAMS_VERSION 1.0.7, got " + AppleHigUi.GBRAMS_VERSION);
+        if (!"1.0.8".equals(AppleHigUi.GBRAMS_VERSION)) {
+            throw new AssertionError("Expected GBRAMS_VERSION 1.0.8, got " + AppleHigUi.GBRAMS_VERSION);
         }
         AppleHigUi.HigPalette lightHig = AppleHigUi.HigPalette.forColors(false, 1.0f);
         AppleHigUi.HigPalette darkHig = AppleHigUi.HigPalette.forColors(true, 1.0f);
@@ -884,9 +884,9 @@ public final class TestCleanBrams {
 
         System.out.println("PASS TestCleanBrams v1.0.4: Brams Bare-Switch Entrance Animation, Android 13-16 SubPage Back Navigation, Vietnamese Function Search, and Verbatim Brams Spacebar Swipe & 2D Hold-Trackpad verified!");
 
-        // 20. Verify v1.0.5+ Release — Version 1.0.7, Liquid Anti-Flicker Guards & Large-Font Update Popup Layout:
-        if (!"1.0.7".equals(AppleHigUi.GBRAMS_VERSION)) {
-            throw new AssertionError("Expected AppleHigUi.GBRAMS_VERSION == '1.0.7', got '" + AppleHigUi.GBRAMS_VERSION + "'");
+        // 20. Verify v1.0.5+ Release — Version 1.0.8, Liquid Anti-Flicker Guards & Large-Font Update Popup Layout:
+        if (!"1.0.8".equals(AppleHigUi.GBRAMS_VERSION)) {
+            throw new AssertionError("Expected AppleHigUi.GBRAMS_VERSION == '1.0.8', got '" + AppleHigUi.GBRAMS_VERSION + "'");
         }
 
         // 20a. Liquid anti-flicker guards:
@@ -1152,5 +1152,171 @@ public final class TestCleanBrams {
         }
 
         System.out.println("PASS TestCleanBrams v1.0.7: Spacebar Language Swipe + 2D Trackpad, Deterministic Emoji Key Identity, and Full 13-Mode RGB Lighting verified!");
+
+        // 23. Verify v1.0.8 Fixes:
+        // 23a. Hide word suggestions while keeping toolbar visible ("Ẩn gợi ý từ nhưng thanh công cụ vẫn hiện"):
+        if (!"show_suggestions".equals(GBramsEnginePrefs.KEY_SHOW_SUGGESTIONS)) {
+            throw new AssertionError("Expected KEY_SHOW_SUGGESTIONS == 'show_suggestions'");
+        }
+        boolean[] hideOnFlags = GBramsEnginePrefs.computeSuggestionFlags(true, false);
+        if (hideOnFlags[0] || !hideOnFlags[1]) {
+            throw new AssertionError("Enabling hideWordSuggestions must set show_suggestions=false AND keep show_suggestion_strip=true (toolbar visible)!");
+        }
+        boolean[] hideOffFlags = GBramsEnginePrefs.computeSuggestionFlags(false, true);
+        if (!hideOffFlags[0] || !hideOffFlags[1]) {
+            throw new AssertionError("Disabling hideWordSuggestions must restore show_suggestions=true while preserving toolbar!");
+        }
+        java.util.List<GBramsSearch.SearchItem> hideSearchHits =
+                GBramsSearch.search(GBramsSearch.buildCatalog(null), "an goi y tu");
+        if (hideSearchHits.isEmpty()
+                || !"hide_word_suggestions".equals(hideSearchHits.get(0).id)
+                || !hideSearchHits.get(0).isToggle()) {
+            throw new AssertionError("GBramsSearch must index 'hide_word_suggestions' toggle at top for 'an goi y tu'!");
+        }
+
+        // 23b. Live Translate frame color sync across ALL 236 Brams themes x 3 modes (708 palettes):
+        if (!BramsThemes.isTranslateBoxView(0x7f0b29e0, null)
+                || !BramsThemes.isTranslateBoxView(0, ".translate.queryholder.panel.v2")
+                || !BramsThemes.isTranslateBoxView(0x7f0b29e4, null)
+                || BramsThemes.isTranslateBoxView(0x7f0b05bf, ".icon.for-header-icon")) {
+            throw new AssertionError("BramsThemes.isTranslateBoxView detection failed!");
+        }
+        if (!BramsThemes.isTranslateLanguagePill(0x7f0b29e8, null)
+                || !BramsThemes.isTranslateLanguagePill(0x7f0b29eb, null)
+                || BramsThemes.isTranslateLanguagePill(0x7f0b05bf, null)) {
+            throw new AssertionError("BramsThemes.isTranslateLanguagePill detection failed!");
+        }
+        String[] testModes = {"light", "dark", "amoled"};
+        for (int ti = 0; ti < BramsThemeCatalog.COUNT; ti++) {
+            String tid = BramsThemeCatalog.IDS[ti];
+            for (String tm : testModes) {
+                com.brams.orig.L1.q0 tPal = BramsThemes.resolvePalettePure(tid, tm, "dark".equals(tm));
+                int boxFill = BramsThemes.resolveTranslateBoxFillColor(tPal);
+                int boxTxt = BramsThemes.resolveTranslateBoxTextColor(tPal, boxFill);
+                int boxHint = BramsThemes.resolveTranslateHintColor(boxTxt, boxFill);
+                int strokeIdle = BramsThemes.resolveTranslateBoxStrokeColor(tPal, boxFill, false);
+                int strokeAct = BramsThemes.resolveTranslateBoxStrokeColor(tPal, boxFill, true);
+                float cr = BramsThemes.contrastRatio(boxTxt, boxFill);
+                if (cr < 4.5f) {
+                    throw new AssertionError("Translate box text contrast too low (" + cr + ") on theme " + tid + "/" + tm);
+                }
+                if ("dark".equals(tm) && boxFill == 0xFFFFFFFF) {
+                    throw new AssertionError("Dark theme " + tid + " must NEVER render a harsh #FFFFFFFF white translate box!");
+                }
+                if ("light".equals(tm) && boxFill == 0xFF000000) {
+                    throw new AssertionError("Light theme " + tid + " must NEVER render a harsh #FF000000 black translate box!");
+                }
+                if ((boxHint >>> 24) != 0xFF || (strokeIdle >>> 24) != 0xFF || (strokeAct >>> 24) != 0xFF) {
+                    throw new AssertionError("Translate colors must be opaque ARGB on " + tid + "/" + tm);
+                }
+            }
+        }
+
+        // 23c. Emoji key complete recognition (OPEN_EXTENSION -10058, POLICY_TRANSPARENCY, icon res 0x7f080572/0x7f0804a1) & icon centering:
+        if (!"emoji".equals(BramsPrefs.resolveSpecialKeyRoleWithIcon(
+                -10058,
+                "com.google.android.apps.inputmethod.libs.expression.extension.IEmojiOrGifExtension",
+                0,
+                "key_pos_switch_to_symbol",
+                "",
+                "",
+                true))
+                || !"emoji".equals(BramsPrefs.resolveSpecialKeyRoleWithIcon(
+                -10108, "policy_emoji", 0x7f080572, "key_pos_switch_to_smiley", "", "", true))
+                || !"emoji".equals(BramsPrefs.resolveSpecialKeyRoleWithIcon(
+                0, null, 0x7f080572, "key_pos_switch_to_symbol", "", "", true))
+                || !"emoji".equals(BramsPrefs.resolveSpecialKeyRoleWithIcon(
+                0, null, 0x7f0804a1, "a02", "", "", true))
+                || !"language".equals(BramsPrefs.resolveSpecialKeyRoleWithIcon(
+                0, null, 0x7f0805b8, "key_pos_switch_to_next_language", "", "", true))
+                || BramsPrefs.resolveSpecialKeyRoleWithIcon(
+                -10058,
+                "com.google.android.apps.inputmethod.libs.translate.ITranslateExtension",
+                0,
+                "key_pos_header_translate",
+                "translate",
+                "",
+                true) != null) {
+            throw new AssertionError("BramsPrefs.resolveSpecialKeyRoleWithIcon failed on OPEN_EXTENSION / icon res IDs!");
+        }
+        float[] iconOff = BramsThemes.computeCapFaceIconOffset(10f, 12f, 90f, 112f, 8f, 18f, 84f, 88f, 0f);
+        // cap center = (50, 62), icon center = (8 + 42, 18 + 44) = (50, 62) -> (0, 0); if icon shifted down by +6px -> dy = -6f!
+        if (Math.abs(iconOff[0]) > 0.01f || Math.abs(iconOff[1]) > 0.01f) {
+            throw new AssertionError("Centered icon must have 0 offset!");
+        }
+        float[] shiftedOff = BramsThemes.computeCapFaceIconOffset(10f, 12f, 90f, 112f, 14f, 24f, 84f, 88f, 1.5f);
+        // cap face center = (50, 60.5), icon center = (56, 68) -> dx = -6.0, dy = -7.5!
+        if (Math.abs(shiftedOff[0] - (-6.0f)) > 0.01f || Math.abs(shiftedOff[1] - (-7.5f)) > 0.01f) {
+            throw new AssertionError("computeCapFaceIconOffset failed to recenter shifted icon: " + shiftedOff[0] + ", " + shiftedOff[1]);
+        }
+
+        // 23d. Verbatim Brams Haptic Engine (L1.C0220d0 curves, switch profile shaping, gentle spacebar ticks):
+        if (BramsHaptics.DEFAULT_STRENGTH != 25) {
+            throw new AssertionError("Brams default haptic strength must be 25!");
+        }
+        if (BramsHaptics.resolveEffectiveStrength(false, 50) != 0
+                || BramsHaptics.resolveEffectiveStrength(true, 0) != 25
+                || BramsHaptics.resolveEffectiveStrength(true, -1) != 25
+                || BramsHaptics.resolveEffectiveStrength(true, 64) != 64) {
+            throw new AssertionError("BramsHaptics.resolveEffectiveStrength failed!");
+        }
+        if (Math.abs(BramsHaptics.profileDurationFactor("cherry") - 0.8f) > 0.001f
+                || Math.abs(BramsHaptics.profileDurationFactor("thock") - 1.25f) > 0.001f
+                || Math.abs(BramsHaptics.profileDurationFactor("pebble") - 1.0f) > 0.001f) {
+            throw new AssertionError("BramsHaptics.profileDurationFactor mismatch!");
+        }
+        if (BramsHaptics.computeCursorMoveStrength(25) != 10
+                || BramsHaptics.computeLanguageSwipeStrength(25) != 15
+                || Math.abs(BramsHaptics.computePrimitiveScale(10, 1.0f) - 0.28f) > 0.001f
+                || Math.abs(BramsHaptics.computePrimitiveScale(25, 1.0f) - 0.40f) > 0.001f) {
+            throw new AssertionError("BramsHaptics cursor/key scale curves mismatch L1.C0220d0!");
+        }
+        if (BramsHaptics.computeOneShotDurationMs(10, 0L, 1.0f, 1.0f, false) != 9L
+                || BramsHaptics.computeOneShotAmplitude(10, 1.0f, false) != 52) {
+            throw new AssertionError("BramsHaptics fallback OneShot duration/amplitude mismatch L1.C0220d0!");
+        }
+
+        // 23e. Spacebar cursor scrub to start-of-line: bottom-row re-clutch protects '.' & 'Enter', and suggestion strip stays alive!
+        if (BramsSpacebarController.shouldClearSuggestionsOnCursorMove(false)
+                || !BramsSpacebarController.shouldClearSuggestionsOnCursorMove(true)) {
+            throw new AssertionError("Swiping spacebar must NEVER hide active word suggestions unless hideWordSuggestions is enabled!");
+        }
+        BramsSpacebarController.GestureEngine reclutchGe = new BramsSpacebarController.GestureEngine();
+        reclutchGe.onSpaceDown(0, 600f, 1800f, 3.0f, BramsSpacebarController.SWIPE_MODE_CURSOR);
+        reclutchGe.onPointerMove(0, 540f, 1800f); // enters quickSwipe
+        reclutchGe.onPointerMove(0, 408f, 1800f); // -4 steps
+        BramsSpacebarController.ReleaseOutcome firstRel = reclutchGe.onPointerUp(0, 1000L);
+        if (!firstRel.wasQuickSwipe) {
+            throw new AssertionError("Expected first spacebar swipe to record quickSwipe!");
+        }
+        // Within 950ms re-clutch window, user places thumb on '.' or 'Enter' and TAPS -> must NOT consume (types '.' or 'Enter' normally!):
+        if (!reclutchGe.onReclutchCandidateDown(1, 920f, 1800f, 3.0f, 1400L)) {
+            throw new AssertionError("Expected bottom-row '.' / 'Enter' touch within 950ms to arm re-clutch continuation!");
+        }
+        reclutchGe.onPointerMove(1, 916f, 1802f); // tiny 4px jitter < 42px slop
+        BramsSpacebarController.ReleaseOutcome tapDotRel = reclutchGe.onPointerUp(1, 1500L);
+        if (tapDotRel.consumeEvent) {
+            throw new AssertionError("Normal tap on '.' or 'Enter' after cursor move must NOT be consumed!");
+        }
+        // Now re-run: swipe spacebar, lift at t=2000, re-clutch onto '.' / 'Enter' at t=2350 and SWIPE LEFT -> must cancel '.' / 'Enter' and scrub cursor!
+        reclutchGe.onSpaceDown(0, 600f, 1800f, 3.0f, BramsSpacebarController.SWIPE_MODE_CURSOR);
+        reclutchGe.onPointerMove(0, 540f, 1800f);
+        reclutchGe.onPointerUp(0, 2000L);
+        reclutchGe.onReclutchCandidateDown(2, 950f, 1800f, 3.0f, 2350L);
+        BramsSpacebarController.MoveOutcome reclutchSwipe = reclutchGe.onPointerMove(2, 895f, 1802f); // -55px > 42px slop!
+        if (!reclutchSwipe.consumeEvent || !reclutchSwipe.enteredQuickSwipe || !reclutchSwipe.cancelDownstreamOnce) {
+            throw new AssertionError("Horizontal swipe starting on '.' / 'Enter' during re-clutch must cancel key press and continue cursor scrub!");
+        }
+        BramsSpacebarController.MoveOutcome reclutchSteps = reclutchGe.onPointerMove(2, 763f, 1802f); // -132px -> -4 steps toward line start!
+        if (reclutchSteps.stepsX != -4) {
+            throw new AssertionError("Expected -4 cursor steps toward line start on re-clutch, got " + reclutchSteps.stepsX);
+        }
+        reclutchGe.onPointerUp(2, 2600L);
+        // After 950ms expires (t = 3700 > 2600 + 950), touching '.' / 'Enter' must NOT arm re-clutch!
+        if (reclutchGe.onReclutchCandidateDown(3, 950f, 1800f, 3.0f, 3700L)) {
+            throw new AssertionError("Re-clutch window must expire after 950ms!");
+        }
+
+        System.out.println("PASS TestCleanBrams v1.0.8: Hide Word Suggestions (Keep Toolbar), Live Translate Theme Sync (708 Palettes), Emoji Key Alignment, Brams Haptics Engine, and Spacebar Start-of-Line Scrub Protection verified!");
     }
 }

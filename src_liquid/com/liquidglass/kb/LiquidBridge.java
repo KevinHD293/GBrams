@@ -205,6 +205,12 @@ public final class LiquidBridge {
         if (v == null || depth > 14) return;
         Glass.styled.remove(v);
         GlassGeometry.resetHints(v);
+        if (v instanceof android.widget.ImageView) {
+            if (v.getTranslationX() != 0f) v.setTranslationX(0f);
+            if (v.getTranslationY() != 0f) v.setTranslationY(0f);
+            if (v.getScaleX() != 1f) v.setScaleX(1f);
+            if (v.getScaleY() != 1f) v.setScaleY(1f);
+        }
         if (v instanceof ViewGroup) {
             ViewGroup vg = (ViewGroup) v;
             for (int i = 0, n = vg.getChildCount(); i < n; i++) {

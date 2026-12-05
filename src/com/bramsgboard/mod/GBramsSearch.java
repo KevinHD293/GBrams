@@ -530,6 +530,17 @@ public final class GBramsSearch {
                 null, toTab3));
 
         list.add(new SearchItem(
+                "hide_word_suggestions", AppleHigUi.IOS_INDIGO, AppleHigUi.ICON_MAGIC,
+                "Ẩn gợi ý từ (Giữ thanh công cụ)",
+                "Bàn phím › Bố cục & Ký hiệu trên phím",
+                "an goi y tu hide word suggestions giu thanh cong cu tat tu goi y",
+                new BoolBinding() {
+                    @Override public boolean get(Context c) { return GBramsEnginePrefs.isHideWordSuggestions(c); }
+                    @Override public void set(Context c, boolean v) { GBramsEnginePrefs.setHideWordSuggestions(c, v); }
+                },
+                null, toTab3));
+
+        list.add(new SearchItem(
                 "digit_hints", AppleHigUi.IOS_ORANGE, AppleHigUi.ICON_HAND_TAP,
                 "Nhấn giữ phím để nhập số",
                 "Bàn phím › Bố cục & Ký hiệu trên phím",

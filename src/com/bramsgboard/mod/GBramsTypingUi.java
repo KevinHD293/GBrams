@@ -79,7 +79,7 @@ public final class GBramsTypingUi {
                     }
                 });
 
-        AppleHigUi.addSwitchRow(
+        final AppleHigUi.HigSwitchView stripSw = AppleHigUi.addSwitchRow(
                 p, layoutCard, AppleHigUi.IOS_CYAN, AppleHigUi.ICON_SPARKLE,
                 "Thanh gợi ý & Công cụ",
                 null,
@@ -88,6 +88,21 @@ public final class GBramsTypingUi {
                     @Override
                     public void onToggle(boolean checked) {
                         GBramsEnginePrefs.putBool(ctx, GBramsEnginePrefs.KEY_SUGGESTION_STRIP, checked);
+                    }
+                });
+
+        AppleHigUi.addSwitchRow(
+                p, layoutCard, AppleHigUi.IOS_INDIGO, AppleHigUi.ICON_MAGIC,
+                "Ẩn gợi ý từ",
+                "Giữ nguyên thanh công cụ truy cập nhanh phía trên",
+                GBramsEnginePrefs.isHideWordSuggestions(ctx),
+                new AppleHigUi.ToggleListener() {
+                    @Override
+                    public void onToggle(boolean checked) {
+                        GBramsEnginePrefs.setHideWordSuggestions(ctx, checked);
+                        if (checked && stripSw != null) {
+                            stripSw.setChecked(true, true);
+                        }
                     }
                 });
 

@@ -243,6 +243,7 @@ for req_cls in (
     "Lcom/bramsgboard/mod/BramsThemeCatalog;",
     "Lcom/bramsgboard/mod/BramsThemes;",
     "Lcom/bramsgboard/mod/BramsEffects;",
+    "Lcom/bramsgboard/mod/BramsHaptics;",
     "Lcom/bramsgboard/mod/BramsSound;",
     "Lcom/bramsgboard/mod/BramsHook;",
     "Lcom/bramsgboard/mod/BramsSettingsActivity;",

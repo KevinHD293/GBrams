@@ -5,11 +5,13 @@ import com.bramsgboard.mod.BramsHook;
 import com.bramsgboard.mod.BramsSound;
 import com.bramsgboard.mod.BramsTelex;
 import com.bramsgboard.mod.BramsThemes;
+import com.bramsgboard.mod.GBramsEnginePrefs;
 import com.google.android.apps.inputmethod.libs.latin5.LatinIme;
 import com.google.android.libraries.inputmethod.metadata.ImeDef;
 import com.google.android.libraries.inputmethod.metadata.KeyboardGroupDef;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
+import java.util.Collections;
 
 /**
  * Default-package static bridge connecting Gboard's LatinIme (in classes.dex) to
@@ -25,8 +27,22 @@ public final class BramsLatinBridge {
             finishComposingAndHideCandidates();
         }
     };
+    private static final Runnable CURSOR_COMPOSING_COMMITTER = new Runnable() {
+        @Override
+        public void run() {
+            commitComposingKeepSuggestions();
+        }
+    };
 
     private BramsLatinBridge() {}
+
+    public static boolean isWordSuggestionsHidden(LatinIme ime) {
+        try {
+            return ime != null && GBramsEnginePrefs.isHideWordSuggestions(ime.C);
+        } catch (Throwable ignore) {
+            return false;
+        }
+    }
 
     public static boolean isTelexActive(LatinIme ime) {
         if (ime == null || ime.f) return false;
@@ -65,6 +81,11 @@ public final class BramsLatinBridge {
         try {
             sActiveImeRef = ime != null ? new WeakReference<LatinIme>(ime) : null;
             BramsHook.setComposingFinisher(COMPOSING_FINISHER);
+            BramsHook.setComposingCommitOnlyFinisher(CURSOR_COMPOSING_COMMITTER);
+            if (ime != null && ime.E != null && isWordSuggestionsHidden(ime)) {
+                ime.E.a(Collections.emptyList(), null, false);
+                ime.E.w(false);
+            }
             EditorInfo effEi = ei != null ? ei : (ime != null ? ime.H : null);
             BramsThemes.setPasswordField(BramsThemes.isPasswordEditorInfo(effEi));
             BramsThemes.onKeyboardActivated();
@@ -100,6 +121,32 @@ public final class BramsLatinBridge {
         } catch (Throwable ignore) {}
     }
 
+    /**
+     * Commits only an active Telex inline composition at the start of a spacebar cursor gesture
+     * WITHOUT wiping Gboard's active suggestion strip (unless "Ẩn gợi ý từ" is enabled).
+     */
+    public static void commitComposingKeepSuggestions() {
+        LatinIme ime = sActiveImeRef != null ? sActiveImeRef.get() : null;
+        if (ime == null) return;
+        try {
+            boolean hide = isWordSuggestionsHidden(ime);
+            if (TELEX.isComposing()) {
+                TELEX.reset();
+                if (ime.E != null) {
+                    ime.E.b();
+                    ime.E.j();
+                    if (hide) {
+                        ime.E.w(false);
+                    }
+                    ime.E.i();
+                }
+            } else if (hide && ime.E != null) {
+                ime.E.a(Collections.emptyList(), null, false);
+                ime.E.w(false);
+            }
+        } catch (Throwable ignore) {}
+    }
+
     public static void onFinishComposing(LatinIme ime) {
         if (TELEX.isComposing()) {
             TELEX.reset();
@@ -127,6 +174,11 @@ public final class BramsLatinBridge {
 
     public static boolean onRequestCandidates(LatinIme ime, int count) {
         try {
+            if (ime != null && ime.E != null && isWordSuggestionsHidden(ime)) {
+                ime.E.a(Collections.emptyList(), null, false);
+                ime.E.w(false);
+                return true;
+            }
             if (ime == null || ime.E == null || !isTelexActive(ime) || !TELEX.isComposing()) {
                 return false;
             }
@@ -215,7 +267,7 @@ public final class BramsLatinBridge {
                     ime.E.w(false);
                     ime.C(true, gae.a, 4);
                 } else {
-                    ime.E.w(true);
+                    ime.E.w(!isWordSuggestionsHidden(ime));
                 }
                 ime.E.i();
                 return true;
@@ -244,7 +296,7 @@ public final class BramsLatinBridge {
                         ime.y.y(1, true);
                         ime.y.h();
                     }
-                    ime.E.w(true);
+                    ime.E.w(!isWordSuggestionsHidden(ime));
                     ime.E.i();
                     return true;
                 }

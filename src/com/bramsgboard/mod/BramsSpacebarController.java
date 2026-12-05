@@ -3,17 +3,14 @@ package com.bramsgboard.mod;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.inputmethodservice.InputMethodService;
-import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
-import android.os.VibrationEffect;
-import android.os.Vibrator;
-import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
+import dev.jason.gboardpatches.extension.spacebargesture.GboardSpacebarCursorSender;
 import dev.jason.gboardpatches.extension.spacebargesture.GboardSpacebarGestureSettings;
 import dev.jason.gboardpatches.extension.spacebargesture.GboardSpacebarGestureState;
 import dev.jason.gboardpatches.extension.spacebargesture.GboardSpacebarLanguageNavigator;
@@ -48,6 +45,7 @@ public final class BramsSpacebarController {
     };
 
     public static final long HOLD_TIMEOUT_MS = 350L;
+    public static final long RECLUTCH_WINDOW_MS = 950L;
     public static final float QUICK_SWIPE_SLOP_DP = 14.0f;
     public static final float LANGUAGE_SWIPE_SLOP_DP = 16.0f;
     public static final float LANGUAGE_DOMINANCE_RATIO = 1.25f;
@@ -126,9 +124,11 @@ public final class BramsSpacebarController {
         private float dp = 3.0f;
         private String swipeMode = SWIPE_MODE_LANGUAGE;
         private boolean pendingHold;
+        private boolean reclutchCandidate;
         private boolean quickSwipe;
         private boolean languageSwipe;
         private boolean holdTrackpad;
+        private long lastCursorScrubUpMs = -10_000L;
 
         public void onSpaceDown(int pointerId, float x, float y, float density) {
             onSpaceDown(pointerId, x, y, density, SWIPE_MODE_LANGUAGE);
@@ -143,12 +143,45 @@ public final class BramsSpacebarController {
             this.dp = density > 0.25f ? density : 3.0f;
             this.swipeMode = normalizeSwipeMode(mode);
             this.pendingHold = !SWIPE_MODE_OFF.equals(this.swipeMode);
+            this.reclutchCandidate = false;
             this.quickSwipe = false;
             this.languageSwipe = false;
             this.holdTrackpad = false;
         }
 
+        /**
+         * Arms multi-swipe re-clutch continuation when user lifts from spacebar cursor scrub and
+         * immediately places thumb back down on bottom-row '.' / ',' / 'Enter' within 950ms to
+         * continue scrubbing toward start-of-line (while normal taps on '.' / 'Enter' pass straight through!).
+         */
+        public boolean onReclutchCandidateDown(
+                int pointerId, float x, float y, float density, long nowUptimeMs) {
+            if (lastCursorScrubUpMs < 0L
+                    || nowUptimeMs < lastCursorScrubUpMs
+                    || (nowUptimeMs - lastCursorScrubUpMs) > RECLUTCH_WINDOW_MS) {
+                return false;
+            }
+            this.activePid = pointerId;
+            this.downX = x;
+            this.downY = y;
+            this.anchorX = x;
+            this.anchorY = y;
+            this.dp = density > 0.25f ? density : 3.0f;
+            this.swipeMode = SWIPE_MODE_CURSOR;
+            this.pendingHold = false;
+            this.reclutchCandidate = true;
+            this.quickSwipe = false;
+            this.languageSwipe = false;
+            this.holdTrackpad = false;
+            return true;
+        }
+
         public boolean onOtherKeyPointerDown() {
+            lastCursorScrubUpMs = -10_000L;
+            if (activePid != -1 && reclutchCandidate && !quickSwipe) {
+                reset();
+                return false;
+            }
             if (activePid != -1 && pendingHold && !quickSwipe && !languageSwipe && !holdTrackpad) {
                 pendingHold = false;
                 return true;
@@ -215,13 +248,20 @@ public final class BramsSpacebarController {
 
             float slopPx = QUICK_SWIPE_SLOP_DP * dp;
             if (!quickSwipe) {
-                if (Math.abs(x - downX) > slopPx) {
+                float absDx = Math.abs(x - downX);
+                float absDy = Math.abs(y - downY);
+                if (reclutchCandidate && absDy > VERTICAL_ESCAPE_SLOP_DP * dp) {
+                    reset();
+                    return MoveOutcome.NONE;
+                }
+                if (absDx > slopPx && (!reclutchCandidate || absDx >= 1.25f * absDy)) {
                     quickSwipe = true;
+                    reclutchCandidate = false;
                     pendingHold = false;
                     anchorX = x;
                     return new MoveOutcome(true, true, true, true, 0, 0, 0);
                 }
-                if (pendingHold && Math.abs(y - downY) > VERTICAL_ESCAPE_SLOP_DP * dp) {
+                if (pendingHold && absDy > VERTICAL_ESCAPE_SLOP_DP * dp) {
                     pendingHold = false;
                     return new MoveOutcome(false, false, false, true, 0, 0, 0);
                 }
@@ -237,12 +277,19 @@ public final class BramsSpacebarController {
         }
 
         public ReleaseOutcome onPointerUp(int pointerId) {
+            return onPointerUp(pointerId, -1L);
+        }
+
+        public ReleaseOutcome onPointerUp(int pointerId, long nowUptimeMs) {
             if (activePid == -1 || pointerId != activePid) {
                 return ReleaseOutcome.NONE;
             }
             boolean qs = quickSwipe;
             boolean ht = holdTrackpad;
             boolean ls = languageSwipe;
+            if ((qs || ht) && nowUptimeMs >= 0L) {
+                lastCursorScrubUpMs = nowUptimeMs;
+            }
             reset();
             return new ReleaseOutcome(qs || ht || ls, qs, ht, ls);
         }
@@ -270,6 +317,7 @@ public final class BramsSpacebarController {
         public void reset() {
             activePid = -1;
             pendingHold = false;
+            reclutchCandidate = false;
             quickSwipe = false;
             languageSwipe = false;
             holdTrackpad = false;
@@ -282,6 +330,9 @@ public final class BramsSpacebarController {
     private static volatile Handler sMainHandler;
     private static WeakReference<View> sDownInputViewRef;
     private static boolean sDispatchingDownstreamCancel = false;
+    private static long sActiveDownTimeMs = 0L;
+    private static float sLastTouchX = 0f;
+    private static float sLastTouchY = 0f;
 
     private static final Runnable HOLD_RUNNABLE = new Runnable() {
         @Override
@@ -295,10 +346,10 @@ public final class BramsSpacebarController {
             if (iv != null) {
                 dispatchDownstreamCancel(iv);
             }
-            BramsHook.finishComposingForSpacebar();
             Context ctx = iv != null ? iv.getContext() : null;
+            prepareCursorMoveSession(ctx);
             if (ctx != null) {
-                playHoldActivationHaptic(ctx);
+                BramsHaptics.playHoldActivationPulse(ctx, iv);
                 if (!BramsThemes.isLiquidEngine(ctx)) {
                     BramsThemes.setSpaceTrackpadActive(iv, true);
                 }
@@ -394,13 +445,38 @@ public final class BramsSpacebarController {
         }
     }
 
+    public static boolean shouldClearSuggestionsOnCursorMove(boolean hideWordSuggestions) {
+        return hideWordSuggestions;
+    }
+
+    private static void prepareCursorMoveSession(Context ctx) {
+        boolean hideWords = ctx != null && GBramsEnginePrefs.isHideWordSuggestions(ctx);
+        if (shouldClearSuggestionsOnCursorMove(hideWords)) {
+            BramsHook.finishComposingForSpacebar();
+            InputMethodService ims = BramsHook.resolveIms(ctx);
+            if (ims != null) {
+                try {
+                    GboardSpacebarCursorSender.finishComposingText(ims.getCurrentInputConnection());
+                } catch (Throwable ignore) {}
+            }
+        } else {
+            BramsHook.commitComposingOnlyForCursorMove();
+        }
+    }
+
     private static void dispatchDownstreamCancel(View inputView) {
         if (inputView == null || sDispatchingDownstreamCancel) return;
         long now = SystemClock.uptimeMillis();
-        MotionEvent cancelEv = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, 0f, 0f, 0);
+        long downTime = sActiveDownTimeMs > 0L ? sActiveDownTimeMs : now;
+        MotionEvent cancelEv = MotionEvent.obtain(
+                downTime, now, MotionEvent.ACTION_CANCEL, sLastTouchX, sLastTouchY, 0);
         try {
             sDispatchingDownstreamCancel = true;
             inputView.dispatchTouchEvent(cancelEv);
+            BramsSound.onAllPointersCancel();
+            if (!BramsThemes.isLiquidEngine(inputView.getContext())) {
+                BramsThemes.onKeyTouchCancelAll(inputView);
+            }
         } catch (Throwable ignore) {
         } finally {
             sDispatchingDownstreamCancel = false;
@@ -409,6 +485,11 @@ public final class BramsSpacebarController {
     }
 
     public static void onSpacePointerDown(View inputView, int pointerId, float x, float y) {
+        onSpacePointerDown(inputView, SystemClock.uptimeMillis(), pointerId, x, y);
+    }
+
+    public static void onSpacePointerDown(
+            View inputView, long downTimeMs, int pointerId, float x, float y) {
         if (inputView == null) return;
         Context ctx = inputView.getContext();
         String mode = getSwipeMode(ctx);
@@ -418,8 +499,31 @@ public final class BramsSpacebarController {
                 ? ctx.getResources().getDisplayMetrics().density
                 : 3.0f;
         sDownInputViewRef = new WeakReference<View>(inputView);
+        sActiveDownTimeMs = downTimeMs;
+        sLastTouchX = x;
+        sLastTouchY = y;
         ENGINE.onSpaceDown(pointerId, x, y, dp, mode);
         mainHandler().postDelayed(HOLD_RUNNABLE, HOLD_TIMEOUT_MS);
+    }
+
+    public static boolean onReclutchKeyPointerDown(
+            View inputView, long downTimeMs, int pointerId, float x, float y) {
+        if (inputView == null) return false;
+        Context ctx = inputView.getContext();
+        if (!isEnabled(ctx)) return false;
+        float dp = ctx != null && ctx.getResources() != null
+                ? ctx.getResources().getDisplayMetrics().density
+                : 3.0f;
+        long now = SystemClock.uptimeMillis();
+        if (!ENGINE.onReclutchCandidateDown(pointerId, x, y, dp, now)) {
+            return false;
+        }
+        cancelHoldTimer();
+        sDownInputViewRef = new WeakReference<View>(inputView);
+        sActiveDownTimeMs = downTimeMs;
+        sLastTouchX = x;
+        sLastTouchY = y;
+        return true;
     }
 
     public static void onNonSpacePointerDown() {
@@ -439,6 +543,8 @@ public final class BramsSpacebarController {
         }
         float x = ev.getX(pIdx);
         float y = ev.getY(pIdx);
+        sLastTouchX = x;
+        sLastTouchY = y;
         MoveOutcome out = ENGINE.onPointerMove(activePid, x, y);
         if (out.cancelledPendingHold) {
             cancelHoldTimer();
@@ -452,13 +558,14 @@ public final class BramsSpacebarController {
             }
             boolean switched = ctx != null && switchLanguageBySwipe(ctx, out.languageStep);
             if (switched) {
-                playHoldActivationHaptic(ctx);
+                BramsHaptics.playLanguageSwipePulse(ctx);
                 BramsThemes.onAppearancePrefsChanged();
                 mainHandler().removeCallbacks(POST_LANG_SWITCH_SYNC);
                 mainHandler().postDelayed(POST_LANG_SWITCH_SYNC, 65L);
             } else {
                 // Single active language -> seamlessly downgrade into Brams 1D scrolling ruler cursor!
                 ENGINE.downgradeLanguageSwipeToCursor(x);
+                prepareCursorMoveSession(ctx);
                 if (!liquid) {
                     BramsThemes.setSpaceRulerState(inputView, true, x);
                 }
@@ -471,6 +578,7 @@ public final class BramsSpacebarController {
             if (out.cancelDownstreamOnce && inputView != null) {
                 dispatchDownstreamCancel(inputView);
             }
+            prepareCursorMoveSession(ctx);
             if (!liquid) {
                 BramsThemes.setSpaceRulerState(inputView, true, x);
             }
@@ -493,7 +601,7 @@ public final class BramsSpacebarController {
         }
         cancelHoldTimer();
         BramsThemes.setLockedSpaceGesturePointer(-1);
-        ReleaseOutcome rel = ENGINE.onPointerUp(pointerId);
+        ReleaseOutcome rel = ENGINE.onPointerUp(pointerId, SystemClock.uptimeMillis());
         if (!liquid) {
             if (rel.wasHoldTrackpad) {
                 BramsThemes.setSpaceTrackpadActive(inputView, false);
@@ -578,142 +686,55 @@ public final class BramsSpacebarController {
 
     private static void moveCursorHorizontal(Context ctx, int steps) {
         if (steps == 0) return;
-        playStepTickHaptic(ctx);
-        BramsHook.finishComposingForSpacebar();
+        BramsHaptics.playCursorStepTick(ctx);
 
         InputMethodService ims = BramsHook.resolveIms(ctx);
         if (ims == null) return;
         InputConnection ic = null;
         try {
             ic = ims.getCurrentInputConnection();
-            if (ic != null) ic.finishComposingText();
         } catch (Throwable ignore) {}
+        if (ic == null) return;
 
-        CharSequence before24 = null;
-        CharSequence after24 = null;
-        if (ic != null) {
-            try {
-                before24 = ic.getTextBeforeCursor(24, 0);
-                after24 = ic.getTextAfterCursor(24, 0);
-            } catch (Throwable ignore) {}
+        if (shouldClearSuggestionsOnCursorMove(GBramsEnginePrefs.isHideWordSuggestions(ctx))) {
+            GboardSpacebarCursorSender.finishComposingText(ic);
         }
-        boolean rtl = isRtlContext(before24, after24);
-        int keyCode = (steps < 0) ? KeyEvent.KEYCODE_DPAD_LEFT : KeyEvent.KEYCODE_DPAD_RIGHT;
-        boolean towardLogicalStart = (steps < 0) != rtl;
-        int count = Math.min(32, Math.abs(steps));
 
-        for (int i = 0; i < count; i++) {
-            if (ic != null) {
-                try {
-                    CharSequence probe = towardLogicalStart
-                            ? ic.getTextBeforeCursor(1, 0)
-                            : ic.getTextAfterCursor(1, 0);
-                    if (probe != null && probe.length() == 0) {
-                        break;
-                    }
-                } catch (Throwable ignore) {}
-            }
-            try {
-                ims.sendDownUpKeyEvents(keyCode);
-            } catch (Throwable ignore) {
+        int remaining = Math.max(-32, Math.min(32, steps));
+        while (remaining != 0) {
+            int chunk = Math.max(-6, Math.min(6, remaining));
+            if (!GboardSpacebarCursorSender.sendHorizontalSteps(ic, chunk)) {
                 break;
             }
+            remaining -= chunk;
         }
     }
 
     private static void moveCursorVertical(Context ctx, int dySteps) {
         if (dySteps == 0) return;
-        BramsHook.finishComposingForSpacebar();
+        BramsHaptics.playCursorStepTick(ctx);
 
         InputMethodService ims = BramsHook.resolveIms(ctx);
         if (ims == null) return;
         InputConnection ic = null;
+        EditorInfo ei = null;
         try {
             ic = ims.getCurrentInputConnection();
-            if (ic != null) ic.finishComposingText();
+            ei = ims.getCurrentInputEditorInfo();
         } catch (Throwable ignore) {}
+        if (ic == null) return;
 
-        int keyCode = (dySteps < 0) ? KeyEvent.KEYCODE_DPAD_UP : KeyEvent.KEYCODE_DPAD_DOWN;
-        int count = Math.min(16, Math.abs(dySteps));
-        for (int i = 0; i < count; i++) {
-            if (ic != null) {
-                try {
-                    CharSequence probe = (dySteps < 0)
-                            ? ic.getTextBeforeCursor(1, 0)
-                            : ic.getTextAfterCursor(1, 0);
-                    if (probe != null && probe.length() == 0) {
-                        break;
-                    }
-                } catch (Throwable ignore) {}
-            }
-            try {
-                ims.sendDownUpKeyEvents(keyCode);
-            } catch (Throwable ignore) {
+        if (shouldClearSuggestionsOnCursorMove(GBramsEnginePrefs.isHideWordSuggestions(ctx))) {
+            GboardSpacebarCursorSender.finishComposingText(ic);
+        }
+
+        int remaining = Math.max(-16, Math.min(16, dySteps));
+        while (remaining != 0) {
+            int chunk = Math.max(-2, Math.min(2, remaining));
+            if (!GboardSpacebarCursorSender.sendVerticalSteps(ic, ei, chunk)) {
                 break;
             }
+            remaining -= chunk;
         }
-    }
-
-    private static int effectiveStrength(Context ctx) {
-        if (!GBramsEnginePrefs.getBool(ctx, GBramsEnginePrefs.KEY_VIBRATE_ON, true)) {
-            return 0;
-        }
-        int raw = GBramsEnginePrefs.getVibrationDurationMs(ctx);
-        return raw <= 0 ? 35 : Math.max(1, Math.min(100, raw));
-    }
-
-    private static void playHoldActivationHaptic(Context ctx) {
-        int str = effectiveStrength(ctx);
-        if (str <= 0 || ctx == null) return;
-        try {
-            Vibrator vib = (Vibrator) ctx.getSystemService(Context.VIBRATOR_SERVICE);
-            if (vib == null || !vib.hasVibrator()) return;
-            float scale = Math.max(0.1f, Math.min(1.0f, (str * 0.8f / 100f) + 0.2f));
-            if (Build.VERSION.SDK_INT >= 30) {
-                try {
-                    if (vib.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_CLICK)) {
-                        VibrationEffect ve = VibrationEffect.startComposition()
-                                .addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, scale)
-                                .addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, scale, 45)
-                                .compose();
-                        vib.vibrate(ve);
-                        return;
-                    }
-                } catch (Throwable ignore) {}
-            }
-            if (Build.VERSION.SDK_INT >= 29) {
-                vib.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_DOUBLE_CLICK));
-            } else {
-                long p = Math.max(8L, str / 3L);
-                vib.vibrate(new long[]{0L, p, 45L, p}, -1);
-            }
-        } catch (Throwable ignore) {}
-    }
-
-    private static void playStepTickHaptic(Context ctx) {
-        int str = effectiveStrength(ctx);
-        if (str <= 0 || ctx == null) return;
-        try {
-            Vibrator vib = (Vibrator) ctx.getSystemService(Context.VIBRATOR_SERVICE);
-            if (vib == null || !vib.hasVibrator()) return;
-            int moveStr = Math.max(12, (int) (str * 0.5f));
-            float scale = Math.max(0.05f, Math.min(1.0f, ((moveStr * 0.8f / 100f) + 0.1f) * 0.55f));
-            if (Build.VERSION.SDK_INT >= 30) {
-                try {
-                    if (vib.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_TICK)) {
-                        VibrationEffect ve = VibrationEffect.startComposition()
-                                .addPrimitive(VibrationEffect.Composition.PRIMITIVE_TICK, scale)
-                                .compose();
-                        vib.vibrate(ve);
-                        return;
-                    }
-                } catch (Throwable ignore) {}
-            }
-            if (Build.VERSION.SDK_INT >= 29) {
-                vib.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK));
-            } else {
-                vib.vibrate(Math.max(5L, moveStr / 4L));
-            }
-        } catch (Throwable ignore) {}
     }
 }

@@ -28,6 +28,7 @@ public final class BramsHook {
     private static boolean sLoggedDrawErr;
     private static volatile WeakReference<InputMethodService> sImsRef;
     private static volatile Runnable sComposingFinisher;
+    private static volatile Runnable sComposingCommitOnlyFinisher;
 
     private BramsHook() {}
 
@@ -35,8 +36,21 @@ public final class BramsHook {
         sComposingFinisher = finisher;
     }
 
+    public static void setComposingCommitOnlyFinisher(Runnable finisher) {
+        sComposingCommitOnlyFinisher = finisher;
+    }
+
     public static void finishComposingForSpacebar() {
         Runnable r = sComposingFinisher;
+        if (r != null) {
+            try {
+                r.run();
+            } catch (Throwable ignore) {}
+        }
+    }
+
+    public static void commitComposingOnlyForCursorMove() {
+        Runnable r = sComposingCommitOnlyFinisher;
         if (r != null) {
             try {
                 r.run();
@@ -115,9 +129,18 @@ public final class BramsHook {
                     if (!liquid) {
                         BramsThemes.onKeyTouchDown(inputView, pid, key);
                     }
-                    if (!BramsPrefs.inHeader(key) && !BramsPrefs.isCandidate(key)
-                            && "space".equals(BramsPrefs.classifyKeyKind(key))) {
-                        BramsSpacebarController.onSpacePointerDown(inputView, pid, x, y);
+                    if (!BramsPrefs.inHeader(key) && !BramsPrefs.isCandidate(key)) {
+                        String kind = BramsPrefs.classifyKeyKind(key);
+                        if ("space".equals(kind)) {
+                            BramsSpacebarController.onSpacePointerDown(inputView, ev.getDownTime(), pid, x, y);
+                        } else if (isBottomRowReclutchKey(inputView, y, kind)) {
+                            if (!BramsSpacebarController.onReclutchKeyPointerDown(
+                                    inputView, ev.getDownTime(), pid, x, y)) {
+                                BramsSpacebarController.onNonSpacePointerDown();
+                            }
+                        } else {
+                            BramsSpacebarController.onNonSpacePointerDown();
+                        }
                     } else {
                         BramsSpacebarController.onNonSpacePointerDown();
                     }
@@ -291,10 +314,42 @@ public final class BramsHook {
         } catch (Throwable ignore) {}
     }
 
+    private static boolean isBottomRowReclutchKey(View inputView, float touchY, String kind) {
+        if (inputView == null || "delete".equals(kind) || "shift".equals(kind)) {
+            return false;
+        }
+        int h = inputView.getHeight();
+        return h > 0 && touchY >= h * 0.74f;
+    }
+
     /** PressEffectPlayerImpl (pun): Suppresses stock click when Brams mechanical switch sound is active. */
     public static boolean onPlayKeySound(Context ctx, View view, int keyCode) {
         try {
             return BramsSound.interceptStockKeySound(ctx, view, keyCode);
+        } catch (Throwable ignore) {
+            return false;
+        }
+    }
+
+    /** PressEffectPlayerImpl (pun.d / pun.e): Routes keypress & handle haptics to verbatim Brams L1.C0220d0 engine. */
+    public static boolean onPerformKeyHaptic(
+            Context ctx, View view, int effectOrConstant, boolean isDirectConstant) {
+        try {
+            Context effCtx = ctx != null ? ctx : (view != null ? view.getContext() : null);
+            if (effCtx == null || BramsThemes.isLiquidEngine(effCtx)) {
+                return false;
+            }
+            if (!isDirectConstant) {
+                if (effectOrConstant == 0) {
+                    BramsHaptics.playKeyPress(effCtx, view);
+                } else if (effectOrConstant >= 3) {
+                    BramsHaptics.playCursorStepTick(effCtx);
+                }
+                // effectOrConstant == 1 (key release) & 2 are intentionally suppressed to match Brams C0220d0
+                return true;
+            }
+            BramsHaptics.playHoldActivationPulse(effCtx, view);
+            return true;
         } catch (Throwable ignore) {
             return false;
         }

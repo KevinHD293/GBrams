@@ -961,6 +961,19 @@
 .method public final d(Landroid/view/View;I)V
     .registers 5
 
+    iget-object v0, p0, Lpun;->h:Landroid/content/Context;
+
+    const/4 v1, 0x0
+
+    invoke-static {v0, p1, p2, v1}, Lcom/bramsgboard/mod/BramsHook;->onPerformKeyHaptic(Landroid/content/Context;Landroid/view/View;IZ)Z
+
+    move-result v0
+
+    if-eqz v0, :brams_hap_d_cont
+
+    return-void
+
+    :brams_hap_d_cont
     .line 1
     if-eqz p1, :cond_23
 
@@ -1903,6 +1916,19 @@
 .method public final e(Landroid/view/View;I)V
     .registers 5
 
+    iget-object v0, p0, Lpun;->h:Landroid/content/Context;
+
+    const/4 v1, 0x1
+
+    invoke-static {v0, p1, p2, v1}, Lcom/bramsgboard/mod/BramsHook;->onPerformKeyHaptic(Landroid/content/Context;Landroid/view/View;IZ)Z
+
+    move-result v0
+
+    if-eqz v0, :brams_hap_e_cont
+
+    return-void
+
+    :brams_hap_e_cont
     .line 1
     if-eqz p1, :cond_1b
 

@@ -34,6 +34,8 @@ public final class BramsPrefs {
 
     private static volatile boolean sSkdHandlesInit;
     private static Field sSoftKeyDefField;
+    private static Field sSoftKeyIconsField;
+    private static Field sSoftKeyIconLocsField;
     private static Method sActionLookupMethod;
     private static Object sPressActionEnum;
     private static Field sActionEntriesField;
@@ -218,11 +220,15 @@ public final class BramsPrefs {
                 Class<?> qbcCls = Class.forName("qbc", false, cl);
 
                 Field skdF = skvCls.getDeclaredField("e");
+                Field iconsF = skdCls.getDeclaredField("k");
+                Field iconLocsF = skdCls.getDeclaredField("l");
                 Method lookupM = skdCls.getDeclaredMethod("g", qaeCls);
                 Field entriesF = actCls.getDeclaredField("f");
                 Field codeF = qbcCls.getDeclaredField("c");
                 Field payloadF = qbcCls.getDeclaredField("e");
                 skdF.setAccessible(true);
+                iconsF.setAccessible(true);
+                iconLocsF.setAccessible(true);
                 lookupM.setAccessible(true);
                 entriesF.setAccessible(true);
                 codeF.setAccessible(true);
@@ -232,6 +238,8 @@ public final class BramsPrefs {
                 Object pressEnum = Enum.valueOf((Class<Enum>) qaeCls.asSubclass(Enum.class), "PRESS");
 
                 sSoftKeyDefField = skdF;
+                sSoftKeyIconsField = iconsF;
+                sSoftKeyIconLocsField = iconLocsF;
                 sActionLookupMethod = lookupM;
                 sPressActionEnum = pressEnum;
                 sActionEntriesField = entriesF;
@@ -276,14 +284,41 @@ public final class BramsPrefs {
         return null;
     }
 
+    private static int extractPrimaryIconResId(Object skd) {
+        if (skd == null || sSoftKeyIconsField == null) return 0;
+        try {
+            Object iconsObj = sSoftKeyIconsField.get(skd);
+            if (!(iconsObj instanceof List)) return 0;
+            List<?> icons = (List<?>) iconsObj;
+            if (icons.isEmpty()) return 0;
+            if (sSoftKeyIconLocsField != null) {
+                Object locsObj = sSoftKeyIconLocsField.get(skd);
+                if (locsObj instanceof int[]) {
+                    int[] locs = (int[]) locsObj;
+                    int lim = Math.min(locs.length, icons.size());
+                    for (int i = 0; i < lim; i++) {
+                        if (locs[i] == ID_PRIMARY_ICON && icons.get(i) instanceof Integer) {
+                            return ((Integer) icons.get(i)).intValue();
+                        }
+                    }
+                }
+            }
+            Object first = icons.get(0);
+            return (first instanceof Integer) ? ((Integer) first).intValue() : 0;
+        } catch (Throwable ignore) {
+            return 0;
+        }
+    }
+
     /**
      * Deterministically resolves "emoji" or "language" role from Gboard SoftKeyDef PRESS metadata,
-     * view ID (e.g. key_pos_switch_to_smiley), and localized contentDescription — immune to secondary
-     * sub-label hint TextViews or contextual key recycling!
+     * icon resource IDs (0x7f080572 / 0x7f0804a1 / 0x7f0805b8), OPEN_EXTENSION (-10058),
+     * POLICY_TRANSPARENCY (-10108), view ID, and localized contentDescription.
      */
-    public static String resolveSpecialKeyRole(
+    public static String resolveSpecialKeyRoleWithIcon(
             int pressKeycode,
             String pressPayload,
+            int iconResId,
             String idName,
             String cd,
             String primaryText,
@@ -299,15 +334,22 @@ public final class BramsPrefs {
         if (pressKeycode == -10011 || pressKeycode == -10197 || "globe".equals(pay)) {
             return "language";
         }
-        if (pressKeycode == -10004 || pressKeycode == -10030 || pressKeycode == -10095
-                || pressKeycode == -10104 || pressKeycode == -10117
-                || pressKeycode == -10123 || pressKeycode == -10129) {
-            if (pay.contains("smiley") || pay.contains("emoji") || pay.contains("emoticon")) {
+        if (pressKeycode < 0 && !pay.isEmpty() && !pay.contains("translate")) {
+            if (pay.contains("iemojiorgifextension")
+                    || pay.contains("smiley")
+                    || pay.contains("emoji")
+                    || pay.contains("emoticon")) {
                 return "emoji";
             }
             if (pay.contains("language") || pay.contains("globe")) {
                 return "language";
             }
+        }
+        if (iconResId == 0x7f080572 || iconResId == 0x7f0804a1) {
+            return "emoji";
+        }
+        if (iconResId == 0x7f0805b8) {
+            return "language";
         }
 
         boolean iconLike = txt.isEmpty() || hasVisibleIcon;
@@ -326,12 +368,25 @@ public final class BramsPrefs {
         return null;
     }
 
+    public static String resolveSpecialKeyRole(
+            int pressKeycode,
+            String pressPayload,
+            String idName,
+            String cd,
+            String primaryText,
+            boolean hasVisibleIcon) {
+        return resolveSpecialKeyRoleWithIcon(
+                pressKeycode, pressPayload, 0, idName, cd, primaryText, hasVisibleIcon);
+    }
+
     public static String detectSpecialKeyRole(
             View skv, String idName, String cd, String primaryText, boolean hasVisibleIcon) {
         int code = 0;
         String payloadStr = null;
+        int iconResId = 0;
         Object skd = extractSoftKeyDef(skv);
         if (skd != null) {
+            iconResId = extractPrimaryIconResId(skd);
             Object qbc = extractFirstPressKeyData(skd);
             if (qbc != null) {
                 try {
@@ -343,7 +398,8 @@ public final class BramsPrefs {
                 } catch (Throwable ignore) {}
             }
         }
-        return resolveSpecialKeyRole(code, payloadStr, idName, cd, primaryText, hasVisibleIcon);
+        return resolveSpecialKeyRoleWithIcon(
+                code, payloadStr, iconResId, idName, cd, primaryText, hasVisibleIcon);
     }
 
     /**

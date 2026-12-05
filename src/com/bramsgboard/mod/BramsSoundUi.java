@@ -221,7 +221,7 @@ public final class BramsSoundUi {
 
         AppleHigUi.addSliderRow(
                 p, vibStrengthWrap, AppleHigUi.IOS_INDIGO, AppleHigUi.ICON_GAUGE,
-                "Cường độ rung", " ms", 0, 100, GBramsEnginePrefs.getVibrationDurationMs(act), "Mặc định",
+                "Cường độ rung", "%", 0, 100, GBramsEnginePrefs.getVibrationDurationMs(act), "Mặc định (25%)",
                 new AppleHigUi.SliderListener() {
                     @Override
                     public void onProgress(int value, boolean fromUser) {
