@@ -510,6 +510,20 @@ public final class BramsThemes {
         }
     }
 
+    public static View getLiveInputView() {
+        return sActiveInputViewRef != null ? sActiveInputViewRef.get() : null;
+    }
+
+    /** Full background suspension when neither the keyboard nor Settings UI is active. */
+    public static void suspendForBackground() {
+        onKeyboardDeactivated();
+        synchronized (sThumbQueue) {
+            sThumbQueue.clear();
+            sThumbQueue.notifyAll();
+        }
+        BramsCustomKeysUi.trimCaches();
+    }
+
     /** Immediately stops background redraws/timers and frees transient bitmaps when keyboard hides. */
     public static void onKeyboardDeactivated() {
         sLockedSpaceGesturePtrId = -1;

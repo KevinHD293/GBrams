@@ -276,16 +276,16 @@ public final class TestCleanBrams {
             throw new AssertionError("Expected progressive second batch, got " + secondBatch);
         }
 
-        // Sound engine standby release policy
+        // Sound engine standby release policy (3s grace window in v1.0.6 zero-background mode)
         if (BramsSound.shouldReleaseStandbyPool(30_000L, 5_000L, false)) {
-            if (BramsSound.shouldReleaseStandbyPool(30_000L, 25_000L, false)) {
-                throw new AssertionError("Must not release SoundPool within 20s of sound playback!");
+            if (BramsSound.shouldReleaseStandbyPool(30_000L, 28_000L, false)) {
+                throw new AssertionError("Must not release SoundPool within 3s grace window of sound playback!");
             }
             if (BramsSound.shouldReleaseStandbyPool(30_000L, 1_000L, true)) {
                 throw new AssertionError("Must not release SoundPool while keyboard is active!");
             }
         } else {
-            throw new AssertionError("Must release standby SoundPool after 20s idle when keyboard closed!");
+            throw new AssertionError("Must release standby SoundPool after idle grace window when keyboard closed!");
         }
 
         // 7. Verify BramsCanvasView never overrides any final method of com.brams.orig.P1.a1!
@@ -308,8 +308,8 @@ public final class TestCleanBrams {
                 + "and all v1.0.1 crash-fix & battery-saving invariants verified!");
 
         // 8. Verify v1.0.2 Apple HIG Design System, Unified 4-Tab Architecture & Zero-Overlap State Sync!
-        if (!"1.0.5".equals(AppleHigUi.GBRAMS_VERSION)) {
-            throw new AssertionError("Expected GBRAMS_VERSION 1.0.5, got " + AppleHigUi.GBRAMS_VERSION);
+        if (!"1.0.6".equals(AppleHigUi.GBRAMS_VERSION)) {
+            throw new AssertionError("Expected GBRAMS_VERSION 1.0.6, got " + AppleHigUi.GBRAMS_VERSION);
         }
         AppleHigUi.HigPalette lightHig = AppleHigUi.HigPalette.forColors(false, 1.0f);
         AppleHigUi.HigPalette darkHig = AppleHigUi.HigPalette.forColors(true, 1.0f);
@@ -884,9 +884,9 @@ public final class TestCleanBrams {
 
         System.out.println("PASS TestCleanBrams v1.0.4: Brams Bare-Switch Entrance Animation, Android 13-16 SubPage Back Navigation, Vietnamese Function Search, and Verbatim Brams Spacebar Swipe & 2D Hold-Trackpad verified!");
 
-        // 20. Verify v1.0.5 Release — Version 1.0.5, Liquid Anti-Flicker Guards & Large-Font Update Popup Layout:
-        if (!"1.0.5".equals(AppleHigUi.GBRAMS_VERSION)) {
-            throw new AssertionError("Expected AppleHigUi.GBRAMS_VERSION == '1.0.5', got '" + AppleHigUi.GBRAMS_VERSION + "'");
+        // 20. Verify v1.0.5+ Release — Version 1.0.6, Liquid Anti-Flicker Guards & Large-Font Update Popup Layout:
+        if (!"1.0.6".equals(AppleHigUi.GBRAMS_VERSION)) {
+            throw new AssertionError("Expected AppleHigUi.GBRAMS_VERSION == '1.0.6', got '" + AppleHigUi.GBRAMS_VERSION + "'");
         }
 
         // 20a. Liquid anti-flicker guards:
@@ -957,5 +957,83 @@ public final class TestCleanBrams {
         }
 
         System.out.println("PASS TestCleanBrams v1.0.5: Liquid Anti-Flicker Engine, Redundant Code Cleanup, and Large-Font Update Popup verified!");
+
+        // 21. Verify v1.0.6 On-Demand Zero-Background Architecture (keyboard runs ONLY when active; 100% features preserved):
+        if (GBramsPowerController.isKeyboardOrUiActive(false, 0)
+                || !GBramsPowerController.isKeyboardOrUiActive(true, 0)
+                || !GBramsPowerController.isKeyboardOrUiActive(false, 1)
+                || !GBramsPowerController.isKeyboardOrUiActive(true, 2)) {
+            throw new AssertionError("GBramsPowerController.isKeyboardOrUiActive failed!");
+        }
+
+        // 21a. Periodic/telemetry/training/GC WorkManager workers MUST NEVER schedule background OS jobs (even while active):
+        String[] blockedBgWorkers = new String[]{
+            "com.google.android.libraries.inputmethod.dailyping.DailyPingWorker",
+            "com.google.android.apps.inputmethod.libs.latin5.PeriodicTaskWorker",
+            "com.google.android.libraries.inputmethod.trainingcache.maintenance.maintainer.MaintenanceTaskWorker",
+            "com.google.android.apps.inputmethod.libs.dataservice.superpacks.SuperpacksGcWorker",
+            "com.google.android.apps.inputmethod.libs.expression.history.ExpressionDataPrunePeriodicWorker",
+            "com.google.android.libraries.inputmethod.cache.module.AutoDirectoryCleanerModule$DirectoryAutoCleanerTaskWorker",
+            "com.google.android.libraries.inputmethod.contentsuggestion.contentfetcher.sqlite.EmojiKitchenDataCleanupWorker",
+            "com.google.android.libraries.inputmethod.dynamiclanguagesetter.DynamicLanguageSetterModule$CleanupDynamicLanguagesPeriodicWorker",
+            "com.google.android.libraries.inputmethod.mdd.cleanup.MddMetadataCleanupWorker",
+            "com.google.android.libraries.inputmethod.mdd.MDDTaskScheduler$Worker",
+            "com.google.android.apps.inputmethod.libs.expression.image.storage.ImageFileCleanupWorker",
+            "androidx.work.impl.workers.DiagnosticsWorker"
+        };
+        for (String bw : blockedBgWorkers) {
+            if (GBramsPowerController.shouldAllowWorkManagerJob(bw, true)
+                    || GBramsPowerController.shouldAllowWorkManagerJob(bw, false)) {
+                throw new AssertionError("Background bloat worker must be blocked in all states: " + bw);
+            }
+        }
+
+        // 21b. On-demand user feature workers (voice/dictionary/content downloads) work ONLY while GBrams is open, NEVER in background:
+        String[] onDemandWorkers = new String[]{
+            "com.google.android.apps.inputmethod.libs.voiceime.backend.ondevice.OnDevicePackDownloadWorker",
+            "com.google.android.libraries.inputmethod.mdd.ForegroundDownloadTaskWorker",
+            "com.google.android.apps.inputmethod.libs.expression.contentcache.ContentDownloadWorker"
+        };
+        for (String odw : onDemandWorkers) {
+            if (!GBramsPowerController.shouldAllowWorkManagerJob(odw, true)) {
+                throw new AssertionError("On-demand feature worker must work when GBrams is active: " + odw);
+            }
+            if (GBramsPowerController.shouldAllowWorkManagerJob(odw, false)) {
+                throw new AssertionError("On-demand feature worker must NOT wake GBrams in background: " + odw);
+            }
+        }
+
+        // 21c. Superpacks & Brella Training JobScheduler gates:
+        if (GBramsPowerController.shouldAllowSuperpacksJob(true, true)
+                || GBramsPowerController.shouldAllowSuperpacksJob(true, false)) {
+            throw new AssertionError("4-hour periodic Superpacks background job must ALWAYS be blocked!");
+        }
+        if (!GBramsPowerController.shouldAllowSuperpacksJob(false, true)
+                || GBramsPowerController.shouldAllowSuperpacksJob(false, false)) {
+            throw new AssertionError("One-shot Superpacks download job must be allowed ONLY while GBrams is active!");
+        }
+        if (GBramsPowerController.shouldAllowTrainingJob()) {
+            throw new AssertionError("Brella federated training jobs must ALWAYS be blocked!");
+        }
+
+        // 21d. Idle suspend grace window & BramsSound / LiquidBridge immediate background suspension bindings:
+        if (GBramsPowerController.IDLE_SUSPEND_DELAY_MS != 3000L
+                || BramsSound.STANDBY_RELEASE_MS != 3000L) {
+            throw new AssertionError("Expected 3000ms idle suspend window for GBramsPowerController & BramsSound!");
+        }
+        if (GBramsPowerController.shouldSuspendNow(true, 0, 10000L, 1000L)
+                || GBramsPowerController.shouldSuspendNow(false, 1, 10000L, 1000L)
+                || GBramsPowerController.shouldSuspendNow(false, 0, 3500L, 1000L)
+                || !GBramsPowerController.shouldSuspendNow(false, 0, 4000L, 1000L)) {
+            throw new AssertionError("GBramsPowerController.shouldSuspendNow gate failed!");
+        }
+        try {
+            BramsSound.class.getDeclaredMethod("suspendForBackground");
+            com.liquidglass.kb.LiquidBridge.class.getDeclaredMethod("onKeyboardWindowHidden", android.view.View.class);
+        } catch (NoSuchMethodException e) {
+            throw new AssertionError("Missing background suspend hook method: " + e);
+        }
+
+        System.out.println("PASS TestCleanBrams v1.0.6: On-Demand Zero-Background Architecture verified!");
     }
 }

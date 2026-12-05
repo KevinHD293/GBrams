@@ -84,7 +84,10 @@ public final class BramsSound {
     private static volatile boolean initialized;
     private static Context appCtx;
     private static AudioManager audioManager;
+    private static BroadcastReceiver ringerReceiver;
+    private static boolean ringerReceiverRegistered;
     private static volatile SoundPool pool;
+    private static volatile HandlerThread audioThread;
     private static volatile Handler audioHandler;
     private static final Set<Integer> loadedIds = Collections.synchronizedSet(new HashSet<Integer>());
     private static volatile ProfileBank activeBank;
@@ -104,7 +107,7 @@ public final class BramsSound {
     private static final long[] ptrDownAt = new long[16];
     private static final float[] ptrPitch = new float[16];
 
-    public static final long STANDBY_RELEASE_MS = 20_000L;
+    public static final long STANDBY_RELEASE_MS = 3_000L;
     private static volatile long lastTouchSoundAt;
     private static volatile long lastAnySoundAt;
     private static volatile long lastPressAt;
@@ -128,6 +131,42 @@ public final class BramsSound {
 
     public static void releasePoolStandby() {
         synchronized (INIT_LOCK) {
+            SoundPool sp = pool;
+            pool = null;
+            activeBank = null;
+            loadedIds.clear();
+            initialized = false;
+            if (sp != null) {
+                try {
+                    sp.release();
+                } catch (Throwable ignore) {}
+            }
+        }
+    }
+
+    /** Full background suspension when neither the keyboard nor Settings UI is active. */
+    public static void suspendForBackground() {
+        if (sKeyboardActive) return;
+        stopEntranceFx();
+        onAllPointersCancel();
+        synchronized (INIT_LOCK) {
+            Handler h = audioHandler;
+            HandlerThread ht = audioThread;
+            audioHandler = null;
+            audioThread = null;
+            if (h != null) {
+                h.removeCallbacksAndMessages(null);
+            }
+            if (ht != null) {
+                try {
+                    if (Build.VERSION.SDK_INT >= 18) {
+                        ht.quitSafely();
+                    } else {
+                        ht.quit();
+                    }
+                } catch (Throwable ignore) {}
+            }
+            unregisterRingerReceiverLocked();
             SoundPool sp = pool;
             pool = null;
             activeBank = null;
@@ -263,22 +302,38 @@ public final class BramsSound {
         }
     }
 
-    private static void initAudioManagerLocked() {
+    private static void ensureRingerReceiverLocked() {
+        if (appCtx == null) return;
         try {
-            audioManager = (AudioManager) appCtx.getSystemService(Context.AUDIO_SERVICE);
-            updateRingerState();
-            BroadcastReceiver ringerRx = new BroadcastReceiver() {
-                @Override
-                public void onReceive(Context ctx, Intent intent) {
-                    updateRingerState();
-                }
-            };
-            IntentFilter filter = new IntentFilter(AudioManager.RINGER_MODE_CHANGED_ACTION);
-            if (Build.VERSION.SDK_INT >= 33) {
-                appCtx.registerReceiver(ringerRx, filter, Context.RECEIVER_NOT_EXPORTED);
-            } else {
-                appCtx.registerReceiver(ringerRx, filter);
+            if (audioManager == null) {
+                audioManager = (AudioManager) appCtx.getSystemService(Context.AUDIO_SERVICE);
             }
+            updateRingerState();
+            if (!ringerReceiverRegistered) {
+                if (ringerReceiver == null) {
+                    ringerReceiver = new BroadcastReceiver() {
+                        @Override
+                        public void onReceive(Context ctx, Intent intent) {
+                            updateRingerState();
+                        }
+                    };
+                }
+                IntentFilter filter = new IntentFilter(AudioManager.RINGER_MODE_CHANGED_ACTION);
+                if (Build.VERSION.SDK_INT >= 33) {
+                    appCtx.registerReceiver(ringerReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+                } else {
+                    appCtx.registerReceiver(ringerReceiver, filter);
+                }
+                ringerReceiverRegistered = true;
+            }
+        } catch (Throwable ignore) {}
+    }
+
+    private static void unregisterRingerReceiverLocked() {
+        if (!ringerReceiverRegistered || appCtx == null || ringerReceiver == null) return;
+        ringerReceiverRegistered = false;
+        try {
+            appCtx.unregisterReceiver(ringerReceiver);
         } catch (Throwable ignore) {}
     }
 
@@ -328,9 +383,7 @@ public final class BramsSound {
             appCtx = ac != null ? ac : context;
         }
         syncPrefsFromStorage(appCtx);
-        if (audioManager == null) {
-            initAudioManagerLocked();
-        }
+        ensureRingerReceiverLocked();
         if (prefListener == null) {
             initPrefListenerLocked();
         }
@@ -340,6 +393,7 @@ public final class BramsSound {
         if (audioHandler == null) {
             HandlerThread ht = new HandlerThread("brams-sound", Process.THREAD_PRIORITY_AUDIO);
             ht.start();
+            audioThread = ht;
             audioHandler = new Handler(ht.getLooper());
         }
         if (pool == null) {

@@ -404,6 +404,36 @@ public final class LiquidBridge {
         res.updateConfiguration(fixed, res.getDisplayMetrics());
     }
 
+    /** Immediately stops all Liquid background sensors, pollers, animators & clipboard listeners when keyboard hides. */
+    public static void onKeyboardWindowHidden(View liveInputView) {
+        try {
+            Tint.stop();
+        } catch (Throwable ignore) {}
+        try {
+            Focus.off();
+        } catch (Throwable ignore) {}
+        try {
+            NavDim.off(0L);
+        } catch (Throwable ignore) {}
+        try {
+            Perf.releaseNow();
+        } catch (Throwable ignore) {}
+        if (liveInputView != null) {
+            try {
+                Goo.cancel(liveInputView);
+            } catch (Throwable ignore) {}
+            try {
+                Chips.detach(liveInputView);
+            } catch (Throwable ignore) {}
+            try {
+                AiGlow.update(liveInputView, null, false);
+            } catch (Throwable ignore) {}
+            try {
+                GlassWindow.keyboardHidden(liveInputView);
+            } catch (Throwable ignore) {}
+        }
+    }
+
     public static boolean isLiquidOwnedDrawable(Object d) {
         if (d == null) return false;
         String n = d.getClass().getName();

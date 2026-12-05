@@ -43,6 +43,21 @@ DISABLED_PATCH_FEATURES = {
     "dev.jason.gboardpatches.feature.samsung_spacebar_gestures",
 }
 
+DISABLED_BACKGROUND_COMPONENTS = {
+    "com.google.android.gms.learning.internal.training.InAppTrainingService",
+    "com.google.android.apps.inputmethod.libs.trainingcache.examplestoreservice.ExampleStoreServiceMultiplexer",
+    "com.google.android.apps.inputmethod.libs.trainingcache.replaycache.precomputedfeature.speech.examplestoreservice.SpeechPrecomputedFeatureExampleStoreService",
+    "com.google.android.apps.inputmethod.libs.trainingcache.replaycache.sanitycheckeval.nwpp13n.examplestoreservice.NwpSanityCheckEvalExampleStoreService",
+    "com.google.android.libraries.inputmethod.trainingcache.localcomputation.LocalComputationResultHandlingService",
+    "com.google.android.libraries.inputmethod.trainingcache.trainer.dynamictrainer.FederatedResultHandlingService",
+    "com.google.android.libraries.performance.primes.transmitter.LifeboatReceiver",
+    "com.google.android.libraries.phenotype.client.stable.PhenotypeUpdateBackgroundBroadcastReceiver",
+    "com.google.android.libraries.phenotype.client.stable.AccountRemovedBroadcastReceiver",
+    "com.google.android.libraries.inputmethod.accounts.checker.AccountsCapabilitiesChangedReceiver",
+    "com.google.android.libraries.appdoctor.AppDoctorReceiver",
+    "androidx.work.impl.diagnostics.DiagnosticsReceiver",
+}
+
 
 def encode_utf8_entry(s: str) -> bytes:
     u16_len = len(s.encode("utf-16-le")) // 2
@@ -263,7 +278,7 @@ def read_target_version(base_dir: str) -> str:
 
 def patch_manifest(data: bytes, target_version: str = "1.0.3") -> bytes:
     strings, res_ids, flags, chunks = parse_axml(data)
-    _, add_str = make_attr_helper(strings, res_ids, chunks)
+    ensure_attr, add_str = make_attr_helper(strings, res_ids, chunks)
 
     old_ver = "18.5.4.993608717-release-arm64-v8a"
     assert old_ver in strings, "Expected base versionName in AndroidManifest.xml"
@@ -319,6 +334,53 @@ def patch_manifest(data: bytes, target_version: str = "1.0.3") -> bytes:
                 disabled_found.add(meta_name)
     assert disabled_found == DISABLED_PATCH_FEATURES, (
         f"Missing GboardPatches meta-data flags: {DISABLED_PATCH_FEATURES - disabled_found}"
+    )
+
+    # 1b. Disable background ML training (:train), Primes (:primes_lifeboat), Phenotype & GMS broadcast wakeups
+    a_enabled = ensure_attr("enabled", 0x0101000E)
+    ns_android = strings.index("http://schemas.android.com/apk/res/android")
+    disabled_bg_found = set()
+    for c_idx, (ct, buf) in enumerate(chunks):
+        if ct != RES_XML_START_ELEMENT_TYPE:
+            continue
+        _, name_idx = struct.unpack_from("<II", buf, 16)
+        if strings[name_idx] not in ("service", "receiver"):
+            continue
+        attr_start, attr_size, attr_count, id_idx, cls_idx, sty_idx = struct.unpack_from("<HHHHHH", buf, 24)
+        base = 16 + attr_start
+        comp_name = None
+        enabled_off = None
+        insert_pos = attr_count
+        for i in range(attr_count):
+            ao = base + i * attr_size
+            _, aname, _, _, _, tv_type, tv_data = struct.unpack_from("<IIIHBBI", buf, ao)
+            rid = res_ids[aname] if aname < len(res_ids) else 0x7FFFFFFF
+            if rid == 0x01010003 and tv_type == TYPE_STRING:
+                comp_name = strings[tv_data]
+            elif rid == 0x0101000E:
+                enabled_off = ao
+            elif rid > 0x0101000E and insert_pos == attr_count:
+                insert_pos = i
+        if comp_name not in DISABLED_BACKGROUND_COMPONENTS:
+            continue
+        disabled_bg_found.add(comp_name)
+        if enabled_off is not None:
+            struct.pack_into("<IIIHBBI", buf, enabled_off, ns_android, a_enabled, 0xFFFFFFFF, 8, 0, TYPE_INT_BOOLEAN, 0)
+        else:
+            ins_byte_off = base + insert_pos * attr_size
+            new_attr = struct.pack("<IIIHBBI", ns_android, a_enabled, 0xFFFFFFFF, 8, 0, TYPE_INT_BOOLEAN, 0)
+            nb = bytearray(buf[:ins_byte_off]) + new_attr + bytearray(buf[ins_byte_off:])
+            if id_idx > insert_pos:
+                id_idx += 1
+            if cls_idx > insert_pos:
+                cls_idx += 1
+            if sty_idx > insert_pos:
+                sty_idx += 1
+            struct.pack_into("<I", nb, 4, len(nb))
+            struct.pack_into("<HHHHHH", nb, 24, attr_start, attr_size, attr_count + 1, id_idx, cls_idx, sty_idx)
+            chunks[c_idx] = (ct, nb)
+    assert disabled_bg_found == DISABLED_BACKGROUND_COMPONENTS, (
+        f"Missing background components in AndroidManifest.xml: {DISABLED_BACKGROUND_COMPONENTS - disabled_bg_found}"
     )
 
     # 2. Clone com.google.android.apps.inputmethod.latin.preference.SettingsActivity -> BramsSettingsActivity

@@ -77,6 +77,39 @@ for disabled_feat in (
     meta_block = manifest_tree[pos:pos + 220]
     assert "android:value(0x01010024)=false" in meta_block, f"{disabled_feat} still enabled in AndroidManifest.xml:\n{meta_block}"
 
+def extract_manifest_component(tree: str, cls_name: str) -> str:
+    pos = tree.index(f'"{cls_name}"')
+    start = tree.rfind("E: ", 0, pos)
+    end = len(tree)
+    for tag in ("\n          E: service ", "\n          E: activity ", "\n          E: receiver ", "\n          E: provider ", "\n          E: meta-data "):
+        nxt = tree.find(tag, pos)
+        if nxt != -1 and nxt < end:
+            end = nxt
+    return tree[start:end]
+
+# Ensure core IME & SpellChecker remain exported & active so keyboard summoning & spellcheck work 100%
+ime_block = extract_manifest_component(manifest_tree, "com.android.inputmethod.latin.LatinIME")
+assert "android:exported(0x01010010)=true" in ime_block and "android:enabled(0x0101000e)=false" not in ime_block, ime_block
+
+for disabled_bg in (
+    "com.google.android.gms.learning.internal.training.InAppTrainingService",
+    "com.google.android.apps.inputmethod.libs.trainingcache.examplestoreservice.ExampleStoreServiceMultiplexer",
+    "com.google.android.apps.inputmethod.libs.trainingcache.replaycache.precomputedfeature.speech.examplestoreservice.SpeechPrecomputedFeatureExampleStoreService",
+    "com.google.android.apps.inputmethod.libs.trainingcache.replaycache.sanitycheckeval.nwpp13n.examplestoreservice.NwpSanityCheckEvalExampleStoreService",
+    "com.google.android.libraries.inputmethod.trainingcache.localcomputation.LocalComputationResultHandlingService",
+    "com.google.android.libraries.inputmethod.trainingcache.trainer.dynamictrainer.FederatedResultHandlingService",
+    "com.google.android.libraries.performance.primes.transmitter.LifeboatReceiver",
+    "com.google.android.libraries.phenotype.client.stable.PhenotypeUpdateBackgroundBroadcastReceiver",
+    "com.google.android.libraries.phenotype.client.stable.AccountRemovedBroadcastReceiver",
+    "com.google.android.libraries.inputmethod.accounts.checker.AccountsCapabilitiesChangedReceiver",
+    "com.google.android.libraries.appdoctor.AppDoctorReceiver",
+    "androidx.work.impl.diagnostics.DiagnosticsReceiver",
+):
+    bg_block = extract_manifest_component(manifest_tree, disabled_bg)
+    assert "android:enabled(0x0101000e)=false" in bg_block, (
+        f"Background component {disabled_bg} still enabled in AndroidManifest.xml:\n{bg_block}"
+    )
+
 ayz_tree = run([f"{BT}/aapt2", "dump", "xmltree", APK, "--file", "res/aYz.xml"])
 assert 'android:settingsActivity(0x01010225)="com.bramsgboard.mod.BramsSettingsActivity"' in ayz_tree or '"com.bramsgboard.mod.BramsSettingsActivity"' in ayz_tree
 assert "com.google.android.apps.inputmethod.latin.preference.SettingsActivity" not in ayz_tree
@@ -219,6 +252,7 @@ for req_cls in (
     "Lcom/bramsgboard/mod/BramsCustomKeysUi;",
     "Lcom/bramsgboard/mod/GBramsSearch;",
     "Lcom/bramsgboard/mod/BramsSpacebarController;",
+    "Lcom/bramsgboard/mod/GBramsPowerController;",
     "Lcom/brams/orig/L1/N;",
     "Lcom/brams/orig/L1/K;",
     "Lcom/brams/orig/N1/w;",
@@ -269,10 +303,11 @@ for rel_src, syms in [
     ("com/bramsgboard/mod/BramsThemesUi.java", ("prepareStickyTop", "createInteractivePreviewCard", "ENGINE_LABELS", "populateCustomKeysPage")),
     ("com/bramsgboard/mod/BramsCustomKeysUi.java", ("populateCustomKeysPage", "toggleOrAssignKeycap", "parseAppliedMap", "formatSummary")),
     ("com/bramsgboard/mod/LiquidThemesUi.java", ("populateLiquidTab", "GLASS_SLIDERS", "LiquidBlobBackdrop")),
-    ("com/liquidglass/kb/LiquidBridge.java", ("syncMasterEngine", "releaseForceNight", "isHonorAvailable", "applyHonorPanel", "shouldAttachNow", "shouldForceOpaqueInputView", "ensureAttachedAndRevealed", "restyleSubtree", "popupWindow", "popupWindowOff", "createPopupBlur", "shouldUsePerKeyRenderEffect", "shouldIgnoreAdaptiveTintSample", "onLiquidSoftKeyBound")),
-    ("com/bramsgboard/mod/BramsThemes.java", ("renderInputViewPre", "BRAMS_RENDER_LOCK", "shouldUseBrandTypeface", "BramsCanvasView", "gboardThemeResForEngine", "needsSubtreeLiquidRestore", "restoreViewIfBramsMutated", "onSystemConfigChanged", "canSkipSoftKeyTreeSync", "setCustomKeysApplied", "shouldTriggerWindowEntrance", "onKeyboardWindowShown", "setSpaceTrackpadActive", "setSpaceRulerState")),
+    ("com/liquidglass/kb/LiquidBridge.java", ("syncMasterEngine", "releaseForceNight", "isHonorAvailable", "applyHonorPanel", "shouldAttachNow", "shouldForceOpaqueInputView", "ensureAttachedAndRevealed", "restyleSubtree", "popupWindow", "popupWindowOff", "createPopupBlur", "shouldUsePerKeyRenderEffect", "shouldIgnoreAdaptiveTintSample", "onLiquidSoftKeyBound", "onKeyboardWindowHidden")),
+    ("com/bramsgboard/mod/BramsThemes.java", ("renderInputViewPre", "BRAMS_RENDER_LOCK", "shouldUseBrandTypeface", "BramsCanvasView", "gboardThemeResForEngine", "needsSubtreeLiquidRestore", "restoreViewIfBramsMutated", "onSystemConfigChanged", "canSkipSoftKeyTreeSync", "setCustomKeysApplied", "shouldTriggerWindowEntrance", "onKeyboardWindowShown", "setSpaceTrackpadActive", "setSpaceRulerState", "suspendForBackground")),
     ("com/bramsgboard/mod/BramsCanvasView.java", ("shouldAllowContinuousFrame", "clampContinuousDelayMs", "classifyFrameSchedule", "pauseAndReleaseTransient")),
-    ("com/bramsgboard/mod/BramsSound.java", ("shouldReleaseStandbyPool", "onKeyboardDeactivate")),
+    ("com/bramsgboard/mod/BramsSound.java", ("shouldReleaseStandbyPool", "onKeyboardDeactivate", "suspendForBackground")),
+    ("com/bramsgboard/mod/GBramsPowerController.java", ("isKeyboardOrUiActive", "shouldAllowWorkManagerJob", "shouldAllowSuperpacksJob", "shouldAllowTrainingJob", "shouldSuspendNow", "onApplicationCreate", "onImeWindowShown", "onImeWindowHidden", "interceptWorkManagerJob", "schedulePeriodicSuperpacksJob", "scheduleOneShotSuperpacksJob", "scheduleBlockedTrainingJob")),
     ("com/bramsgboard/mod/BramsTelex.java", ("processChar", "backspace", "findToneIndex")),
     ("defpackage/BramsLatinBridge.java", ("onKeyEvent", "onRequestCandidates", "onSelectCandidate", "onKeyboardDeactivated")),
     ("defpackage/GBramsDefaultBridge.java", ("getBoolean", "putBoolean", "getStringInt", "putStringInt")),
@@ -302,6 +337,15 @@ for dex_f, single_cls, expected_sym, strict_zero in [
     (f"{CLEAN}/verify_dex/classes11.dex", "com.liquidglass.kb.Universal", "shouldUsePerKeyRenderEffect", True),
     (f"{CLEAN}/verify_dex/classes11.dex", "com.liquidglass.kb.Tint", "shouldIgnoreAdaptiveTintSample", True),
     (f"{CLEAN}/verify_dex/classes11.dex", "com.liquidglass.kb.GlassPopup", "popupWindow", False),
+    (f"{CLEAN}/verify_dex/classes11.dex", "com.liquidglass.kb.Perf", "releaseNow", True),
+    (f"{CLEAN}/verify_dex/classes11.dex", "com.liquidglass.kb.Chips", "removePrimaryClipChangedListener", True),
+    (f"{CLEAN}/verify_dex/classes.dex", "eux", "onApplicationCreate", True),
+    (f"{CLEAN}/verify_dex/classes.dex", "dac", "interceptWorkManagerJob", True),
+    (f"{CLEAN}/verify_dex/classes.dex", "ukp", "schedulePeriodicSuperpacksJob", True),
+    (f"{CLEAN}/verify_dex/classes.dex", "lyp", "scheduleBlockedTrainingJob", False),
+    (f"{CLEAN}/verify_dex/classes.dex", "lwo", "scheduleBlockedTrainingJob", True),
+    (f"{CLEAN}/verify_dex/classes.dex", "ddg", "public final void run() {\n    }", True),
+    (f"{CLEAN}/verify_dex/classes2.dex", "com.google.android.gms.learning.internal.training.InAppJobService", "return false", True),
 ]:
     out_java = f"{CLEAN}/verify_jadx/{single_cls.replace('.', '_')}.java"
     jadx_cmd = [JADX_BIN]

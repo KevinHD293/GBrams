@@ -225,6 +225,7 @@ public final class BramsHook {
             if (ctx instanceof InputMethodService) {
                 sImsRef = new WeakReference<InputMethodService>((InputMethodService) ctx);
             }
+            GBramsPowerController.onImeContextCreated(ctx);
             GBramsEnginePrefs.putBool(ctx, GBramsEnginePrefs.KEY_SCRUB_MOVE, false);
             if (BramsThemes.isLiquidEngine(ctx)) {
                 DarkMode.force(ctx);
@@ -252,6 +253,7 @@ public final class BramsHook {
             if (ctx instanceof InputMethodService) {
                 sImsRef = new WeakReference<InputMethodService>((InputMethodService) ctx);
             }
+            GBramsPowerController.onImeWindowShown(ctx);
             BramsSound.onKeyboardActivate(ctx);
             BramsThemes.onKeyboardWindowShown(ctx);
         } catch (Throwable ignore) {}
@@ -263,6 +265,7 @@ public final class BramsHook {
             BramsSpacebarController.cancelAll(null);
             BramsThemes.onKeyboardWindowHidden(ctx);
             BramsSound.onKeyboardDeactivate();
+            GBramsPowerController.onImeWindowHidden(ctx);
         } catch (Throwable ignore) {}
     }
 
