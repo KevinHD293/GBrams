@@ -339,7 +339,11 @@ public final class GBramsSmartEngine {
     public static final class HabitStats {
         public final int viWordCount;
         public final int enWordCount;
+        public final int accentedWordCount;
+        public final int frequentWordCount;
         public final int contextPhraseCount;
+        public final int sentenceStarterCount;
+        public final int strongContextCount;
         public final int emailCount;
         public final int analyzedSentenceCount;
         public final List<String> topWords;
@@ -348,18 +352,24 @@ public final class GBramsSmartEngine {
         public HabitStats(
                 int viWordCount,
                 int enWordCount,
+                int accentedWordCount,
+                int frequentWordCount,
                 int contextPhraseCount,
+                int sentenceStarterCount,
+                int strongContextCount,
                 int emailCount,
-                int analyzedSentenceCount,
-                List<String> topWords,
-                List<String> topPhrases) {
+                int analyzedSentenceCount) {
             this.viWordCount = viWordCount;
             this.enWordCount = enWordCount;
+            this.accentedWordCount = accentedWordCount;
+            this.frequentWordCount = frequentWordCount;
             this.contextPhraseCount = contextPhraseCount;
+            this.sentenceStarterCount = sentenceStarterCount;
+            this.strongContextCount = strongContextCount;
             this.emailCount = emailCount;
             this.analyzedSentenceCount = analyzedSentenceCount;
-            this.topWords = topWords != null ? topWords : Collections.<String>emptyList();
-            this.topPhrases = topPhrases != null ? topPhrases : Collections.<String>emptyList();
+            this.topWords = Collections.<String>emptyList();
+            this.topPhrases = Collections.<String>emptyList();
         }
 
         public int totalWords() {
@@ -3544,15 +3554,6 @@ public final class GBramsSmartEngine {
         return phrase != null ? applyInputCase(phrase, comp) : null;
     }
 
-    private static final class ScoredEntry {
-        final String text;
-        final int weight;
-        ScoredEntry(String text, int weight) {
-            this.text = text;
-            this.weight = weight;
-        }
-    }
-
     private static boolean isControlDictToken(String w) {
         if (w == null || w.isEmpty()) return true;
         for (int i = 0; i < w.length(); i++) {
@@ -3562,11 +3563,20 @@ public final class GBramsSmartEngine {
         return false;
     }
 
-    private static int scanHistoryDictLocked(
-            long dictPtr,
-            ArrayList<ScoredEntry> wordAcc,
-            ArrayList<ScoredEntry> phraseAcc,
-            int[] emailCounter) {
+    private static boolean hasAccentedLetter(String w) {
+        if (w == null) return false;
+        for (int i = 0, n = w.length(); i < n; i++) {
+            char c = w.charAt(i);
+            if (c > 127 && Character.isLetter(c)) return true;
+        }
+        return false;
+    }
+
+    /**
+     * Counters layout: [0]=accentedWords, [1]=frequentWords, [2]=contextPhrases,
+     * [3]=sentenceStarters, [4]=strongContexts, [5]=emails.
+     */
+    private static int scanHistoryDictLocked(long dictPtr, int[] counters) {
         if (dictPtr == 0L) return 0;
         int[] outCps = new int[MAX_WORD_LEN];
         boolean[] outBos = new boolean[1];
@@ -3601,24 +3611,35 @@ public final class GBramsSmartEngine {
                     dictPtr, queryCps, isBos, propCps, propFlags, propHist,
                     bgTargets, bgAttrs, scTargets, scProbs);
 
-            if (!isBos && !isControlDictToken(w)) {
-                int weight = Math.max(1, propHist[0]) + Math.max(0, propHist[3]) * 20;
-                if (w.indexOf('@') > 0) {
-                    emailCounter[0]++;
-                } else {
-                    wordCount++;
-                }
-                wordAcc.add(new ScoredEntry(w, weight));
-            }
-            if (!isBos && !isControlDictToken(w) && w.indexOf('@') < 0) {
+            if (isBos) {
                 for (int bi = 0; bi < bgTargets.size(); bi++) {
                     int[] tgtCps = bgTargets.get(bi);
                     String tgt = codePointsToString(tgtCps, tgtCps != null ? tgtCps.length : 0);
                     if (!isControlDictToken(tgt) && tgt.indexOf('@') < 0) {
-                        int bw = (bi < bgAttrs.size() && bgAttrs.get(bi) != null && bgAttrs.get(bi).length >= 4)
-                                ? (Math.max(1, bgAttrs.get(bi)[0]) + Math.max(0, bgAttrs.get(bi)[3]) * 20)
-                                : 100;
-                        phraseAcc.add(new ScoredEntry(w + " \u2192 " + tgt, bw));
+                        counters[3]++;
+                    }
+                }
+            } else if (!isControlDictToken(w)) {
+                if (w.indexOf('@') > 0) {
+                    counters[5]++;
+                } else {
+                    wordCount++;
+                    if (hasAccentedLetter(w)) {
+                        counters[0]++;
+                    }
+                    if (propHist[3] >= 2 || propHist[0] >= 175) {
+                        counters[1]++;
+                    }
+                    for (int bi = 0; bi < bgTargets.size(); bi++) {
+                        int[] tgtCps = bgTargets.get(bi);
+                        String tgt = codePointsToString(tgtCps, tgtCps != null ? tgtCps.length : 0);
+                        if (!isControlDictToken(tgt) && tgt.indexOf('@') < 0) {
+                            counters[2]++;
+                            int[] attr = bi < bgAttrs.size() ? bgAttrs.get(bi) : null;
+                            if (attr != null && attr.length >= 4 && (attr[3] >= 2 || attr[0] >= 175)) {
+                                counters[4]++;
+                            }
+                        }
                     }
                 }
             }
@@ -3629,7 +3650,7 @@ public final class GBramsSmartEngine {
         return wordCount;
     }
 
-    /** Returns live learned-habit statistics across Vietnamese & English history dictionaries. */
+    /** Returns privacy-safe aggregate habit statistics across Vietnamese & English history dictionaries. */
     public static HabitStats getLearnedHabitStats(Context ctx) {
         if (!sReady && ctx != null) {
             ensureInitializedAsync(ctx);
@@ -3645,41 +3666,26 @@ public final class GBramsSmartEngine {
                                 + sp.getInt(PREF_NON_ACCENT_SENTENCE_COUNT, 0);
                     }
                 }
-                return new HabitStats(0, 0, 0, 0, sentences,
-                        Collections.<String>emptyList(), Collections.<String>emptyList());
+                return new HabitStats(0, 0, 0, 0, 0, 0, 0, 0, sentences);
             }
             if (sSentenceBuf.length() > 0 && isHabitLearningEnabled(effCtx)) {
                 learnSentenceLocked(sComposingLang, sSentenceBuf.toString());
                 sSentenceBuf.setLength(0);
                 sentences = sNormalSentenceCount + sNonAccentSentenceCount;
             }
-            ArrayList<ScoredEntry> words = new ArrayList<ScoredEntry>(64);
-            ArrayList<ScoredEntry> phrases = new ArrayList<ScoredEntry>(64);
-            int[] emails = new int[]{0};
-            int viWords = scanHistoryDictLocked(sViHistoryPtr, words, phrases, emails);
-            int enWords = scanHistoryDictLocked(sEnHistoryPtr, words, phrases, emails);
-
-            java.util.Comparator<ScoredEntry> cmp = new java.util.Comparator<ScoredEntry>() {
-                @Override
-                public int compare(ScoredEntry a, ScoredEntry b) {
-                    if (b.weight != a.weight) return b.weight - a.weight;
-                    return a.text.compareTo(b.text);
-                }
-            };
-            Collections.sort(words, cmp);
-            Collections.sort(phrases, cmp);
-
-            ArrayList<String> topW = new ArrayList<String>(Math.min(30, words.size()));
-            for (int i = 0; i < words.size() && topW.size() < 30; i++) {
-                String t = words.get(i).text;
-                if (!topW.contains(t)) topW.add(t);
-            }
-            ArrayList<String> topP = new ArrayList<String>(Math.min(30, phrases.size()));
-            for (int i = 0; i < phrases.size() && topP.size() < 30; i++) {
-                String t = phrases.get(i).text;
-                if (!topP.contains(t)) topP.add(t);
-            }
-            return new HabitStats(viWords, enWords, phrases.size(), emails[0], sentences, topW, topP);
+            int[] counters = new int[6];
+            int viWords = scanHistoryDictLocked(sViHistoryPtr, counters);
+            int enWords = scanHistoryDictLocked(sEnHistoryPtr, counters);
+            return new HabitStats(
+                    viWords,
+                    enWords,
+                    counters[0],
+                    counters[1],
+                    counters[2],
+                    counters[3],
+                    counters[4],
+                    counters[5],
+                    sentences);
         }
     }
 

@@ -193,6 +193,35 @@ public final class GBramsToolsUi {
     // 1. THỐNG KÊ THÓI QUEN ĐÃ HỌC (Item 5)
     // =========================================================================
 
+    public static String[][] buildVocabularyStatRows(GBramsSmartEngine.HabitStats stats) {
+        int totalW = stats != null ? stats.totalWords() : 0;
+        int accW = stats != null ? stats.accentedWordCount : 0;
+        int plainW = Math.max(0, totalW - accW);
+        int freqW = stats != null ? stats.frequentWordCount : 0;
+        return new String[][]{
+            {"Tổng từ vựng đang lưu", totalW + " từ"},
+            {"Từ có dấu Tiếng Việt", accW + " từ"},
+            {"Từ không dấu & ngoại ngữ", plainW + " từ"},
+            {"Từ gõ thường xuyên", freqW + " từ"}
+        };
+    }
+
+    public static String[][] buildContextPhraseStatRows(GBramsSmartEngine.HabitStats stats) {
+        int phrases = stats != null ? stats.contextPhraseCount : 0;
+        int starters = stats != null ? stats.sentenceStarterCount : 0;
+        int strong = stats != null ? stats.strongContextCount : 0;
+        int sentences = stats != null ? stats.analyzedSentenceCount : 0;
+        String density = sentences > 0
+                ? String.format(java.util.Locale.US, "%.1f cụm/câu", (float) phrases / sentences)
+                : "0.0 cụm/câu";
+        return new String[][]{
+            {"Liên kết từ tiếp theo (N-gram)", phrases + " cụm"},
+            {"Mẫu từ mở đầu câu", starters + " mẫu"},
+            {"Ngữ cảnh lặp lại cao", strong + " cụm"},
+            {"Mật độ học trung bình", density}
+        };
+    }
+
     public static void populateHabitStatsPage(final BramsSettingsActivity act, final LinearLayout host) {
         final AppleHigUi.HigPalette p = act.hig;
         final Context ctx = act;
@@ -227,44 +256,44 @@ public final class GBramsToolsUi {
                 p, host,
                 "Toàn bộ dữ liệu học thói quen được lưu cục bộ trên thiết bị, tự thích nghi theo tần suất sử dụng và không bao giờ gửi lên mạng.");
 
-        AppleHigUi.addSectionHeader(p, host, "Từ vựng đã ghi nhớ gần đây");
+        AppleHigUi.addSectionHeader(p, host, "Từ vựng đã ghi nhớ");
         LinearLayout wordsCard = AppleHigUi.createInsetCard(p);
-        if (stats.topWords.isEmpty()) {
-            TextView empty = AppleHigUi.label(
-                    ctx,
-                    "Chưa có từ vựng nào được lưu. Khi bạn gõ văn bản hằng ngày hoặc nhấn Xoá để giữ nguyên từ riêng, các từ sẽ xuất hiện tại đây.",
-                    13.5f, p.secondaryLabel, 0);
-            empty.setLineSpacing(p.px(2f), 1.0f);
-            empty.setPadding(p.px(16f), p.px(14f), p.px(16f), p.px(14f));
-            wordsCard.addView(empty);
-        } else {
-            StringBuilder chipText = new StringBuilder();
-            int lim = Math.min(30, stats.topWords.size());
-            for (int i = 0; i < lim; i++) {
-                if (i > 0) chipText.append("   ·   ");
-                chipText.append(stats.topWords.get(i));
-            }
-            TextView listTv = AppleHigUi.label(ctx, chipText.toString(), 14.5f, p.label, 0);
-            listTv.setLineSpacing(p.px(5f), 1.0f);
-            listTv.setPadding(p.px(16f), p.px(14f), p.px(16f), p.px(14f));
-            wordsCard.addView(listTv);
+        String[][] vocabRows = buildVocabularyStatRows(stats);
+        int[] vocabCols = new int[]{
+            AppleHigUi.IOS_INDIGO, AppleHigUi.IOS_RED, AppleHigUi.IOS_BLUE, AppleHigUi.IOS_ORANGE
+        };
+        String[] vocabIcons = new String[]{
+            AppleHigUi.ICON_BOOK, AppleHigUi.ICON_FONT, AppleHigUi.ICON_GLOBE, AppleHigUi.ICON_SPARKLE
+        };
+        for (int i = 0; i < vocabRows.length; i++) {
+            addStatMetricRow(
+                    p, wordsCard,
+                    vocabCols[i % vocabCols.length],
+                    vocabIcons[i % vocabIcons.length],
+                    vocabRows[i][0], vocabRows[i][1]);
         }
         AppleHigUi.mountInsetCard(p, host, wordsCard);
 
-        if (!stats.topPhrases.isEmpty()) {
-            AppleHigUi.addSectionHeader(p, host, "Cụm từ & Ngữ cảnh tiếp theo");
-            LinearLayout phraseCard = AppleHigUi.createInsetCard(p);
-            int pLim = Math.min(20, stats.topPhrases.size());
-            for (int i = 0; i < pLim; i++) {
-                if (i > 0) {
-                    AppleHigUi.addInsetSeparator(p, phraseCard, false);
-                }
-                TextView rowTv = AppleHigUi.label(ctx, stats.topPhrases.get(i), 14.5f, p.label, 0);
-                rowTv.setPadding(p.px(16f), p.px(11f), p.px(16f), p.px(11f));
-                phraseCard.addView(rowTv);
-            }
-            AppleHigUi.mountInsetCard(p, host, phraseCard);
+        AppleHigUi.addSectionHeader(p, host, "Cụm từ & Ngữ cảnh tiếp theo");
+        LinearLayout phraseCard = AppleHigUi.createInsetCard(p);
+        String[][] phraseRows = buildContextPhraseStatRows(stats);
+        int[] phraseCols = new int[]{
+            AppleHigUi.IOS_PURPLE, AppleHigUi.IOS_TEAL, AppleHigUi.IOS_GREEN, AppleHigUi.IOS_CYAN
+        };
+        String[] phraseIcons = new String[]{
+            AppleHigUi.ICON_SPARKLE, AppleHigUi.ICON_KEYBOARD, AppleHigUi.ICON_MAGIC, AppleHigUi.ICON_GAUGE
+        };
+        for (int i = 0; i < phraseRows.length; i++) {
+            addStatMetricRow(
+                    p, phraseCard,
+                    phraseCols[i % phraseCols.length],
+                    phraseIcons[i % phraseIcons.length],
+                    phraseRows[i][0], phraseRows[i][1]);
         }
+        AppleHigUi.mountInsetCard(p, host, phraseCard);
+        AppleHigUi.addSectionFooter(
+                p, host,
+                "Chỉ hiển thị số liệu thống kê tổng hợp; nội dung từ vựng và câu chữ cá nhân luôn được ẩn để bảo mật.");
 
         AppleHigUi.addSectionHeader(p, host, "Quản lý dữ liệu");
         LinearLayout actionCard = AppleHigUi.createInsetCard(p);
@@ -1299,7 +1328,7 @@ public final class GBramsToolsUi {
         statsValRef[0] = AppleHigUi.addNavigationRow(
                 p, ctrlCard, AppleHigUi.IOS_BLUE, AppleHigUi.ICON_BOOK,
                 "Thống kê thói quen đã học",
-                "Xem chi tiết các từ vựng và cụm ngữ cảnh đang lưu trên máy",
+                "Xem số liệu thống kê từ vựng và cụm ngữ cảnh trên máy",
                 formatHabitSummaryBadge(ctx),
                 new Runnable() {
                     @Override

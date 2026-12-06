@@ -308,7 +308,7 @@ public final class GBramsTypingUi {
         habitStatsValRef[0] = AppleHigUi.addNavigationRow(
                 p, smartCard, AppleHigUi.IOS_INDIGO, AppleHigUi.ICON_BOOK,
                 "Thống kê thói quen đã học",
-                "Xem số lượng từ vựng, cụm ngữ cảnh và các từ đã ghi nhớ",
+                "Xem số liệu thống kê từ vựng đã ghi nhớ và cụm ngữ cảnh tiếp theo",
                 GBramsToolsUi.formatHabitSummaryBadge(ctx),
                 new Runnable() {
                     @Override

@@ -4,12 +4,13 @@ import android.app.Dialog;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Canvas;
+import android.graphics.LinearGradient;
 import android.graphics.Matrix;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.RadialGradient;
 import android.graphics.RectF;
 import android.graphics.Shader;
-import android.graphics.SweepGradient;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Process;
@@ -19,21 +20,22 @@ import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.Window;
-import android.widget.HorizontalScrollView;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 import com.liquidglass.kb.LiquidBridge;
 import com.liquidglass.kb.Prefs;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
-import java.util.Locale;
 import java.util.Map;
 
 /**
- * Unified Apple HIG Appearance Settings for the Liquid Glass engine in Tab 1 ("Giao diện").
- * Uses the exact same AppleHigUi Inset Grouped design language as all other GBrams tabs,
- * pins a full 4/5-row interactive Liquid Glass keyboard preview at the top, and provides a
- * native Apple HIG sub-page for long-press quick-edit key mappings (zero external Activities).
+ * Appearance Settings for the Liquid Glass engine in Tab 1 ("Giao diện").
+ * - Pinned full-keyboard preview renders on the authentic LiquidGboard 18.6.3 5-blob backdrop &
+ *   refractive glass stage (never wrapped in an opaque Apple HIG card) so users clearly see the
+ *   live Liquid Glass refraction, frost, dispersion, depth, rim & jelly physics.
+ * - Lighting & RGB LED settings are deduplicated out of Liquid and owned 100% by Tab 3 ("Ánh sáng").
  */
 public final class LiquidThemesUi {
     private static final int MATCH = -1;
@@ -64,6 +66,52 @@ public final class LiquidThemesUi {
 
     private LiquidThemesUi() {}
 
+    public static boolean shouldUseOpaqueHigPreviewCard() {
+        return false;
+    }
+
+    public static boolean hasInlineRgbLightingSection() {
+        return false;
+    }
+
+    public static int resolveLiquidStageBaseColor(boolean dark) {
+        return dark ? 0xFF0B0D12 : 0xFFF1F3F7;
+    }
+
+    /**
+     * Maps Liquid optical settings into live preview render factors:
+     * [0]=lensBulge, [1]=frostFactor, [2]=rimFactor, [3]=dispersionFactor,
+     * [4]=depthFactor, [5]=jellyFactor, [6]=tintFactor, [7]=thickFactor.
+     */
+    public static float[] computePreviewGlassParams(
+            boolean glassOn,
+            boolean keyGlass,
+            int refraction,
+            int thickness,
+            int depth,
+            int dispersion,
+            int frost,
+            int tint,
+            int edge,
+            int jelly) {
+        float j = clamp01(jelly / 100f);
+        if (!glassOn) {
+            return new float[]{1.0f, 0.0f, 0.0f, 0.0f, 0.0f, j, 1.0f, 0.0f};
+        }
+        float refr = keyGlass ? (1.06f + clamp01(refraction / 100f) * 0.34f) : 1.0f;
+        float fr = 0.10f + clamp01(frost / 100f) * 0.82f;
+        float rm = 0.18f + clamp01(edge / 100f) * 0.82f;
+        float disp = keyGlass ? clamp01(dispersion / 100f) : 0.0f;
+        float dep = 0.08f + clamp01(depth / 100f) * 0.92f;
+        float tn = 0.14f + clamp01(tint / 100f) * 0.86f;
+        float th = 0.18f + clamp01(thickness / 100f) * 0.82f;
+        return new float[]{refr, fr, rm, disp, dep, j, tn, th};
+    }
+
+    private static float clamp01(float v) {
+        return v < 0f ? 0f : (v > 1f ? 1f : v);
+    }
+
     /** Exact default values matching com.liquidglass.kb.Prefs.defInt(String). */
     public static int defaultSliderValue(String key) {
         if (Prefs.REFRACTION.equals(key)) return 70;
@@ -81,8 +129,61 @@ public final class LiquidThemesUi {
 
     /** Creates animated 5-blob backdrop so live glass keys refract real colors. */
     public static LiquidBlobBackdrop createBlobBackdrop(Context ctx, boolean dark) {
-        int baseBg = dark ? 0xFF0B0D12 : 0xFFF1F3F7;
-        return new LiquidBlobBackdrop(ctx, dark, baseBg);
+        return new LiquidBlobBackdrop(ctx, dark, resolveLiquidStageBaseColor(dark));
+    }
+
+    /**
+     * Builds the authentic LiquidGboard ("giao diện cũ") full-keyboard preview stage:
+     * animated 5-blob colorful backdrop + translucent refractive Liquid Glass chassis & lens keys,
+     * with zero opaque Apple HIG card wrapper.
+     */
+    public static LiquidGlassRgbPreviewView mountLiquidPreviewStage(
+            Context ctx,
+            LinearLayout parentHost,
+            boolean dark,
+            float dp,
+            TextView[] metaOut) {
+        LinearLayout outer = new LinearLayout(ctx);
+        outer.setOrientation(LinearLayout.VERTICAL);
+        outer.setPadding(Math.round(dp * 16f), Math.round(dp * 2f), Math.round(dp * 16f), Math.round(dp * 8f));
+
+        FrameLayout stage = new FrameLayout(ctx);
+        GradientDrawable stageBg = new GradientDrawable();
+        float stageRad = dp * 22f;
+        stageBg.setCornerRadius(stageRad);
+        stageBg.setColor(resolveLiquidStageBaseColor(dark));
+        stageBg.setStroke(Math.max(1, Math.round(dp)), dark ? 0x38FFFFFF : 0x72FFFFFF);
+        stage.setBackground(stageBg);
+        stage.setClipToOutline(true);
+
+        LiquidBlobBackdrop stageBlobs = createBlobBackdrop(ctx, dark);
+        stageBlobs.setRunning(true);
+        stage.addView(stageBlobs, new FrameLayout.LayoutParams(MATCH, MATCH));
+
+        LinearLayout innerCol = new LinearLayout(ctx);
+        innerCol.setOrientation(LinearLayout.VERTICAL);
+        int pad = Math.round(dp * 8f);
+        innerCol.setPadding(pad, pad, pad, Math.round(dp * 7f));
+
+        LiquidGlassRgbPreviewView preview = new LiquidGlassRgbPreviewView(ctx, dark, dp);
+        preview.bindStageBackdrop(stageBlobs);
+        int initH = Math.round(dp * (GBramsEnginePrefs.getBool(ctx, GBramsEnginePrefs.KEY_NUMBER_ROW, false) ? 190f : 168f));
+        innerCol.addView(preview, new LinearLayout.LayoutParams(MATCH, initH));
+
+        if (metaOut != null && metaOut.length > 0) {
+            int subCol = dark ? 0xCCF2F3F7 : 0xBF15161C;
+            TextView meta = AppleHigUi.label(ctx, "", 11.5f, subCol, 1);
+            meta.setSingleLine(true);
+            meta.setGravity(Gravity.CENTER);
+            meta.setPadding(0, Math.round(dp * 6f), 0, Math.round(dp * 1f));
+            innerCol.addView(meta, new LinearLayout.LayoutParams(MATCH, WRAP));
+            metaOut[0] = meta;
+        }
+
+        stage.addView(innerCol, new FrameLayout.LayoutParams(MATCH, WRAP));
+        outer.addView(stage, new LinearLayout.LayoutParams(MATCH, WRAP));
+        parentHost.addView(outer, new LinearLayout.LayoutParams(MATCH, WRAP));
+        return preview;
     }
 
     public static void populateLiquidTab(final BramsSettingsActivity act, final LinearLayout host) {
@@ -97,24 +198,9 @@ public final class LiquidThemesUi {
         final float dp = p.dp;
         final SharedPreferences sp = Prefs.get(ctx);
 
-        // 0. Pinned Full-Keyboard Interactive Liquid Glass Preview in Sticky Top Dock
-        LinearLayout previewOuter = new LinearLayout(ctx);
-        previewOuter.setOrientation(LinearLayout.VERTICAL);
-        previewOuter.setPadding(p.px(16f), p.px(2f), p.px(16f), p.px(8f));
-
-        LinearLayout previewCard = AppleHigUi.createInsetCard(p);
-        previewCard.setPadding(p.px(8f), p.px(8f), p.px(8f), p.px(7f));
-        final LiquidGlassRgbPreviewView preview = new LiquidGlassRgbPreviewView(ctx, dark, dp);
-        final int initH = p.px(GBramsEnginePrefs.getBool(ctx, GBramsEnginePrefs.KEY_NUMBER_ROW, false) ? 190f : 168f);
-        previewCard.addView(preview, new LinearLayout.LayoutParams(MATCH, initH));
-
-        final TextView previewMeta = AppleHigUi.label(ctx, "", 11.5f, p.secondaryLabel, 0);
-        previewMeta.setSingleLine(true);
-        previewMeta.setGravity(Gravity.CENTER);
-        previewMeta.setPadding(0, p.px(6f), 0, p.px(1f));
-        previewCard.addView(previewMeta, new LinearLayout.LayoutParams(MATCH, WRAP));
-        previewOuter.addView(previewCard, new LinearLayout.LayoutParams(MATCH, WRAP));
-        sticky.addView(previewOuter, new LinearLayout.LayoutParams(MATCH, WRAP));
+        // 0. Pinned Full-Keyboard Liquid Preview in authentic LiquidGboard stage (NOT opaque HIG card!)
+        final TextView[] metaRef = new TextView[1];
+        final LiquidGlassRgbPreviewView preview = mountLiquidPreviewStage(ctx, sticky, dark, dp, metaRef);
 
         View sep = new View(ctx);
         sep.setBackgroundColor(p.separator);
@@ -129,15 +215,18 @@ public final class LiquidThemesUi {
                     preview.getLayoutParams().height = wantH;
                     preview.requestLayout();
                 }
-                String rm = BramsEffects.getRgbMode(ctx);
-                String rmLabel = BramsEffects.RGB_LABELS_VI[BramsEffects.rgbModeIndex(rm)];
-                previewMeta.setText("Xem trước bàn phím đầy đủ  ·  Kính lỏng  ·  RGB: " + rmLabel);
+                boolean glassOn = sp != null ? sp.getBoolean(Prefs.GLASS_ON, true) : Prefs.b(ctx, Prefs.GLASS_ON);
+                if (metaRef[0] != null) {
+                    metaRef[0].setText(glassOn
+                            ? "LiquidGboard  ·  Xem trước kính lỏng trực tiếp  ·  Chạm phím để thử"
+                            : "LiquidGboard  ·  Đang tắt hiệu ứng kính lỏng");
+                }
                 preview.wakePreview();
             }
         };
         syncPreview.run();
 
-        // 1. HIỆU ỨNG KÍNH LỎNG (Apple HIG Inset Grouped Card)
+        // 1. HIỆU ỨNG KÍNH LỎNG
         AppleHigUi.addSectionHeader(p, host, "Hiệu ứng kính lỏng");
         LinearLayout lookCard = AppleHigUi.createInsetCard(p);
 
@@ -151,6 +240,7 @@ public final class LiquidThemesUi {
                     public void onToggle(boolean checked) {
                         if (sp != null) sp.edit().putBoolean(Prefs.GLASS_ON, checked).apply();
                         BramsThemes.setLiquidGlassToggleSaved(ctx, checked);
+                        LiquidBridge.bumpGlassGeneration();
                         syncPreview.run();
                     }
                 });
@@ -230,11 +320,7 @@ public final class LiquidThemesUi {
 
         AppleHigUi.mountInsetCard(p, host, lookCard);
 
-        // 2. ĐÈN LED RGB & ÁNH SÁNG MẶT KÍNH (Unified Apple HIG Card)
-        AppleHigUi.addSectionHeader(p, host, "Đèn LED RGB & Ánh sáng mặt kính");
-        attachLiquidRgbLightingCard(act, p, host, syncPreview);
-
-        // 3. TIỆN ÍCH MẶT KÍNH & PHÍM TẮT NHẤN GIỮ (Unified Apple HIG Card)
+        // 2. TIỆN ÍCH MẶT KÍNH & PHÍM TẮT NHẤN GIỮ (RGB & Lighting live exclusively in Tab 3 "Ánh sáng")
         AppleHigUi.addSectionHeader(p, host, "Tiện ích mặt kính");
         LinearLayout extraCard = AppleHigUi.createInsetCard(p);
 
@@ -293,6 +379,7 @@ public final class LiquidThemesUi {
             @Override
             public void onToggle(boolean checked) {
                 if (sp != null) sp.edit().putBoolean(key, checked).apply();
+                LiquidBridge.bumpGlassGeneration();
                 if (after != null) after.run();
             }
         };
@@ -304,16 +391,11 @@ public final class LiquidThemesUi {
         final SharedPreferences sp = Prefs.get(ctx);
 
         LinearLayout sticky = act.prepareStickyTop();
-        LinearLayout previewWrap = new LinearLayout(ctx);
-        previewWrap.setOrientation(LinearLayout.VERTICAL);
-        previewWrap.setPadding(p.px(16f), p.px(2f), p.px(16f), p.px(8f));
-        LinearLayout previewCard = AppleHigUi.createInsetCard(p);
-        previewCard.setPadding(p.px(8f), p.px(8f), p.px(8f), p.px(8f));
-        final LiquidGlassRgbPreviewView preview = new LiquidGlassRgbPreviewView(ctx, p.dark, p.dp);
-        int hPx = p.px(GBramsEnginePrefs.getBool(ctx, GBramsEnginePrefs.KEY_NUMBER_ROW, false) ? 190f : 168f);
-        previewCard.addView(preview, new LinearLayout.LayoutParams(MATCH, hPx));
-        previewWrap.addView(previewCard, new LinearLayout.LayoutParams(MATCH, WRAP));
-        sticky.addView(previewWrap, new LinearLayout.LayoutParams(MATCH, WRAP));
+        final LiquidGlassRgbPreviewView preview = mountLiquidPreviewStage(ctx, sticky, p.dark, p.dp, null);
+
+        View sep = new View(ctx);
+        sep.setBackgroundColor(p.separator);
+        sticky.addView(sep, new LinearLayout.LayoutParams(MATCH, Math.max(1, Math.round(p.dp * 0.55f))));
 
         AppleHigUi.addSectionHeader(p, host, "Quang học & Bề mặt kính");
         final LinearLayout card = AppleHigUi.createInsetCard(p);
@@ -341,6 +423,7 @@ public final class LiquidThemesUi {
                         public void onProgress(int value, boolean fromUser) {
                             if (fromUser && sp != null) {
                                 sp.edit().putInt(key, value).apply();
+                                LiquidBridge.bumpGlassGeneration();
                                 preview.wakePreview();
                             }
                         }
@@ -348,6 +431,7 @@ public final class LiquidThemesUi {
                         @Override
                         public void onStop(int value) {
                             if (sp != null) sp.edit().putInt(key, value).apply();
+                            LiquidBridge.bumpGlassGeneration();
                             preview.wakePreview();
                         }
                     });
@@ -371,6 +455,7 @@ public final class LiquidThemesUi {
                             }
                             ed.apply();
                         }
+                        LiquidBridge.bumpGlassGeneration();
                         Toast.makeText(ctx, "Đã đặt lại thông số kính về mặc định", Toast.LENGTH_SHORT).show();
                         act.openSubPage("Giao diện", "Tinh chỉnh thấu kính", new BramsSettingsActivity.SubPageBuilder() {
                             @Override
@@ -644,266 +729,11 @@ public final class LiquidThemesUi {
         dlg.show();
     }
 
-    private static void attachLiquidRgbLightingCard(
-            final BramsSettingsActivity act,
-            final AppleHigUi.HigPalette p,
-            LinearLayout host,
-            final Runnable syncPreview) {
-        final Context ctx = act;
-        final float dp = p.dp;
-        LinearLayout rgbCard = AppleHigUi.createInsetCard(p);
-
-        LinearLayout modeBox = new LinearLayout(ctx);
-        modeBox.setOrientation(LinearLayout.VERTICAL);
-        modeBox.setPadding(p.px(16f), p.px(12f), p.px(14f), p.px(10f));
-
-        final TextView modeSummaryTv = AppleHigUi.label(ctx, "", 13f, p.secondaryLabel, 0);
-        modeSummaryTv.setPadding(0, 0, 0, p.px(6f));
-        modeBox.addView(modeSummaryTv, new LinearLayout.LayoutParams(MATCH, WRAP));
-
-        HorizontalScrollView modeHsv = new HorizontalScrollView(ctx);
-        modeHsv.setHorizontalScrollBarEnabled(false);
-        modeHsv.setClipToPadding(false);
-
-        LinearLayout chipRow = new LinearLayout(ctx);
-        chipRow.setOrientation(LinearLayout.HORIZONTAL);
-        final int modeCount = BramsEffects.RGB_MODES.length;
-        final TextView[] modeChips = new TextView[modeCount];
-
-        final LinearLayout colorWrap = new LinearLayout(ctx);
-        colorWrap.setOrientation(LinearLayout.VERTICAL);
-        colorWrap.setPadding(p.px(16f), p.px(6f), p.px(14f), p.px(10f));
-        final LinearLayout speedWrap = new LinearLayout(ctx);
-        speedWrap.setOrientation(LinearLayout.VERTICAL);
-
-        final Runnable refreshRgbUi = new Runnable() {
-            @Override
-            public void run() {
-                String cur = BramsEffects.getRgbMode(ctx);
-                int selIdx = BramsEffects.rgbModeIndex(cur);
-                modeSummaryTv.setText("Hiệu ứng đang chọn: " + BramsEffects.RGB_LABELS_VI[selIdx]);
-                for (int i = 0; i < modeCount; i++) {
-                    boolean chosen = (i == selIdx);
-                    GradientDrawable bg = new GradientDrawable();
-                    bg.setCornerRadius(dp * 14f);
-                    bg.setColor(chosen ? p.blue : p.tertiary);
-                    modeChips[i].setBackground(bg);
-                    modeChips[i].setTextColor(chosen ? 0xFFFFFFFF : p.label);
-                    modeChips[i].setTypeface(AppleHigUi.cachedTypeface(chosen ? 1 : 0));
-                }
-                colorWrap.setVisibility(BramsEffects.modeUsesColor(cur) ? View.VISIBLE : View.GONE);
-                speedWrap.setVisibility(BramsEffects.modeUsesSpeed(cur) ? View.VISIBLE : View.GONE);
-                if (syncPreview != null) syncPreview.run();
-            }
-        };
-
-        for (int i = 0; i < modeCount; i++) {
-            final String mId = BramsEffects.RGB_MODES[i];
-            TextView chip = AppleHigUi.label(ctx, BramsEffects.RGB_LABELS_VI[i], 13f, p.label, 0);
-            chip.setSingleLine(true);
-            chip.setPadding(p.px(12f), p.px(7f), p.px(12f), p.px(7f));
-            chip.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    BramsEffects.setRgbMode(ctx, mId);
-                    BramsSound.playFx(ctx, BramsSound.FX_SWITCH);
-                    act.onSearchToggleMutated();
-                    refreshRgbUi.run();
-                }
-            });
-            modeChips[i] = chip;
-            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(WRAP, WRAP);
-            if (i > 0) clp.leftMargin = p.px(6f);
-            chipRow.addView(chip, clp);
-        }
-        modeHsv.addView(chipRow);
-        modeBox.addView(modeHsv, new LinearLayout.LayoutParams(MATCH, WRAP));
-        rgbCard.addView(modeBox, new LinearLayout.LayoutParams(MATCH, WRAP));
-
-        // RGB Color Swatches
-        TextView colTitle = AppleHigUi.label(ctx, "Màu sắc LED RGB", 14.5f, p.label, 0);
-        colTitle.setPadding(0, p.px(4f), 0, p.px(6f));
-        colorWrap.addView(colTitle);
-        HorizontalScrollView colHsv = new HorizontalScrollView(ctx);
-        colHsv.setHorizontalScrollBarEnabled(false);
-        LinearLayout swRow = new LinearLayout(ctx);
-        swRow.setOrientation(LinearLayout.HORIZONTAL);
-        final int[] swatches = BramsEffects.RGB_SWATCHES;
-        final LiquidSwatchDot[] dots = new LiquidSwatchDot[swatches.length];
-        final Runnable refreshSwatches = new Runnable() {
-            @Override
-            public void run() {
-                int curC = BramsEffects.getRgbColor(ctx);
-                for (int i = 0; i < swatches.length; i++) {
-                    dots[i].setChosen(swatches[i] == curC);
-                }
-            }
-        };
-        int dotPx = p.px(32f);
-        for (int i = 0; i < swatches.length; i++) {
-            final int val = swatches[i];
-            LiquidSwatchDot dot = new LiquidSwatchDot(ctx, val, p.blue, dp);
-            dots[i] = dot;
-            dot.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    BramsEffects.setRgbColor(ctx, val);
-                    BramsSound.playFx(ctx, BramsSound.FX_SWITCH);
-                    act.onSearchToggleMutated();
-                    refreshSwatches.run();
-                    if (syncPreview != null) syncPreview.run();
-                }
-            });
-            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dotPx, dotPx);
-            if (i > 0) dlp.leftMargin = p.px(8f);
-            swRow.addView(dot, dlp);
-        }
-        refreshSwatches.run();
-        colHsv.addView(swRow);
-        colorWrap.addView(colHsv, new LinearLayout.LayoutParams(MATCH, WRAP));
-        rgbCard.addView(colorWrap, new LinearLayout.LayoutParams(MATCH, WRAP));
-
-        AppleHigUi.addSliderRow(
-                p, speedWrap, AppleHigUi.IOS_CYAN, BramsLightsUi.PATH_GAUGE,
-                "Tốc độ hiệu ứng RGB", "%", 0, 100, BramsEffects.getRgbSpeed(ctx), null,
-                new AppleHigUi.SliderListener() {
-                    @Override
-                    public void onProgress(int value, boolean fromUser) {
-                        if (fromUser) {
-                            BramsEffects.previewRgbSpeed(value);
-                            if (syncPreview != null) syncPreview.run();
-                        }
-                    }
-
-                    @Override
-                    public void onStop(int value) {
-                        BramsEffects.setRgbSpeed(ctx, value);
-                        act.onSearchToggleMutated();
-                        if (syncPreview != null) syncPreview.run();
-                    }
-                });
-        rgbCard.addView(speedWrap, new LinearLayout.LayoutParams(MATCH, WRAP));
-
-        AppleHigUi.addSliderRow(
-                p, rgbCard, AppleHigUi.IOS_YELLOW, BramsLightsUi.PATH_LIGHTBULB,
-                "Độ sáng đèn nền & viền kính", "%", 0, 100, BramsEffects.getBacklight(ctx), null,
-                new AppleHigUi.SliderListener() {
-                    @Override
-                    public void onProgress(int value, boolean fromUser) {
-                        if (fromUser) {
-                            BramsEffects.previewBacklight(value);
-                            if (syncPreview != null) syncPreview.run();
-                        }
-                    }
-
-                    @Override
-                    public void onStop(int value) {
-                        BramsEffects.setBacklight(ctx, value);
-                        act.onSearchToggleMutated();
-                        if (syncPreview != null) syncPreview.run();
-                    }
-                });
-
-        AppleHigUi.addSwitchRow(
-                p, rgbCard, AppleHigUi.IOS_PINK, BramsLightsUi.PATH_HAND_TAP,
-                "Đổi màu phím kính khi nhấn",
-                "Phát sáng mặt kính tại phím đang chạm",
-                BramsEffects.isPressColorOn(ctx),
-                new AppleHigUi.ToggleListener() {
-                    @Override
-                    public void onToggle(boolean checked) {
-                        BramsEffects.setPressColorOn(ctx, checked);
-                        act.onSearchToggleMutated();
-                        if (syncPreview != null) syncPreview.run();
-                    }
-                });
-
-        AppleHigUi.addSwitchRow(
-                p, rgbCard, AppleHigUi.IOS_PURPLE, AppleHigUi.ICON_SPARKLE,
-                "Hắt sáng cạnh phím kế bên",
-                "Truyền ánh sáng màu sang viền kính các phím lân cận khi gõ",
-                BramsEffects.isReflections(ctx),
-                new AppleHigUi.ToggleListener() {
-                    @Override
-                    public void onToggle(boolean checked) {
-                        BramsEffects.setReflections(ctx, checked);
-                        act.onSearchToggleMutated();
-                        if (syncPreview != null) syncPreview.run();
-                    }
-                });
-
-        AppleHigUi.addNavigationRow(
-                p, rgbCard, AppleHigUi.IOS_BLUE, BramsLightsUi.PATH_RAINBOW,
-                "Mở bảng Ánh sáng nâng cao",
-                "Tuỳ chỉnh nguồn màu nhấn, cường độ hắt sáng & 13 mô phỏng chi tiết",
-                null,
-                new Runnable() {
-                    @Override
-                    public void run() {
-                        act.switchToTab(2);
-                    }
-                });
-
-        refreshRgbUi.run();
-        AppleHigUi.mountInsetCard(p, host, rgbCard);
-    }
-
-    private static final class LiquidSwatchDot extends View {
-        private static final int[] RAINBOW = {
-            0xFFFF1744, 0xFFFF9100, 0xFFFFEA00, 0xFF00E676, 0xFF00E5FF, 0xFF2979FF, 0xFFD500F9, 0xFFFF1744
-        };
-        private final int val;
-        private final int ringCol;
-        private final float dp;
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private SweepGradient sweep;
-        private boolean chosen;
-
-        LiquidSwatchDot(Context ctx, int val, int ringCol, float dp) {
-            super(ctx);
-            this.val = val;
-            this.ringCol = ringCol;
-            this.dp = dp;
-        }
-
-        void setChosen(boolean c) {
-            if (chosen != c) {
-                chosen = c;
-                invalidate();
-            }
-        }
-
-        @Override
-        protected void onDraw(Canvas canvas) {
-            float cx = getWidth() * 0.5f;
-            float cy = getHeight() * 0.5f;
-            float r = Math.min(cx, cy) - dp * 2.4f;
-            paint.setStyle(Paint.Style.FILL);
-            if (val == 1) {
-                if (sweep == null && cx > 0f) {
-                    sweep = new SweepGradient(cx, cy, RAINBOW, null);
-                }
-                paint.setShader(sweep);
-                canvas.drawCircle(cx, cy, r, paint);
-                paint.setShader(null);
-            } else {
-                paint.setColor(val | 0xFF000000);
-                canvas.drawCircle(cx, cy, r, paint);
-            }
-            paint.setStyle(Paint.Style.STROKE);
-            if (chosen) {
-                paint.setStrokeWidth(2.2f * dp);
-                paint.setColor(ringCol);
-                canvas.drawCircle(cx, cy, r + dp * 1.4f, paint);
-            } else {
-                paint.setStrokeWidth(0.9f * dp);
-                paint.setColor(0x44FFFFFF);
-                canvas.drawCircle(cx, cy, r, paint);
-            }
-        }
-    }
-
-    /** Full 4/5-row interactive translucent Liquid-glass keyboard previewing live RGB LED, press glow & ripples. */
+    /**
+     * Full 4/5-row interactive LiquidGboard preview rendering real convex-lens blob refraction,
+     * frosted glass tint, Fresnel specular rim, chromatic dispersion, jelly touch squish, and
+     * active Tab-3 RGB/lighting effects.
+     */
     public static final class LiquidGlassRgbPreviewView extends View implements Runnable {
         private static final String[][] ROWS_4 = {
             {"Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P"},
@@ -923,18 +753,41 @@ public final class LiquidThemesUi {
             return numberRow ? ROWS_5 : ROWS_4;
         }
 
+        public static String resolveSpaceKeyLabel(boolean hideSpaceLabel) {
+            return hideSpaceLabel ? "" : "GBrams";
+        }
+
+        private static String[] buildBottomRow(boolean showComma, boolean showPeriod, int switchKeyMode) {
+            ArrayList<String> keys = new ArrayList<String>(6);
+            keys.add("?123");
+            if (showComma) keys.add(",");
+            if (switchKeyMode == 0) keys.add("🌐");
+            else if (switchKeyMode == 1) keys.add("😊");
+            keys.add("GBrams");
+            if (showPeriod) keys.add(".");
+            keys.add("⏎");
+            return keys.toArray(new String[keys.size()]);
+        }
+
         private final boolean dark;
         private final float dp;
+        private final Shader[] lensBlobShaders = new Shader[LiquidBlobBackdrop.DARK_COLS.length];
+        private final Matrix blobMtx = new Matrix();
+        private final Paint blobPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint fillP = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint strokeP = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint txtP = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF rect = new RectF();
         private final RectF inner = new RectF();
+        private final RectF domeRect = new RectF();
+        private final Path clipPath = new Path();
+        private LiquidBlobBackdrop stageBackdrop;
         private boolean attached;
         private long wakeMs;
         private float tapX = -1f;
         private float tapY = -1f;
         private long tapAtMs;
+        private boolean fingerDown;
 
         public LiquidGlassRgbPreviewView(Context ctx, boolean dark, float dp) {
             super(ctx);
@@ -943,10 +796,28 @@ public final class LiquidThemesUi {
             setTag("gbrams_no_tab_swipe");
             txtP.setTextAlign(Paint.Align.CENTER);
             txtP.setTypeface(AppleHigUi.cachedTypeface(1));
+
+            int[] cols = dark ? LiquidBlobBackdrop.DARK_COLS : LiquidBlobBackdrop.LIGHT_COLS;
+            int alpha = dark ? 195 : 225;
+            for (int i = 0; i < cols.length; i++) {
+                int rgb = cols[i] & 0x00FFFFFF;
+                lensBlobShaders[i] = new RadialGradient(
+                        0f, 0f, 1f,
+                        new int[]{(alpha << 24) | rgb, ((alpha / 2) << 24) | rgb, rgb},
+                        new float[]{0f, 0.52f, 1f},
+                        Shader.TileMode.CLAMP);
+            }
+        }
+
+        void bindStageBackdrop(LiquidBlobBackdrop backdrop) {
+            this.stageBackdrop = backdrop;
         }
 
         public void wakePreview() {
             wakeMs = SystemClock.uptimeMillis();
+            if (stageBackdrop != null) {
+                stageBackdrop.setRunning(true);
+            }
             removeCallbacks(this);
             if (attached && isShown()) {
                 postOnAnimation(this);
@@ -955,17 +826,40 @@ public final class LiquidThemesUi {
             }
         }
 
+        public void pausePreview() {
+            removeCallbacks(this);
+            if (stageBackdrop != null) {
+                stageBackdrop.setRunning(false);
+            }
+        }
+
+        public void pulseDemoTap() {
+            float w = getWidth();
+            float h = getHeight();
+            tapX = w > 0f ? w * 0.5f : 160f * dp;
+            tapY = h > 0f ? h * 0.45f : 80f * dp;
+            tapAtMs = SystemClock.uptimeMillis();
+            wakePreview();
+        }
+
         @Override
         public boolean onTouchEvent(MotionEvent event) {
             if (event == null) return false;
             int a = event.getActionMasked();
             if (a == MotionEvent.ACTION_DOWN || a == MotionEvent.ACTION_MOVE) {
+                fingerDown = true;
                 tapX = event.getX();
                 tapY = event.getY();
                 tapAtMs = SystemClock.uptimeMillis();
                 if (a == MotionEvent.ACTION_DOWN) {
                     BramsSound.playFx(getContext(), BramsSound.FX_SWITCH);
                 }
+                wakePreview();
+                return true;
+            }
+            if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+                fingerDown = false;
+                tapAtMs = SystemClock.uptimeMillis();
                 wakePreview();
                 return true;
             }
@@ -977,13 +871,17 @@ public final class LiquidThemesUi {
             super.onAttachedToWindow();
             attached = true;
             wakeMs = SystemClock.uptimeMillis();
+            if (stageBackdrop != null) {
+                stageBackdrop.setRunning(true);
+            }
             postOnAnimation(this);
         }
 
         @Override
         protected void onDetachedFromWindow() {
             attached = false;
-            removeCallbacks(this);
+            fingerDown = false;
+            pausePreview();
             super.onDetachedFromWindow();
         }
 
@@ -992,11 +890,9 @@ public final class LiquidThemesUi {
             if (!attached || !isShown()) return;
             invalidate();
             long now = SystemClock.uptimeMillis();
-            String mode = BramsEffects.getRgbMode(getContext());
-            boolean animTap = (now - tapAtMs) < 760L;
-            boolean dyn = !"off".equals(mode) && !"static".equals(mode);
-            if (animTap || (dyn && (now - wakeMs) < 9000L)) {
-                postDelayed(this, 42L);
+            boolean animTap = fingerDown || (now - tapAtMs) < 760L;
+            if (animTap || (now - wakeMs) < 12_000L) {
+                postDelayed(this, animTap ? 32L : 48L);
             }
         }
 
@@ -1014,6 +910,30 @@ public final class LiquidThemesUi {
             return 1.0f;
         }
 
+        private void drawRefractedLensBlobs(
+                Canvas canvas, float w, float h, float keyCx, float keyCy, float bulge, int alphaScale, float tSec) {
+            if (alphaScale <= 4) return;
+            blobPaint.setAlpha(Math.min(255, alphaScale));
+            float maxDim = Math.max(w, h);
+            for (int i = 0; i < lensBlobShaders.length; i++) {
+                double ang = (LiquidBlobBackdrop.SPEED[i] * tSec * 2.0 * Math.PI) + LiquidBlobBackdrop.PHASE[i];
+                float bx = (((float) Math.sin(ang) * 0.38f) + 0.5f) * w;
+                float by = (((float) Math.cos(0.7 * ang + i) * 0.3f) + 0.5f) * h;
+                float rad = (((float) Math.sin(0.5 * ang + i) * 0.08f) + 0.32f) * maxDim;
+                float refrX = keyCx + (bx - keyCx) * bulge;
+                float refrY = keyCy + (by - keyCy) * bulge;
+                float refrRad = rad * (0.92f + (bulge - 1f) * 0.65f);
+                blobMtx.reset();
+                blobMtx.postScale(refrRad, refrRad);
+                blobMtx.postTranslate(refrX, refrY);
+                lensBlobShaders[i].setLocalMatrix(blobMtx);
+                blobPaint.setShader(lensBlobShaders[i]);
+                canvas.drawCircle(refrX, refrY, refrRad, blobPaint);
+            }
+            blobPaint.setShader(null);
+            blobPaint.setAlpha(255);
+        }
+
         @Override
         protected void onDraw(Canvas canvas) {
             float w = getWidth();
@@ -1021,26 +941,70 @@ public final class LiquidThemesUi {
             if (w <= 0f || h <= 0f) return;
             Context ctx = getContext();
             long now = SystemClock.uptimeMillis();
+            float tSec = stageBackdrop != null ? stageBackdrop.elapsedSeconds(now) : ((now % 600_000L) / 1000f);
+
+            SharedPreferences sp = Prefs.get(ctx);
+            boolean glassOn = sp != null ? sp.getBoolean(Prefs.GLASS_ON, true) : Prefs.b(ctx, Prefs.GLASS_ON);
+            boolean keyGlass = sp != null ? sp.getBoolean(Prefs.KEY_GLASS, true) : Prefs.b(ctx, Prefs.KEY_GLASS);
+            boolean hideSpace = sp != null ? sp.getBoolean(Prefs.HIDE_SPACE_LABEL, false) : Prefs.b(ctx, Prefs.HIDE_SPACE_LABEL);
+            int refrVal = sp != null ? sp.getInt(Prefs.REFRACTION, defaultSliderValue(Prefs.REFRACTION)) : defaultSliderValue(Prefs.REFRACTION);
+            int thickVal = sp != null ? sp.getInt(Prefs.THICKNESS, defaultSliderValue(Prefs.THICKNESS)) : defaultSliderValue(Prefs.THICKNESS);
+            int depthVal = sp != null ? sp.getInt(Prefs.DEPTH, defaultSliderValue(Prefs.DEPTH)) : defaultSliderValue(Prefs.DEPTH);
+            int dispVal = sp != null ? sp.getInt(Prefs.DISPERSION, defaultSliderValue(Prefs.DISPERSION)) : defaultSliderValue(Prefs.DISPERSION);
+            int frostVal = sp != null ? sp.getInt(Prefs.FROST, defaultSliderValue(Prefs.FROST)) : defaultSliderValue(Prefs.FROST);
+            int tintVal = sp != null ? sp.getInt(Prefs.TINT, defaultSliderValue(Prefs.TINT)) : defaultSliderValue(Prefs.TINT);
+            int edgeVal = sp != null ? sp.getInt(Prefs.EDGE, defaultSliderValue(Prefs.EDGE)) : defaultSliderValue(Prefs.EDGE);
+            int jellyVal = sp != null ? sp.getInt(Prefs.JELLY, defaultSliderValue(Prefs.JELLY)) : defaultSliderValue(Prefs.JELLY);
+
+            float[] gp = computePreviewGlassParams(
+                    glassOn, keyGlass, refrVal, thickVal, depthVal, dispVal, frostVal, tintVal, edgeVal, jellyVal);
+            float lensBulge = gp[0];
+            float frostF = gp[1];
+            float rimF = gp[2];
+            float dispF = gp[3];
+            float depthF = gp[4];
+            float jellyF = gp[5];
+            float tintF = gp[6];
+            float thickF = gp[7];
 
             boolean numRow = GBramsEnginePrefs.getBool(ctx, GBramsEnginePrefs.KEY_NUMBER_ROW, false);
-            String[][] rows = resolvePreviewRows(numRow);
-            int rowCount = rows.length;
+            boolean showComma = GBramsEnginePrefs.getBool(ctx, GBramsEnginePrefs.KEY_COMMA, true);
+            boolean showPeriod = GBramsEnginePrefs.getBool(ctx, GBramsEnginePrefs.KEY_PERIOD, true);
+            int swMode = GBramsEnginePrefs.getSwitchKeyMode(ctx);
+            String[][] baseRows = resolvePreviewRows(numRow);
+            int rowCount = baseRows.length;
+            String[] dynBottom = buildBottomRow(showComma, showPeriod, swMode);
 
             String mode = BramsEffects.getRgbMode(ctx);
             int rgbCol = BramsEffects.getRgbColor(ctx);
             int speed = BramsEffects.getRgbSpeed(ctx);
             int bl = BramsEffects.getBacklight(ctx);
             boolean pressOn = BramsEffects.isPressColorOn(ctx);
+            boolean reflOn = BramsEffects.isReflections(ctx);
+            int reflPct = BramsEffects.getReflectionIntensity(ctx);
             int pressCol = BramsEffects.getPressColor(ctx) | 0xFF000000;
 
+            // 1. Keyboard Chassis Panel (translucent frosted Liquid Glass vs standard opaque Gboard when off)
             rect.set(0f, 0f, w, h);
+            float chassisR = 16f * dp;
             fillP.setStyle(Paint.Style.FILL);
-            fillP.setColor(dark ? 0x4810131A : 0x52FFFFFF);
-            canvas.drawRoundRect(rect, 12f * dp, 12f * dp, fillP);
-            strokeP.setStyle(Paint.Style.STROKE);
-            strokeP.setStrokeWidth(dp);
-            strokeP.setColor(dark ? 0x30FFFFFF : 0x66FFFFFF);
-            canvas.drawRoundRect(rect, 12f * dp, 12f * dp, strokeP);
+            fillP.setShader(null);
+            if (glassOn) {
+                int chassisAlpha = Math.min(215, Math.round((dark ? 44f : 62f) + frostF * (dark ? 78f : 96f) * tintF));
+                fillP.setColor((chassisAlpha << 24) | (dark ? 0x00151821 : 0x00FFFFFF));
+                canvas.drawRoundRect(rect, chassisR, chassisR, fillP);
+
+                strokeP.setStyle(Paint.Style.STROKE);
+                strokeP.setStrokeWidth(1.05f * dp);
+                int cRimA = Math.min(230, Math.round((dark ? 52f : 110f) + rimF * 75f));
+                strokeP.setColor((cRimA << 24) | 0x00FFFFFF);
+                inner.set(rect);
+                inner.inset(0.5f * dp, 0.5f * dp);
+                canvas.drawRoundRect(inner, chassisR - 0.5f * dp, chassisR - 0.5f * dp, strokeP);
+            } else {
+                fillP.setColor(dark ? 0xFF1F222A : 0xFFE5E8EF);
+                canvas.drawRoundRect(rect, chassisR, chassisR, fillP);
+            }
 
             float padX = 6f * dp;
             float padY = 6f * dp;
@@ -1049,11 +1013,16 @@ public final class LiquidThemesUi {
             float gapX = 3.6f * dp;
             float gapY = 4.2f * dp;
             float rowH = (innerH - gapY * (rowCount - 1)) / rowCount;
-            float kr = Math.min(6.5f * dp, rowH * 0.36f);
+            float kr = Math.min(7.2f * dp, rowH * 0.38f);
+
+            float emitCx = -1f;
+            float emitCy = -1f;
+            float emitStrength = 0f;
+            int emitCol = 0;
 
             for (int r = 0; r < rowCount; r++) {
-                String[] rowKeys = rows[r];
                 int fromBottom = (rowCount - 1) - r;
+                String[] rowKeys = (fromBottom == 0) ? dynBottom : baseRows[r];
                 float top = padY + r * (rowH + gapY);
                 float inset = (fromBottom == 2) ? innerW * 0.045f : 0f;
                 float availW = innerW - inset * 2f;
@@ -1067,18 +1036,157 @@ public final class LiquidThemesUi {
                 for (int c = 0; c < rowKeys.length; c++) {
                     String lbl = rowKeys[c];
                     float kw = unitW * keyWeight(r, rowCount, lbl);
-                    rect.set(curX, top, curX + kw, top + rowH);
-                    float cx = rect.centerX();
-                    float cy = rect.centerY();
-
-                    fillP.setColor(dark ? 0x2EFFFFFF : 0x68FFFFFF);
-                    canvas.drawRoundRect(rect, kr, kr, fillP);
+                    float rawCx = curX + kw * 0.5f;
+                    float rawCy = top + rowH * 0.5f;
 
                     float tapAge = (tapAtMs > 0L) ? (now - tapAtMs) : 9999f;
-                    float dist = (tapX >= 0f) ? (float) Math.hypot(cx - tapX, cy - tapY) : 9999f;
-                    float pressMix = (tapAge >= 0f && tapAge < 420f && dist < kw * 0.85f)
-                            ? (1f - tapAge / 420f)
-                            : 0f;
+                    float dist = (tapX >= 0f) ? (float) Math.hypot(rawCx - tapX, rawCy - tapY) : 9999f;
+                    float hitRadius = Math.max(kw * 0.72f, rowH * 0.75f);
+                    float pressMix = 0f;
+                    if (dist < hitRadius) {
+                        if (fingerDown) {
+                            pressMix = 1.0f - (dist / hitRadius) * 0.25f;
+                        } else if (tapAge >= 0f && tapAge < 420f) {
+                            pressMix = (1f - tapAge / 420f);
+                        }
+                    }
+
+                    // Jelly keycap deformation on touch
+                    float sx = 1f + 0.08f * jellyF * pressMix;
+                    float sy = 1f - 0.10f * jellyF * pressMix;
+                    float liftY = -1.2f * dp * jellyF * pressMix;
+                    float drawHw = kw * 0.5f * sx;
+                    float drawHh = rowH * 0.5f * sy;
+                    float cx = rawCx;
+                    float cy = rawCy + liftY;
+                    rect.set(cx - drawHw, cy - drawHh, cx + drawHw, cy + drawHh);
+
+                    boolean isEnter = "⏎".equals(lbl);
+
+                    if (glassOn && keyGlass) {
+                        // a) 3D Lens Depth Drop Shadow
+                        int shA = Math.min(110, Math.round((dark ? 54f : 28f) * depthF));
+                        if (shA > 3) {
+                            inner.set(rect);
+                            inner.offset(0f, (0.8f + 1.8f * depthF) * dp);
+                            fillP.setShader(null);
+                            fillP.setColor((shA << 24) | 0x0005070C);
+                            canvas.drawRoundRect(inner, kr, kr, fillP);
+                        }
+
+                        // b) Convex Lens Blob Refraction (magnifies & bends backdrop blobs inside each keycap!)
+                        int refrAlpha = Math.round((1f - frostF * 0.55f) * (dark ? 175f : 205f));
+                        if (refrAlpha > 8 && lensBulge > 1.005f) {
+                            int sc = canvas.save();
+                            clipPath.reset();
+                            clipPath.addRoundRect(rect, kr, kr, Path.Direction.CW);
+                            canvas.clipPath(clipPath);
+                            drawRefractedLensBlobs(canvas, w, h, cx, cy, lensBulge, refrAlpha, tSec);
+                            canvas.restoreToCount(sc);
+                        }
+
+                        // c) GlassCaps Frosted Body & Enter Accent
+                        int topA = Math.min(225, Math.round(((dark ? 44f : 126f) + frostF * 52f) * tintF + pressMix * 36f));
+                        int botA = Math.min(205, Math.round(((dark ? 20f : 82f) + frostF * 38f) * tintF + pressMix * 24f));
+                        fillP.setShader(new LinearGradient(
+                                0f, rect.top, 0f, rect.bottom,
+                                (topA << 24) | 0x00FFFFFF,
+                                (botA << 24) | (dark ? 0x00DCE6FF : 0x00FFFFFF),
+                                Shader.TileMode.CLAMP));
+                        canvas.drawRoundRect(rect, kr, kr, fillP);
+                        fillP.setShader(null);
+
+                        if (isEnter) {
+                            fillP.setColor(dark ? 0x723F7FFF : 0x883F7FFF);
+                            canvas.drawRoundRect(rect, kr, kr, fillP);
+                        }
+
+                        // d) Top-Left Specular Glare Dome
+                        int domeA = Math.min(210, Math.round((dark ? 48f : 108f) * rimF));
+                        if (domeA > 4) {
+                            domeRect.set(
+                                    rect.left + dp * 1.2f,
+                                    rect.top + dp * 0.8f,
+                                    rect.right - dp * 1.2f,
+                                    rect.top + rect.height() * 0.44f);
+                            fillP.setShader(new LinearGradient(
+                                    0f, domeRect.top, 0f, domeRect.bottom,
+                                    (domeA << 24) | 0x00FFFFFF,
+                                    0x00FFFFFF,
+                                    Shader.TileMode.CLAMP));
+                            float dr = Math.max(1f, kr - dp);
+                            canvas.drawRoundRect(domeRect, dr, dr, fillP);
+                            fillP.setShader(null);
+                        }
+
+                        // e) Inner Glass Thickness Bevel Band
+                        int thickA = Math.min(120, Math.round((dark ? 46f : 28f) * thickF));
+                        if (thickA > 4) {
+                            inner.set(rect);
+                            float ti = (1.1f + 0.9f * thickF) * dp;
+                            inner.inset(ti, ti);
+                            strokeP.setStyle(Paint.Style.STROKE);
+                            strokeP.setStrokeWidth((0.7f + 0.8f * thickF) * dp);
+                            strokeP.setShader(null);
+                            strokeP.setColor((thickA << 24) | (dark ? 0x00000000 : 0x00243048));
+                            canvas.drawRoundRect(inner, Math.max(1f, kr - ti), Math.max(1f, kr - ti), strokeP);
+                        }
+
+                        // f) Chromatic Rainbow Dispersion Fringe on Lens Rim
+                        if (dispF > 0.03f) {
+                            int dispA = Math.min(195, Math.round(150f * dispF));
+                            inner.set(rect);
+                            inner.inset(0.55f * dp, 0.55f * dp);
+                            strokeP.setStyle(Paint.Style.STROKE);
+                            strokeP.setStrokeWidth(1.15f * dp);
+                            strokeP.setShader(new LinearGradient(
+                                    rect.left, rect.top, rect.right, rect.bottom,
+                                    new int[]{
+                                        (dispA << 24) | 0x0032E6FF,
+                                        0x00FFFFFF,
+                                        (dispA << 24) | 0x00FF5AC8
+                                    },
+                                    new float[]{0f, 0.5f, 1f},
+                                    Shader.TileMode.CLAMP));
+                            canvas.drawRoundRect(inner, Math.max(1f, kr - 0.5f * dp), Math.max(1f, kr - 0.5f * dp), strokeP);
+                            strokeP.setShader(null);
+                        }
+
+                        // g) Crisp Diagonal Fresnel Rim
+                        int rimHi = Math.min(250, Math.round((dark ? 118f : 215f) * rimF + pressMix * 35f));
+                        int rimMid = Math.min(165, Math.round((dark ? 34f : 86f) * rimF));
+                        int rimLo = Math.min(210, Math.round((dark ? 78f : 155f) * rimF));
+                        inner.set(rect);
+                        inner.inset(0.45f * dp, 0.45f * dp);
+                        strokeP.setStyle(Paint.Style.STROKE);
+                        strokeP.setStrokeWidth(0.95f * dp);
+                        strokeP.setShader(new LinearGradient(
+                                rect.left, rect.top, rect.right, rect.bottom,
+                                new int[]{
+                                    (rimHi << 24) | 0x00FFFFFF,
+                                    (rimMid << 24) | 0x00FFFFFF,
+                                    (rimLo << 24) | (dark ? 0x00DCE8FF : 0x00FFFFFF)
+                                },
+                                new float[]{0f, 0.55f, 1f},
+                                Shader.TileMode.CLAMP));
+                        canvas.drawRoundRect(inner, Math.max(1f, kr - 0.45f * dp), Math.max(1f, kr - 0.45f * dp), strokeP);
+                        strokeP.setShader(null);
+                    } else if (glassOn) {
+                        // Bare borderless glass keys (KEY_GLASS == off): subtle hover pool only
+                        if (isEnter) {
+                            fillP.setColor(0x553F7FFF);
+                            canvas.drawRoundRect(rect, kr, kr, fillP);
+                        } else if (pressMix > 0.02f) {
+                            fillP.setColor(((Math.round(64f * pressMix)) << 24) | 0x00FFFFFF);
+                            canvas.drawRoundRect(rect, kr, kr, fillP);
+                        }
+                    } else {
+                        // Standard flat non-glass fallback (GLASS_ON == off)
+                        fillP.setColor(isEnter ? 0xFF3F7FFF : (dark ? 0xFF323642 : 0xFFFFFFFF));
+                        canvas.drawRoundRect(rect, kr, kr, fillP);
+                    }
+
+                    // Active RGB & Lighting Overlay (controlled from Tab 3 "Ánh sáng")
                     float react = pressMix;
                     if ("ripple".equals(mode) && tapAge >= 0f && tapAge < 740f) {
                         float prog = tapAge / 740f;
@@ -1099,30 +1207,56 @@ public final class LiquidThemesUi {
                         inten = Math.max(inten, pressMix * 0.95f);
                     }
 
-                    if (inten > 0.02f && (!"off".equals(mode) || bl != 50 || pressMix > 0.02f)) {
-                        int fa = Math.min(180, Math.round(56f * inten + pressMix * 36f));
-                        int ra = Math.min(245, Math.round(188f * inten + pressMix * 44f));
+                    if (inten > 0.02f && (!"off".equals(mode) || bl != 50 || (pressOn && pressMix > 0.02f))) {
+                        int fa = Math.min(165, Math.round(48f * inten + pressMix * 34f));
+                        int ra = Math.min(242, Math.round(182f * inten + pressMix * 44f));
+                        fillP.setShader(null);
                         fillP.setColor((fa << 24) | (kCol & 0x00FFFFFF));
                         canvas.drawRoundRect(rect, kr, kr, fillP);
                         inner.set(rect);
                         inner.inset(0.6f * dp, 0.6f * dp);
+                        strokeP.setStyle(Paint.Style.STROKE);
+                        strokeP.setShader(null);
                         strokeP.setStrokeWidth(1.3f * dp);
                         strokeP.setColor((ra << 24) | (kCol & 0x00FFFFFF));
                         canvas.drawRoundRect(inner, Math.max(1f, kr - 0.6f * dp), Math.max(1f, kr - 0.6f * dp), strokeP);
-                    } else {
-                        strokeP.setStrokeWidth(0.8f * dp);
-                        strokeP.setColor(dark ? 0x38FFFFFF : 0x78FFFFFF);
-                        canvas.drawRoundRect(rect, kr, kr, strokeP);
                     }
 
-                    txtP.setColor(dark ? 0xF2FFFFFF : 0xDE15161C);
-                    if ("GBrams".equals(lbl) || "?123".equals(lbl)) {
-                        txtP.setTextSize(9.5f * dp);
-                    } else {
-                        txtP.setTextSize(11f * dp);
+                    if (reflOn && pressMix > emitStrength && pressMix > 0.08f) {
+                        emitStrength = pressMix;
+                        emitCx = cx;
+                        emitCy = cy;
+                        emitCol = (pressOn ? pressCol : kCol) | 0xFF000000;
                     }
-                    canvas.drawText(lbl, cx, cy + 3.6f * dp, txtP);
+
+                    String drawLbl = "GBrams".equals(lbl) ? resolveSpaceKeyLabel(hideSpace) : lbl;
+                    if (!drawLbl.isEmpty()) {
+                        txtP.setColor((isEnter && (!glassOn || !keyGlass || !dark))
+                                ? 0xFFFFFFFF
+                                : (dark ? 0xF5FFFFFF : 0xE615161C));
+                        if ("GBrams".equals(lbl) || "?123".equals(lbl)) {
+                            txtP.setTextSize(9.5f * dp);
+                        } else {
+                            txtP.setTextSize(11f * dp);
+                        }
+                        canvas.drawText(drawLbl, cx, cy + 3.6f * dp, txtP);
+                    }
                     curX += kw + gapX;
+                }
+            }
+
+            // Neighbor edge reflection glow when touching preview keys
+            if (reflOn && emitStrength > 0.08f && reflPct > 0) {
+                float reach = 52f * dp;
+                int glowA = Math.min(120, Math.round(95f * (reflPct / 100f) * emitStrength));
+                if (glowA > 4) {
+                    fillP.setShader(new RadialGradient(
+                            emitCx, emitCy, reach,
+                            (glowA << 24) | (emitCol & 0x00FFFFFF),
+                            0x00FFFFFF & emitCol,
+                            Shader.TileMode.CLAMP));
+                    canvas.drawCircle(emitCx, emitCy, reach, fillP);
+                    fillP.setShader(null);
                 }
             }
         }
@@ -1130,10 +1264,10 @@ public final class LiquidThemesUi {
 
     /** Verbatim animated 5-blob radial gradient backdrop from LiquidGboard 18.6.3 SettingsActivity.BlobView. */
     public static final class LiquidBlobBackdrop extends View {
-        private static final int[] DARK_COLS = {-12616449, -6071041, -14628944, -41073, -24001};
-        private static final int[] LIGHT_COLS = {-9461505, -3957761, -8395822, -24641, -12150};
-        private static final float[] SPEED = {0.11f, 0.08f, 0.13f, 0.09f, 0.07f};
-        private static final float[] PHASE = {0.0f, 1.7f, 3.1f, 4.4f, 5.2f};
+        static final int[] DARK_COLS = {-12616449, -6071041, -14628944, -41073, -24001};
+        static final int[] LIGHT_COLS = {-9461505, -3957761, -8395822, -24641, -12150};
+        static final float[] SPEED = {0.11f, 0.08f, 0.13f, 0.09f, 0.07f};
+        static final float[] PHASE = {0.0f, 1.7f, 3.1f, 4.4f, 5.2f};
 
         private final int base;
         private final Shader[] shaders = new Shader[DARK_COLS.length];
@@ -1149,7 +1283,7 @@ public final class LiquidThemesUi {
                 if (!running || !isShown()) return;
                 invalidate();
                 if (SystemClock.uptimeMillis() - activeSinceMs <= 12_000L) {
-                    postDelayed(this, 80L);
+                    postDelayed(this, 64L);
                 }
             }
         };
@@ -1167,6 +1301,10 @@ public final class LiquidThemesUi {
                         new float[]{0f, 0.5f, 1f},
                         Shader.TileMode.CLAMP);
             }
+        }
+
+        float elapsedSeconds(long nowMs) {
+            return (nowMs - t0) / 1000f;
         }
 
         public void setRunning(boolean run) {

@@ -181,8 +181,8 @@ public final class TestCleanBrams {
                 + "and all v1.0.1 crash-fix & battery-saving invariants verified!");
 
         // 8. Verify v1.0.2 Apple HIG Design System, Unified 4-Tab Architecture & Zero-Overlap State Sync!
-        if (!"1.1.7".equals(AppleHigUi.GBRAMS_VERSION)) {
-            throw new AssertionError("Expected GBRAMS_VERSION 1.1.7, got " + AppleHigUi.GBRAMS_VERSION);
+        if (!"1.1.8".equals(AppleHigUi.GBRAMS_VERSION)) {
+            throw new AssertionError("Expected GBRAMS_VERSION 1.1.8, got " + AppleHigUi.GBRAMS_VERSION);
         }
         AppleHigUi.HigPalette lightHig = AppleHigUi.HigPalette.forColors(false, 1.0f);
         AppleHigUi.HigPalette darkHig = AppleHigUi.HigPalette.forColors(true, 1.0f);
@@ -758,8 +758,8 @@ public final class TestCleanBrams {
         System.out.println("PASS TestCleanBrams v1.0.4: Brams Bare-Switch Entrance Animation, Android 13-16 SubPage Back Navigation, Vietnamese Function Search, and Verbatim Brams Spacebar Swipe & 2D Hold-Trackpad verified!");
 
         // 20. Verify v1.0.5+ Release — Version 1.0.9, Liquid Anti-Flicker Guards & Large-Font Update Popup Layout:
-        if (!"1.1.7".equals(AppleHigUi.GBRAMS_VERSION)) {
-            throw new AssertionError("Expected AppleHigUi.GBRAMS_VERSION == '1.1.7', got '" + AppleHigUi.GBRAMS_VERSION + "'");
+        if (!"1.1.8".equals(AppleHigUi.GBRAMS_VERSION)) {
+            throw new AssertionError("Expected AppleHigUi.GBRAMS_VERSION == '1.1.8', got '" + AppleHigUi.GBRAMS_VERSION + "'");
         }
 
         // 20a. Liquid anti-flicker guards:
@@ -2702,28 +2702,62 @@ public final class TestCleanBrams {
             throw new AssertionError("LiquidGlassRgbPreviewView must display full 4/5-row keyboard!");
         }
 
-        // 32e. Item 5 — Learned Habit Statistics & Reset to Zero:
+        // 32e. Item 5 — Learned Habit Statistics (Stats-Only, Zero Plain-Text Exposure) & Reset to Zero:
         learnedUnigrams.clear();
         learnedNgramCalls.clear();
         GBramsSmartEngine.installMockReadyEngineForTest(mockBackend);
         GBramsSmartEngine.feedCommittedTextForLearning(
-                GBramsSmartEngine.LANG_VI, "Hôm nay công việc rất quan trọng và liên hệ user@example.com.", true);
+                GBramsSmartEngine.LANG_VI, "Bầu trời phượng hoàng thanh bình cùng thư minhkhoa@example.com.", true);
+        GBramsSmartEngine.feedCommittedTextForLearning(
+                GBramsSmartEngine.LANG_VI, "Bầu trời phượng hoàng rực rỡ.", true);
         GBramsSmartEngine.HabitStats statsBefore = GBramsSmartEngine.getLearnedHabitStats(null);
         if (statsBefore.viWordCount < 5
+                || statsBefore.accentedWordCount < 4
+                || statsBefore.frequentWordCount < 1
                 || statsBefore.emailCount < 1
                 || statsBefore.contextPhraseCount < 3
-                || statsBefore.analyzedSentenceCount < 1
-                || statsBefore.topWords.isEmpty()
-                || statsBefore.topPhrases.isEmpty()) {
-            throw new AssertionError("getLearnedHabitStats failed to aggregate learned words/phrases/emails: words="
-                    + statsBefore.viWordCount + " phrases=" + statsBefore.contextPhraseCount + " emails=" + statsBefore.emailCount);
+                || statsBefore.sentenceStarterCount < 1
+                || statsBefore.strongContextCount < 1
+                || statsBefore.analyzedSentenceCount < 2
+                || !statsBefore.topWords.isEmpty()
+                || !statsBefore.topPhrases.isEmpty()) {
+            throw new AssertionError("getLearnedHabitStats failed privacy-safe statistical aggregation: words="
+                    + statsBefore.viWordCount + " accented=" + statsBefore.accentedWordCount
+                    + " freq=" + statsBefore.frequentWordCount + " phrases=" + statsBefore.contextPhraseCount
+                    + " starters=" + statsBefore.sentenceStarterCount + " emails=" + statsBefore.emailCount
+                    + " leakedWords=" + statsBefore.topWords.size() + " leakedPhrases=" + statsBefore.topPhrases.size());
+        }
+        String[][] vocabStatRows = GBramsToolsUi.buildVocabularyStatRows(statsBefore);
+        String[][] phraseStatRows = GBramsToolsUi.buildContextPhraseStatRows(statsBefore);
+        if (vocabStatRows == null || vocabStatRows.length < 3 || phraseStatRows == null || phraseStatRows.length < 3) {
+            throw new AssertionError("Vocabulary and context phrase statistical row builders must return >=3 metric rows!");
+        }
+        String[] sensitiveTokens = new String[]{
+            "phượng", "hoàng", "bầu", "trời", "rực", "rỡ", "minhkhoa", "example.com"
+        };
+        for (String[][] group : new String[][][]{vocabStatRows, phraseStatRows}) {
+            for (String[] row : group) {
+                String combined = ((row[0] != null ? row[0] : "") + " " + (row[1] != null ? row[1] : ""))
+                        .toLowerCase(java.util.Locale.ROOT);
+                for (String secret : sensitiveTokens) {
+                    if (combined.contains(secret)) {
+                        throw new AssertionError("Privacy leak in habit stats row '" + combined + "' matched '" + secret + "'!");
+                    }
+                }
+            }
         }
         learnedUnigrams.clear();
         learnedNgramCalls.clear();
         GBramsSmartEngine.clearLearnedHabits(null);
         GBramsSmartEngine.HabitStats statsAfter = GBramsSmartEngine.getLearnedHabitStats(null);
-        if (statsAfter.totalWords() != 0 || statsAfter.contextPhraseCount != 0 || statsAfter.analyzedSentenceCount != 0) {
-            throw new AssertionError("clearLearnedHabits must reset HabitStats to 0!");
+        if (statsAfter.totalWords() != 0
+                || statsAfter.accentedWordCount != 0
+                || statsAfter.frequentWordCount != 0
+                || statsAfter.contextPhraseCount != 0
+                || statsAfter.sentenceStarterCount != 0
+                || statsAfter.strongContextCount != 0
+                || statsAfter.analyzedSentenceCount != 0) {
+            throw new AssertionError("clearLearnedHabits must reset all HabitStats counters to 0!");
         }
 
         // 32f. Item 6 — Consonant-prefix abbreviation typing ("Qtrọng", "qtrọng", "bthường", "ngdùng") + English protection:
@@ -2782,5 +2816,53 @@ public final class TestCleanBrams {
         }
         GBramsSmartEngine.resetBackendForTest();
         System.out.println("PASS TestCleanBrams v1.1.7: No Composing Underline, Custom Keycap Overflow Fix, 100% Unified Apple HIG UI, Full Live Keyboard Preview, Habit Learning Statistics, and 'Qtrọng' Abbreviation Support verified!");
+
+        // 33. Verify v1.1.8 Fixes (Liquid Legacy Glass Preview Stage, Deduplicated Lighting Tab, Privacy-Safe Habit Stats):
+        // 33a. Liquid full-keyboard preview uses authentic LiquidGboard backdrop & glass optics (NOT opaque HIG card):
+        if (LiquidThemesUi.shouldUseOpaqueHigPreviewCard()
+                || LiquidThemesUi.resolveLiquidStageBaseColor(true) != 0xFF0B0D12
+                || LiquidThemesUi.resolveLiquidStageBaseColor(false) != 0xFFF1F3F7) {
+            throw new AssertionError("Liquid full-keyboard preview must use LiquidGboard backdrop colors, not opaque HIG card!");
+        }
+        float[] optDefault = LiquidThemesUi.computePreviewGlassParams(true, true, 70, 53, 15, 40, 45, 70, 60, 70);
+        float[] optHigh = LiquidThemesUi.computePreviewGlassParams(true, true, 100, 90, 80, 95, 90, 95, 95, 100);
+        float[] optOff = LiquidThemesUi.computePreviewGlassParams(false, true, 70, 53, 15, 40, 45, 70, 60, 70);
+        if (optDefault == null || optDefault.length < 6
+                || optDefault[0] <= 1.05f /* lensBulge */
+                || optHigh[0] <= optDefault[0]
+                || optHigh[1] <= optDefault[1] /* frostFactor */
+                || optHigh[2] <= optDefault[2] /* rimFactor */
+                || optHigh[3] <= optDefault[3] /* dispersionFactor */
+                || optHigh[4] <= optDefault[4] /* depthFactor */
+                || optHigh[5] <= optDefault[5] /* jellyFactor */
+                || Math.abs(optOff[0] - 1.0f) > 1e-4f
+                || optOff[3] != 0.0f) {
+            throw new AssertionError("LiquidThemesUi.computePreviewGlassParams failed optical slider response curve!");
+        }
+        if (!"".equals(LiquidThemesUi.LiquidGlassRgbPreviewView.resolveSpaceKeyLabel(true))
+                || !"GBrams".equals(LiquidThemesUi.LiquidGlassRgbPreviewView.resolveSpaceKeyLabel(false))) {
+            throw new AssertionError("LiquidGlassRgbPreviewView.resolveSpaceKeyLabel failed HIDE_SPACE_LABEL handling!");
+        }
+
+        // 33b. Liquid tab removes duplicate RGB LED & Glass Lighting card while keeping full lighting in Tab 'Ánh sáng' + LiquidBridge:
+        if (LiquidThemesUi.hasInlineRgbLightingSection()) {
+            throw new AssertionError("LiquidThemesUi must NOT duplicate RGB LED & Glass Lighting section (owned by Tab 'Ánh sáng')!");
+        }
+        java.util.List<GBramsSearch.SearchItem> cat118 = GBramsSearch.buildCatalog(null);
+        java.util.List<GBramsSearch.SearchItem> liqRgbSearch = GBramsSearch.search(cat118, "anh sang mat kinh liquid");
+        if (liqRgbSearch.isEmpty() || !liqRgbSearch.get(0).breadcrumb.startsWith("Ánh sáng")) {
+            throw new AssertionError("Searching Liquid glass lighting must route to Tab 'Ánh sáng', got: "
+                    + (liqRgbSearch.isEmpty() ? "empty" : liqRgbSearch.get(0).breadcrumb));
+        }
+        for (String modeId : BramsEffects.RGB_MODES) {
+            int col = com.liquidglass.kb.LiquidBridge.computeLiquidKeyRgbColor(
+                    modeId, 1, 65, 80, 180f, 120f, 0f, 0f, 360f, 240f, 0.8f, 1234L);
+            float inten = com.liquidglass.kb.LiquidBridge.computeLiquidKeyRgbIntensity(
+                    modeId, 65, 80, 0.5f, 0.5f, 0.8f, 1234L);
+            if (!"off".equals(modeId) && (col == 0 || inten <= 0.0f)) {
+                throw new AssertionError("LiquidBridge RGB lighting broken for mode: " + modeId);
+            }
+        }
+        System.out.println("PASS TestCleanBrams v1.1.8: Authentic Liquid Glass Preview Stage, Unified Lighting Tab Deduplication & Privacy-Safe Habit Statistics verified!");
     }
 }
