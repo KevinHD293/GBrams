@@ -67,10 +67,17 @@ public final class BramsLightsUi {
         } else {
             act.setLiquidBackdropActive(false);
             LinearLayout sticky = act.prepareStickyTop();
-            liquidPreview = LiquidThemesUi.mountLiquidPreviewStage(act, sticky, p.dark, p.dp, previewMetaRef);
-            View sep = new View(act);
-            sep.setBackgroundColor(p.separator);
-            sticky.addView(sep, new LinearLayout.LayoutParams(MATCH, Math.max(1, Math.round(p.dp * 0.55f))));
+            LinearLayout liqWrap = new LinearLayout(act);
+            liqWrap.setOrientation(LinearLayout.VERTICAL);
+            liqWrap.setPadding(p.px(16f), p.px(4f), p.px(16f), p.px(8f));
+            liquidPreview = new LiquidThemesUi.LiquidGlassRgbPreviewView(act, p.dark, p.dp);
+            int liqH = p.px(GBramsEnginePrefs.getBool(act, GBramsEnginePrefs.KEY_NUMBER_ROW, false) ? 190f : 168f);
+            liqWrap.addView(liquidPreview, new LinearLayout.LayoutParams(MATCH, liqH));
+            TextView meta = AppleHigUi.label(act, "", 12f, p.secondaryLabel, 0);
+            meta.setPadding(p.px(4f), p.px(5f), p.px(4f), 0);
+            previewMetaRef[0] = meta;
+            liqWrap.addView(meta, new LinearLayout.LayoutParams(MATCH, WRAP));
+            sticky.addView(liqWrap, new LinearLayout.LayoutParams(MATCH, WRAP));
             livePreview = null;
         }
 
@@ -244,7 +251,6 @@ public final class BramsLightsUi {
                         updateModeUi.run();
                         syncLivePreview.run();
                         pulseDemoRgbOnPreview(livePreview, modeId);
-                        if (liquidPreview != null) liquidPreview.pulseDemoTap();
                     }
                 });
 
@@ -264,7 +270,6 @@ public final class BramsLightsUi {
                 BramsEffects.setRgbColor(act, colorVal);
                 syncLivePreview.run();
                 pulseDemoRgbOnPreview(livePreview, BramsEffects.getRgbMode(act));
-                if (liquidPreview != null) liquidPreview.pulseDemoTap();
                 for (RgbMiniBoardView mb : miniBoards) if (mb != null) mb.invalidate();
             }
         });

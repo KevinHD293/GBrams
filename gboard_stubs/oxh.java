@@ -6,6 +6,7 @@ public interface oxh {
     void g(int before, int after);
     void i();
     void j();
+    void n(int startDelta, int endDelta);
     void t(CharSequence cs, int i);
     void w(boolean z);
 }

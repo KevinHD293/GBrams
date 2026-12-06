@@ -1599,11 +1599,6 @@ public class BramsSettingsActivity extends Activity {
             else ((BramsCanvasView) v).pauseAndReleaseTransient();
             return;
         }
-        if (v instanceof LiquidThemesUi.LiquidGlassRgbPreviewView) {
-            if (running) ((LiquidThemesUi.LiquidGlassRgbPreviewView) v).wakePreview();
-            else ((LiquidThemesUi.LiquidGlassRgbPreviewView) v).pausePreview();
-            return;
-        }
         if (v instanceof ViewGroup) {
             ViewGroup vg = (ViewGroup) v;
             for (int i = 0, n = vg.getChildCount(); i < n; i++) {

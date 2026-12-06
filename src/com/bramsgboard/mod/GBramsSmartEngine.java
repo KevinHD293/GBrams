@@ -274,15 +274,28 @@ public final class GBramsSmartEngine {
     };
 
     public static final class KeyProcessResult {
-        public static final KeyProcessResult SPLIT_SPACE = new KeyProcessResult(true, "", "");
+        public static final KeyProcessResult SPLIT_SPACE = new KeyProcessResult(true, "", "", 0, 0);
         public final boolean splitWordWithSpaceFirst;
         public final String composedText;
         public final String rawText;
+        public final int replaceBeforeChars;
+        public final int replaceAfterChars;
 
         public KeyProcessResult(boolean splitWordWithSpaceFirst, String composedText, String rawText) {
+            this(splitWordWithSpaceFirst, composedText, rawText, 0, 0);
+        }
+
+        public KeyProcessResult(
+                boolean splitWordWithSpaceFirst,
+                String composedText,
+                String rawText,
+                int replaceBeforeChars,
+                int replaceAfterChars) {
             this.splitWordWithSpaceFirst = splitWordWithSpaceFirst;
             this.composedText = composedText != null ? composedText : "";
             this.rawText = rawText != null ? rawText : "";
+            this.replaceBeforeChars = Math.max(0, replaceBeforeChars);
+            this.replaceAfterChars = Math.max(0, replaceAfterChars);
         }
     }
 
@@ -463,6 +476,7 @@ public final class GBramsSmartEngine {
     private static final StringBuilder sOrigRawBuf = new StringBuilder(64);
     private static boolean sHadKeyCorrection;
     private static boolean sActiveAbbrevComposed;
+    private static int sTelexEscapeLockPos = -1;
     private static long sActiveAutoCorrPtr;
     private static boolean sAppendableStarted;
     private static int sTouchLen;
@@ -475,9 +489,27 @@ public final class GBramsSmartEngine {
     private static final int[] sBsHistory = new int[MAX_WORD_LEN * 2];
     private static boolean sHasBsHistory;
 
-    // Habit learner buffer & pending backspace revert (guarded by ENGINE_LOCK)
+    private static final class PendingRecompose {
+        final String word;
+        final int beforeLen;
+        final int afterLen;
+        final String committedBeforeWord;
+        final boolean hasSpaceAfterWord;
+
+        PendingRecompose(String word, int beforeLen, int afterLen, String committedBeforeWord, boolean hasSpaceAfterWord) {
+            this.word = word;
+            this.beforeLen = beforeLen;
+            this.afterLen = afterLen;
+            this.committedBeforeWord = committedBeforeWord != null ? committedBeforeWord : "";
+            this.hasSpaceAfterWord = hasSpaceAfterWord;
+        }
+    }
+
+    // Habit learner buffer & pending backspace revert / tap re-compose (guarded by ENGINE_LOCK)
     private static final StringBuilder sSentenceBuf = new StringBuilder(128);
     private static PendingRevert sPendingRevert;
+    private static PendingRecompose sPendingRecompose;
+    private static boolean sRecomposedTrailingSpace;
 
     private GBramsSmartEngine() {}
 
@@ -2118,7 +2150,7 @@ public final class GBramsSmartEngine {
                 return true;
             }
             if (ch >= '0' && ch <= '9' && getViInputMethod(ctx != null ? ctx : sAppCtx) == METHOD_VNI) {
-                return isComposing();
+                return isComposing() || hasPendingRecompose();
             }
             return false;
         }
@@ -2144,6 +2176,9 @@ public final class GBramsSmartEngine {
         sOrigRawBuf.setLength(0);
         sHadKeyCorrection = false;
         sActiveAbbrevComposed = false;
+        sTelexEscapeLockPos = -1;
+        sPendingRecompose = null;
+        sRecomposedTrailingSpace = false;
         sTouchLen = 0;
         sBsLen = 0;
         sHasBsHistory = false;
@@ -2153,6 +2188,444 @@ public final class GBramsSmartEngine {
         synchronized (ENGINE_LOCK) {
             sPendingRevert = null;
         }
+    }
+
+    public static void clearPendingRecompose() {
+        synchronized (ENGINE_LOCK) {
+            sPendingRecompose = null;
+        }
+    }
+
+    public static boolean hasPendingRecompose() {
+        synchronized (ENGINE_LOCK) {
+            return sPendingRecompose != null;
+        }
+    }
+
+    public static boolean consumeRecomposedTrailingSpaceFlag() {
+        synchronized (ENGINE_LOCK) {
+            boolean v = sRecomposedTrailingSpace;
+            sRecomposedTrailingSpace = false;
+            return v;
+        }
+    }
+
+    private static boolean isViOrAsciiLetter(char c) {
+        return (c >= 'a' && c <= 'z')
+                || (c >= 'A' && c <= 'Z')
+                || c == '\u0111' || c == '\u0110'
+                || (c >= '\u00c0' && c <= '\u1ef9');
+    }
+
+    private static boolean isTokenGlueBoundaryChar(char c, CharSequence text, int idx, boolean isAfter) {
+        if (Character.isDigit(c) || c == '@' || c == '/' || c == ':' || c == '_' || c == '-') {
+            return true;
+        }
+        if (c == '.') {
+            if (isAfter) {
+                return idx + 1 < text.length() && Character.isLetterOrDigit(text.charAt(idx + 1));
+            }
+            return idx > 0 && Character.isLetterOrDigit(text.charAt(idx - 1));
+        }
+        return false;
+    }
+
+    private static final String[] VALID_VI_ONSETS = new String[]{
+        "ngh", "ng", "nh", "ch", "gh", "gi", "kh", "ph", "qu", "th", "tr",
+        "b", "c", "d", "g", "h", "k", "l", "m", "n", "p", "r", "s", "t", "v", "x", ""
+    };
+    private static final String[] VALID_VI_NUCLEI = new String[]{
+        "oai", "oao", "oay", "oeo", "uay", "uya", "uye", "uyu", "ieu", "yeu", "uoi", "uou",
+        "ai", "ao", "au", "ay", "eo", "eu", "ia", "ie", "iu", "oa", "oe", "oi", "oo",
+        "ua", "ue", "ui", "uo", "uu", "uy", "ye",
+        "a", "e", "i", "o", "u", "y"
+    };
+    private static final String[] VALID_VI_CODAS = new String[]{
+        "ng", "nh", "ch", "c", "m", "n", "p", "t", ""
+    };
+
+    private static String stripViDiacriticsLower(String s) {
+        if (s == null || s.isEmpty()) return "";
+        StringBuilder sb = new StringBuilder(s.length());
+        for (int i = 0, n = s.length(); i < n; ) {
+            int cp = s.codePointAt(i);
+            i += Character.charCount(cp);
+            int base = baseAsciiForChar(cp);
+            if (base >= 'a' && base <= 'z') {
+                sb.append((char) base);
+            } else {
+                return "";
+            }
+        }
+        return sb.toString();
+    }
+
+    private static boolean isValidSingleViBaseSyllable(String lowerAscii) {
+        if (lowerAscii == null) return false;
+        int len = lowerAscii.length();
+        if (len < 1 || len > 7) return false;
+        for (int i = 0; i < len; i++) {
+            char c = lowerAscii.charAt(i);
+            if (c < 'a' || c > 'z' || c == 'f' || c == 'j' || c == 'w' || c == 'z') {
+                return false;
+            }
+        }
+        if ("gi".equals(lowerAscii)) return true;
+        for (int oi = 0; oi < VALID_VI_ONSETS.length; oi++) {
+            String onset = VALID_VI_ONSETS[oi];
+            if (!lowerAscii.startsWith(onset)) continue;
+            String rem = lowerAscii.substring(onset.length());
+            for (int ni = 0; ni < VALID_VI_NUCLEI.length; ni++) {
+                String nuc = VALID_VI_NUCLEI[ni];
+                if (!rem.startsWith(nuc)) continue;
+                String tail = rem.substring(nuc.length());
+                for (int ci = 0; ci < VALID_VI_CODAS.length; ci++) {
+                    if (tail.equals(VALID_VI_CODAS[ci])) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean isEligibleViSyllableForRecomposeLocked(String word) {
+        if (word == null || word.isEmpty() || word.length() > 8) return false;
+        String baseLower = stripViDiacriticsLower(word);
+        if (!isValidSingleViBaseSyllable(baseLower)) {
+            return false;
+        }
+        if (hasVietnameseDiacritic(word)) {
+            return true;
+        }
+        int[] baseCps = stringToCodePoints(baseLower);
+        if (sEnMainPtr != 0L && isSmartSpellCheckEnabled(sAppCtx)
+                && sBackend.getProbability(sEnMainPtr, baseCps) > 0
+                && (sBaseCharViPtr == 0L || sBackend.getProbability(sBaseCharViPtr, baseCps) <= 0)
+                && (sViMainPtr == 0L || sBackend.getProbability(sViMainPtr, baseCps) <= 0)) {
+            return false;
+        }
+        if (sBaseCharViPtr != 0L && sBackend.getProbability(sBaseCharViPtr, baseCps) > 0) {
+            return true;
+        }
+        if (sViMainPtr != 0L && sBackend.getProbability(sViMainPtr, baseCps) > 0) {
+            return true;
+        }
+        return sBaseCharViPtr == 0L && sViMainPtr == 0L;
+    }
+
+    /**
+     * Arms lazy Vietnamese syllable re-composition when the user places a collapsed cursor
+     * at the end or middle of a committed Vietnamese syllable (without mutating the editor yet).
+     */
+    public static boolean armRecomposeOnSelection(CharSequence surrounding, int selStart, int selEnd) {
+        synchronized (ENGINE_LOCK) {
+            sPendingRecompose = null;
+            if (!sReady || surrounding == null || selStart != selEnd || selStart < 1 || selStart > surrounding.length()) {
+                return false;
+            }
+            int len = surrounding.length();
+            int ws = selStart;
+            while (ws > 0 && isViOrAsciiLetter(surrounding.charAt(ws - 1))) {
+                ws--;
+            }
+            int beforeLen = selStart - ws;
+            if (beforeLen < 1 || beforeLen > 8) {
+                return false;
+            }
+            int we = selEnd;
+            while (we < len && isViOrAsciiLetter(surrounding.charAt(we))) {
+                we++;
+            }
+            int afterLen = we - selEnd;
+            if (beforeLen + afterLen > 8) {
+                return false;
+            }
+            if (ws > 0 && isTokenGlueBoundaryChar(surrounding.charAt(ws - 1), surrounding, ws - 1, false)) {
+                return false;
+            }
+            if (we < len && isTokenGlueBoundaryChar(surrounding.charAt(we), surrounding, we, true)) {
+                return false;
+            }
+            String word = surrounding.subSequence(ws, we).toString();
+            if (!isEligibleViSyllableForRecomposeLocked(word)) {
+                return false;
+            }
+            String beforeWord = surrounding.subSequence(0, ws).toString();
+            boolean spaceAfter = (we < len && surrounding.charAt(we) == ' ');
+            sPendingRecompose = new PendingRecompose(word, beforeLen, afterLen, beforeWord, spaceAfter);
+            return true;
+        }
+    }
+
+    private static char viToneKeyForChar(char lowerCh, boolean vni) {
+        switch (lowerCh) {
+            case '\u00e1': case '\u1eaf': case '\u1ea5': case '\u00e9': case '\u1ebf': case '\u00ed':
+            case '\u00f3': case '\u1ed1': case '\u1edb': case '\u00fa': case '\u1ee9': case '\u00fd':
+                return vni ? '1' : 's';
+            case '\u00e0': case '\u1eb1': case '\u1ea7': case '\u00e8': case '\u1ec1': case '\u00ec':
+            case '\u00f2': case '\u1ed3': case '\u1edd': case '\u00f9': case '\u1eeb': case '\u1ef3':
+                return vni ? '2' : 'f';
+            case '\u1ea3': case '\u1eb3': case '\u1ea9': case '\u1ebb': case '\u1ec3': case '\u1ec9':
+            case '\u1ecf': case '\u1ed5': case '\u1edf': case '\u1ee7': case '\u1eed': case '\u1ef7':
+                return vni ? '3' : 'r';
+            case '\u00e3': case '\u1eb5': case '\u1eab': case '\u1ebd': case '\u1ec5': case '\u0129':
+            case '\u00f5': case '\u1ed7': case '\u1ee1': case '\u0169': case '\u1eef': case '\u1ef9':
+                return vni ? '4' : 'x';
+            case '\u1ea1': case '\u1eb7': case '\u1ead': case '\u1eb9': case '\u1ec7': case '\u1ecb':
+            case '\u1ecd': case '\u1ed9': case '\u1ee3': case '\u1ee5': case '\u1ef1': case '\u1ef5':
+                return vni ? '5' : 'j';
+            default:
+                return 0;
+        }
+    }
+
+    private static String viShapeSuffixForChar(char lowerCh, boolean vni, boolean skipUhornBeforeOhorn) {
+        switch (lowerCh) {
+            case '\u0103': case '\u1eb1': case '\u1eaf': case '\u1eb3': case '\u1eb5': case '\u1eb7':
+                return vni ? "8" : "w";
+            case '\u00e2': case '\u1ea7': case '\u1ea5': case '\u1ea9': case '\u1eab': case '\u1ead':
+                return vni ? "6" : "a";
+            case '\u00ea': case '\u1ec1': case '\u1ebf': case '\u1ec3': case '\u1ec5': case '\u1ec7':
+                return vni ? "6" : "e";
+            case '\u00f4': case '\u1ed3': case '\u1ed1': case '\u1ed5': case '\u1ed7': case '\u1ed9':
+                return vni ? "6" : "o";
+            case '\u01a1': case '\u1edd': case '\u1edb': case '\u1edf': case '\u1ee1': case '\u1ee3':
+                return vni ? "7" : "w";
+            case '\u01b0': case '\u1eeb': case '\u1ee9': case '\u1eed': case '\u1eef': case '\u1ef1':
+                return (!vni && skipUhornBeforeOhorn) ? "" : (vni ? "7" : "w");
+            case '\u0111':
+                return vni ? "9" : "d";
+            default:
+                return "";
+        }
+    }
+
+    private static boolean isUhornChar(char lowerCh) {
+        return lowerCh == '\u01b0' || lowerCh == '\u1eeb' || lowerCh == '\u1ee9'
+                || lowerCh == '\u1eed' || lowerCh == '\u1eef' || lowerCh == '\u1ef1';
+    }
+
+    private static boolean isOhornChar(char lowerCh) {
+        return lowerCh == '\u01a1' || lowerCh == '\u1edd' || lowerCh == '\u1edb'
+                || lowerCh == '\u1edf' || lowerCh == '\u1ee1' || lowerCh == '\u1ee3';
+    }
+
+    private static String decomposeSyllableForVietIme(String word, int methodId) {
+        boolean vni = (methodId == METHOD_VNI);
+        StringBuilder sb = new StringBuilder(word.length() + 4);
+        char toneKey = 0;
+        int n = word.length();
+        for (int i = 0; i < n; i++) {
+            char orig = word.charAt(i);
+            char low = Character.toLowerCase(orig);
+            boolean upper = Character.isUpperCase(orig);
+            char base = (char) baseAsciiForChar(low);
+            char casedBase = upper ? Character.toUpperCase(base) : base;
+            boolean nextIsOhorn = (i + 1 < n) && isUhornChar(low) && isOhornChar(Character.toLowerCase(word.charAt(i + 1)));
+            sb.append(casedBase);
+            String shape = viShapeSuffixForChar(low, vni, nextIsOhorn);
+            if (!shape.isEmpty()) {
+                sb.append(shape);
+            }
+            char tk = viToneKeyForChar(low, vni);
+            if (tk != 0) {
+                toneKey = tk;
+            }
+        }
+        if (toneKey != 0) {
+            sb.append(toneKey);
+        }
+        return sb.toString();
+    }
+
+    private static boolean isRecomposeModifierKey(char ch, int methodId) {
+        if (methodId == METHOD_VNI) {
+            return ch >= '0' && ch <= '9';
+        }
+        char low = Character.toLowerCase(ch);
+        return low == 's' || low == 'f' || low == 'r' || low == 'x' || low == 'j'
+                || low == 'z' || low == 'w' || low == 'd'
+                || low == 'a' || low == 'e' || low == 'o';
+    }
+
+    private static boolean isToneOnlyModifierKey(char ch, int methodId) {
+        if (methodId == METHOD_VNI) {
+            return ch >= '1' && ch <= '5';
+        }
+        char low = Character.toLowerCase(ch);
+        return low == 's' || low == 'f' || low == 'r' || low == 'x' || low == 'j';
+    }
+
+    private static int countViModifiers(String s) {
+        if (s == null || s.isEmpty()) return 0;
+        int count = 0;
+        for (int i = 0, n = s.length(); i < n; i++) {
+            char low = Character.toLowerCase(s.charAt(i));
+            if (low < 128) continue;
+            if (!viShapeSuffixForChar(low, false, false).isEmpty()) {
+                count++;
+            }
+            if (viToneKeyForChar(low, false) != 0) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private static boolean hasMatchingViModifier(String s, char lowKey) {
+        for (int i = 0, n = s.length(); i < n; i++) {
+            char low = Character.toLowerCase(s.charAt(i));
+            if (low < 128) continue;
+            if (lowKey == 'a' || lowKey == 'e' || lowKey == 'o' || lowKey == 'd' || lowKey == 'w') {
+                if (viShapeSuffixForChar(low, false, false).indexOf(lowKey) >= 0) {
+                    return true;
+                }
+            } else if (viToneKeyForChar(low, false) == lowKey) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isTelexEscapeTransition(String prevComp, String nextComp, char ch, int methodId) {
+        if (methodId == METHOD_VNI || prevComp == null || nextComp == null || nextComp.isEmpty()) {
+            return false;
+        }
+        char low = Character.toLowerCase(ch);
+        boolean isVowelEscKey = (low == 'a' || low == 'e' || low == 'o');
+        boolean isDKey = (low == 'd');
+        boolean isToneOrHornKey = (low == 'w' || low == 's' || low == 'f' || low == 'r' || low == 'x' || low == 'j');
+        if (!isVowelEscKey && !isDKey && !isToneOrHornKey) {
+            return false;
+        }
+        int nLen = nextComp.length();
+        if (nLen > prevComp.length() + 1 || !hasMatchingViModifier(prevComp, low)) {
+            return false;
+        }
+        if (countViModifiers(nextComp) >= countViModifiers(prevComp)) {
+            return false;
+        }
+        if (Character.toLowerCase(nextComp.charAt(nLen - 1)) != low) {
+            return false;
+        }
+        if (isVowelEscKey || isDKey) {
+            return nLen >= 2 && Character.toLowerCase(nextComp.charAt(nLen - 2)) == low;
+        }
+        return true;
+    }
+
+    private static boolean isRepeatedAsciiW(String s) {
+        if (s == null || s.length() < 2) return false;
+        for (int i = 0, n = s.length(); i < n; i++) {
+            if (Character.toLowerCase(s.charAt(i)) != 'w') return false;
+        }
+        return true;
+    }
+
+    private static boolean checkReplayValidOnSpaceLocked(String rawCandidate, String[] outComposed) {
+        String comp = replayUnikeyRawLocked(rawCandidate);
+        outComposed[0] = comp;
+        boolean restored = false;
+        int spRes = sBackend.vietProcess(32);
+        if (spRes != 0 && sBackend.vietDidRestoreKeyStrokes()) {
+            restored = true;
+        }
+        replayUnikeyRawLocked(rawCandidate);
+        if (restored) {
+            return false;
+        }
+        if (sViMainPtr != 0L && hasVietnameseDiacritic(comp)) {
+            int prob = sBackend.getProbability(sViMainPtr, stringToCodePoints(comp.toLowerCase(Locale.ROOT)));
+            if (prob > 0) return true;
+        }
+        return !restored;
+    }
+
+    private static KeyProcessResult tryActivatePendingRecomposeLocked(
+            PendingRecompose pending, char ch, CharSequence committedBefore) {
+        int methodId = getViInputMethod(sAppCtx);
+        if (!isRecomposeModifierKey(ch, methodId) && pending.afterLen > 0) {
+            return null;
+        }
+        String baseRaw = decomposeSyllableForVietIme(pending.word, methodId);
+        String directRaw = baseRaw + ch;
+        String[] compOut = new String[1];
+        boolean directOk = checkReplayValidOnSpaceLocked(directRaw, compOut);
+        String chosenRaw = directRaw;
+        String chosenComp = compOut[0];
+
+        // If user tapped an unaccented diphthong syllable ("tieng", "viet", "truong", "muon")
+        // and typed a tone key ('s'/'f'/'r'/'x'/'j'), infer required vowel quality (iê / yê / ươ / uô) via MAIN_VI!
+        if (!hasVietnameseDiacritic(pending.word) && isToneOnlyModifierKey(ch, methodId)) {
+            boolean directInMain = directOk && sViMainPtr != 0L
+                    && sBackend.getProbability(sViMainPtr, stringToCodePoints(chosenComp.toLowerCase(Locale.ROOT))) > 0;
+            if (!directInMain) {
+                ArrayList<String> altRaws = new ArrayList<String>(2);
+                String lowWord = pending.word.toLowerCase(Locale.ROOT);
+                boolean vni = (methodId == METHOD_VNI);
+                int ieIdx = lowWord.indexOf("ie");
+                if (ieIdx >= 0 && ieIdx + 2 < lowWord.length()) {
+                    altRaws.add(pending.word.substring(0, ieIdx + 2) + (vni ? "6" : "e") + pending.word.substring(ieIdx + 2) + ch);
+                }
+                int yeIdx = lowWord.indexOf("ye");
+                if (yeIdx >= 0 && yeIdx + 2 < lowWord.length()) {
+                    altRaws.add(pending.word.substring(0, yeIdx + 2) + (vni ? "6" : "e") + pending.word.substring(yeIdx + 2) + ch);
+                }
+                int uoIdx = lowWord.indexOf("uo");
+                if (uoIdx >= 0 && uoIdx + 2 < lowWord.length()) {
+                    altRaws.add(pending.word.substring(0, uoIdx + 2) + (vni ? "7" : "w") + pending.word.substring(uoIdx + 2) + ch);
+                    altRaws.add(pending.word.substring(0, uoIdx + 2) + (vni ? "6" : "o") + pending.word.substring(uoIdx + 2) + ch);
+                }
+                int bestProb = -1;
+                for (int i = 0; i < altRaws.size(); i++) {
+                    String candRaw = altRaws.get(i);
+                    String[] altComp = new String[1];
+                    if (checkReplayValidOnSpaceLocked(candRaw, altComp) && hasVietnameseDiacritic(altComp[0])) {
+                        int p = sViMainPtr != 0L
+                                ? sBackend.getProbability(sViMainPtr, stringToCodePoints(altComp[0].toLowerCase(Locale.ROOT)))
+                                : 100;
+                        if (p > bestProb) {
+                            bestProb = p;
+                            chosenRaw = candRaw;
+                            chosenComp = altComp[0];
+                        }
+                    }
+                }
+                if (bestProb > 0) {
+                    replayUnikeyRawLocked(chosenRaw);
+                } else {
+                    replayUnikeyRawLocked(directRaw);
+                }
+            }
+        }
+
+        if (pending.afterLen > 0) {
+            // When cursor was inside the middle of the word, only re-compose if the key modified a Vietnamese mark
+            String baseBefore = stripViDiacriticsLower(pending.word);
+            String baseAfter = stripViDiacriticsLower(chosenComp);
+            if (chosenComp.equals(pending.word) || !baseBefore.equals(baseAfter)) {
+                sBackend.vietReset();
+                return null;
+            }
+        }
+
+        sComposedBuf.setLength(0);
+        sComposedBuf.append(chosenComp);
+        sRawBuf.setLength(0);
+        sRawBuf.append(chosenRaw);
+        sOrigRawBuf.setLength(0);
+        sOrigRawBuf.append(chosenRaw);
+        sRecomposedTrailingSpace = pending.hasSpaceAfterWord;
+        sTouchLen = 0;
+        sBsLen = 0;
+        sHasBsHistory = false;
+        CharSequence effBefore = !pending.committedBeforeWord.isEmpty() ? pending.committedBeforeWord : committedBefore;
+        for (int i = 0; i < chosenRaw.length(); i++) {
+            recordTouchAndAppendAutoCorrLocked(
+                    LANG_VI, chosenRaw.charAt(i), chosenComp, chosenRaw, 0, 0, effBefore);
+        }
+        return new KeyProcessResult(false, chosenComp, chosenRaw, pending.beforeLen, pending.afterLen);
     }
 
     private static long effectiveProxPtrLocked() {
@@ -2209,8 +2682,19 @@ public final class GBramsSmartEngine {
             }
             sComposingLang = lang;
 
+            if (sComposedBuf.length() == 0 && sPendingRecompose != null) {
+                PendingRecompose pending = sPendingRecompose;
+                sPendingRecompose = null;
+                if (lang == LANG_VI && sReady) {
+                    KeyProcessResult recompRes = tryActivatePendingRecomposeLocked(pending, rawChar, committedBefore);
+                    if (recompRes != null) {
+                        return recompRes;
+                    }
+                }
+            }
+
             char ch = rawChar;
-            if (lang == LANG_VI && sComposedBuf.length() > 0) {
+            if (lang == LANG_VI && sComposedBuf.length() > 0 && sTelexEscapeLockPos < 0) {
                 char corrected = correctKeyTouchLocked(rawChar, sComposedBuf.toString(), touchX, touchY);
                 if (corrected == ' ') {
                     return KeyProcessResult.SPLIT_SPACE;
@@ -2225,56 +2709,73 @@ public final class GBramsSmartEngine {
             }
 
             if (lang == LANG_VI) {
-                boolean wasAbbrev = sActiveAbbrevComposed;
-                if (sComposedBuf.length() == 0 && sReady) {
-                    sBackend.vietReset();
-                }
-                int res = 0;
-                if (sReady && !wasAbbrev) {
-                    if (ch < 128) {
-                        res = sBackend.vietProcess(ch);
-                    } else {
+                if (sTelexEscapeLockPos > 0) {
+                    if (sReady) {
                         sBackend.vietPass(ch);
-                        res = 0;
                     }
-                }
-                if (sRawBuf.length() < 128) {
-                    sRawBuf.append(ch);
-                }
-                if (!wasAbbrev) {
-                    if (res == 0) {
-                        sComposedBuf.append(ch);
-                    } else {
-                        String proc = sBackend.vietGetProcessedString();
-                        sComposedBuf.setLength(0);
-                        sComposedBuf.append(proc);
+                    if (sRawBuf.length() < 128) {
+                        sRawBuf.append(ch);
                     }
-                }
-                if (sReady) {
-                    String rawNow = sRawBuf.toString();
-                    if (wasAbbrev) {
-                        String nextAbbrev = tryComposeConsonantPrefixAbbrevLocked(rawNow, "");
-                        if (nextAbbrev != null) {
-                            sComposedBuf.setLength(0);
-                            sComposedBuf.append(nextAbbrev);
-                            sActiveAbbrevComposed = true;
-                        } else {
-                            String replayed = replayWithPrefixFallbackLocked(rawNow);
-                            sComposedBuf.setLength(0);
-                            sComposedBuf.append(replayed);
-                            sActiveAbbrevComposed = false;
-                        }
-                    } else {
-                        String candAbbrev = tryComposeConsonantPrefixAbbrevLocked(rawNow, sComposedBuf.toString());
-                        if (candAbbrev != null) {
-                            sComposedBuf.setLength(0);
-                            sComposedBuf.append(candAbbrev);
-                            sActiveAbbrevComposed = true;
-                        }
-                    }
-                } else if (wasAbbrev) {
                     sComposedBuf.append(ch);
-                    sActiveAbbrevComposed = false;
+                } else {
+                    String prevComp = sComposedBuf.toString();
+                    boolean wasAbbrev = sActiveAbbrevComposed;
+                    if (sComposedBuf.length() == 0 && sReady) {
+                        sBackend.vietReset();
+                    }
+                    int res = 0;
+                    if (sReady && !wasAbbrev) {
+                        if (ch < 128) {
+                            res = sBackend.vietProcess(ch);
+                        } else {
+                            sBackend.vietPass(ch);
+                            res = 0;
+                        }
+                    }
+                    if (sRawBuf.length() < 128) {
+                        sRawBuf.append(ch);
+                    }
+                    if (!wasAbbrev) {
+                        if (res == 0) {
+                            sComposedBuf.append(ch);
+                        } else {
+                            String proc = sBackend.vietGetProcessedString();
+                            sComposedBuf.setLength(0);
+                            sComposedBuf.append(proc);
+                        }
+                    }
+                    if (sReady) {
+                        String rawNow = sRawBuf.toString();
+                        if (wasAbbrev) {
+                            String nextAbbrev = tryComposeConsonantPrefixAbbrevLocked(rawNow, "");
+                            if (nextAbbrev != null) {
+                                sComposedBuf.setLength(0);
+                                sComposedBuf.append(nextAbbrev);
+                                sActiveAbbrevComposed = true;
+                            } else {
+                                String replayed = replayWithPrefixFallbackLocked(rawNow);
+                                sComposedBuf.setLength(0);
+                                sComposedBuf.append(replayed);
+                                sActiveAbbrevComposed = false;
+                                if (hasTrailingDoubleTelexUndo(rawNow.toLowerCase(Locale.ROOT))) {
+                                    sTelexEscapeLockPos = sRawBuf.length();
+                                }
+                            }
+                        } else {
+                            String candAbbrev = tryComposeConsonantPrefixAbbrevLocked(rawNow, sComposedBuf.toString());
+                            if (candAbbrev != null) {
+                                sComposedBuf.setLength(0);
+                                sComposedBuf.append(candAbbrev);
+                                sActiveAbbrevComposed = true;
+                            } else if (isTelexEscapeTransition(
+                                    prevComp, sComposedBuf.toString(), ch, getViInputMethod(sAppCtx))) {
+                                sTelexEscapeLockPos = sRawBuf.length();
+                            }
+                        }
+                    } else if (wasAbbrev) {
+                        sComposedBuf.append(ch);
+                        sActiveAbbrevComposed = false;
+                    }
                 }
             } else {
                 if (sComposedBuf.length() < 60) {
@@ -2376,7 +2877,22 @@ public final class GBramsSmartEngine {
                 deleteLastCodePoint(sOrigRawBuf);
             }
             if (sComposingLang == LANG_VI && sReady) {
-                if (sActiveAbbrevComposed) {
+                if (sTelexEscapeLockPos > 0) {
+                    if (sRawBuf.length() >= sTelexEscapeLockPos) {
+                        deleteLastCodePoint(sComposedBuf);
+                    } else {
+                        sTelexEscapeLockPos = -1;
+                        String remRaw = sRawBuf.toString();
+                        if (remRaw.isEmpty()) {
+                            sComposedBuf.setLength(0);
+                            sBackend.vietReset();
+                        } else {
+                            String replayed = replayUnikeyRawLocked(remRaw);
+                            sComposedBuf.setLength(0);
+                            sComposedBuf.append(replayed);
+                        }
+                    }
+                } else if (sActiveAbbrevComposed) {
                     String remRaw = sRawBuf.toString();
                     if (remRaw.isEmpty()) {
                         sComposedBuf.setLength(0);
@@ -2514,9 +3030,21 @@ public final class GBramsSmartEngine {
                     }
                 }
             }
+            // Offer Viterbi Space-Miss Splitter suggestion for glued multi-syllable Vietnamese input (e.g. xinchao -> xin chào)
+            if (lang == LANG_VI && (comp.length() >= 5 || rw.length() >= 5)
+                    && !(sTelexEscapeLockPos > 0 && rw.equals(sRawBuf.toString()))) {
+                String splitSug = trySplitSpaceMissViLocked(comp, rw);
+                if (splitSug != null && !splitSug.equalsIgnoreCase(comp)) {
+                    String splitKey = "0:" + splitSug.toLowerCase(Locale.ROOT);
+                    if (!merged.containsKey(splitKey)) {
+                        merged.put(splitKey, new CandidateItem(splitSug, splitSug, 0, 1200, false));
+                    }
+                }
+            }
             // Populate typo / spatial / tone corrections into live suggestion strip via isolated transient session
             // (never touches sActiveAutoCorrPtr, which must stay intact for Spacebar commit!)
-            if (effProx != 0L && comp.length() >= 2 && getAutoCorrectMode(sAppCtx) != MODE_OFF) {
+            if (effProx != 0L && comp.length() >= 2 && getAutoCorrectMode(sAppCtx) != MODE_OFF
+                    && !(lang == LANG_VI && sTelexEscapeLockPos > 0 && rw.equals(sRawBuf.toString()))) {
                 collectTransientAutoCorrCandidatesLocked(lang, comp, rw, prev, effProx, merged);
             }
 
@@ -2855,9 +3383,10 @@ public final class GBramsSmartEngine {
             String restoredWord = null;
             boolean didRestore = false;
             boolean wasAbbrev = sActiveAbbrevComposed;
+            boolean wasTelexEscaped = (sTelexEscapeLockPos > 0) || (lang == LANG_VI && isRepeatedAsciiW(preSpaceComp));
 
             if (lang == LANG_VI && sReady) {
-                if (!wasAbbrev) {
+                if (!wasAbbrev && !wasTelexEscaped) {
                     int res = sBackend.vietProcess(32);
                     if (res != 0) {
                         String proc = sBackend.vietGetProcessedString();
@@ -2879,7 +3408,7 @@ public final class GBramsSmartEngine {
             }
             return commitResolvedWordLocked(
                     lang, preSpaceComp, rawStr, restoredWord, didRestore, wasAbbrev,
-                    forceLiteral, separator, committedBefore, canLearn);
+                    forceLiteral || wasTelexEscaped, separator, committedBefore, canLearn);
         }
     }
 
@@ -2952,6 +3481,14 @@ public final class GBramsSmartEngine {
                 if (!preservedRestoredForeign) {
                     int[] compZero48 = toZeroPadded48(lowerComp);
                     boolean exists = preserveAbbrev;
+                    if (!exists) {
+                        String splitPhrase = trySplitSpaceMissViLocked(defaultFallback, raw);
+                        if (splitPhrase != null && !splitPhrase.equalsIgnoreCase(defaultFallback)) {
+                            finalWord = splitPhrase;
+                            autoCorrected = true;
+                            exists = true;
+                        }
+                    }
                     if (!exists && sActiveAutoCorrPtr != 0L && lowerCompCps.length <= 47) {
                         long effAddEn = (spellCheck && sEnMainPtr != 0L) ? sEnMainPtr : sViMainPtr;
                         long effHist = sViHistoryPtr != 0L ? sViHistoryPtr : sViMainPtr;
@@ -2960,7 +3497,7 @@ public final class GBramsSmartEngine {
                                 sActiveAutoCorrPtr, sViMainPtr,
                                 effAddEn, effHist, effBase,
                                 compZero48, lowerCompCps.length);
-                    } else {
+                    } else if (!exists) {
                         exists = sBackend.getProbability(sViMainPtr, lowerCompCps) > 0
                                 || (spellCheck && sEnMainPtr != 0L && sBackend.getProbability(sEnMainPtr, lowerCompCps) > 0);
                     }
@@ -3107,6 +3644,7 @@ public final class GBramsSmartEngine {
         sOrigRawBuf.setLength(0);
         sHadKeyCorrection = false;
         sActiveAbbrevComposed = false;
+        sTelexEscapeLockPos = -1;
         sTouchLen = 0;
         sBsLen = 0;
         sHasBsHistory = false;
@@ -3552,6 +4090,285 @@ public final class GBramsSmartEngine {
         else if ("đthoại".equals(low)) phrase = "điện thoại";
         else if ("đchỉ".equals(low)) phrase = "địa chỉ";
         return phrase != null ? applyInputCase(phrase, comp) : null;
+    }
+
+    private static final class ViterbiNode {
+        final String lastWord;
+        final String fullPhrase;
+        final int score;
+        final int sylCount;
+        final int bgHits;
+
+        ViterbiNode(String lastWord, String fullPhrase, int score, int sylCount, int bgHits) {
+            this.lastWord = lastWord;
+            this.fullPhrase = fullPhrase;
+            this.score = score;
+            this.sylCount = sylCount;
+            this.bgHits = bgHits;
+        }
+    }
+
+    private static String trySplitSpaceMissViLocked(String comp, String raw) {
+        if (!sReady || sViMainPtr == 0L || sViSessionPtr == 0L || comp == null || comp.indexOf(' ') >= 0) {
+            return null;
+        }
+        long effProx = effectiveProxPtrLocked();
+        if (effProx == 0L) {
+            return null;
+        }
+        String splitFromComp = !hasVietnameseDiacritic(comp)
+                ? runViterbiSpaceMissOnAsciiLocked(comp, comp, effProx)
+                : null;
+        if (splitFromComp != null) {
+            return splitFromComp;
+        }
+        if (raw != null && !raw.isEmpty() && !raw.equalsIgnoreCase(comp) && !hasVietnameseDiacritic(raw)) {
+            return runViterbiSpaceMissOnAsciiLocked(raw, raw, effProx);
+        }
+        return null;
+    }
+
+    private static String runViterbiSpaceMissOnAsciiLocked(String asciiToken, String caseSource, long effProx) {
+        String baseLower = stripViDiacriticsLower(asciiToken);
+        int n = baseLower.length();
+        if (n < 5 || n > 24) {
+            return null;
+        }
+        if (isValidSingleViBaseSyllable(baseLower)) {
+            return null;
+        }
+        int[] baseCps = stringToCodePoints(baseLower);
+        if (sBackend.getProbability(sViMainPtr, baseCps) > 0) {
+            return null;
+        }
+        if (sViHistoryPtr != 0L && sBackend.getProbability(sViHistoryPtr, baseCps) > 0) {
+            return null;
+        }
+        if (isSmartSpellCheckEnabled(sAppCtx) && sEnMainPtr != 0L
+                && sBackend.getProbability(sEnMainPtr, baseCps) > 0) {
+            return null;
+        }
+
+        ViterbiNode[][] beam = new ViterbiNode[n + 1][3];
+        int[] beamCnt = new int[n + 1];
+        beam[0][0] = new ViterbiNode("", "", 0, 0, 0);
+        beamCnt[0] = 1;
+
+        int[] zero48 = new int[MAX_WORD_LEN];
+        int[] q48 = new int[MAX_WORD_LEN];
+        int[][] prevWords = new int[MAX_PREV_WORDS][];
+        for (int k = 0; k < MAX_PREV_WORDS; k++) {
+            prevWords[k] = EMPTY_INT;
+        }
+        boolean[] isBos = new boolean[MAX_PREV_WORDS];
+        isBos[0] = true;
+        int[] outCount = new int[1];
+        int[] outCps = new int[OUT_CP_LEN];
+        int[] outScores = new int[MAX_RESULTS];
+        int[] outSpaceIdx = new int[MAX_RESULTS];
+        int[] outTypes = new int[MAX_RESULTS];
+        int[] outAutoConf = new int[MAX_RESULTS];
+        int[] outWordsInPrefix = new int[MAX_RESULTS];
+        int[] outLmSpatial = new int[1];
+        float[] inOutWeight = new float[]{AUTO_LANG_WEIGHT};
+        int[] outFromType = new int[MAX_RESULTS];
+        boolean[] outIsApron = new boolean[MAX_RESULTS];
+
+        String[] bestWords = new String[4];
+        int[] bestSc = new int[4];
+        int[] bestBg = new int[4];
+
+        for (int i = 0; i < n; i++) {
+            if (beamCnt[i] == 0) continue;
+            for (int len = 2; len <= 7 && i + len <= n; len++) {
+                int j = i + len;
+                int rem = n - j;
+                if (rem == 1) continue;
+                String sub = baseLower.substring(i, j);
+                if (!isValidSingleViBaseSyllable(sub)) continue;
+                int[] subCps = stringToCodePoints(sub);
+                int bp = sBaseCharViPtr != 0L ? sBackend.getProbability(sBaseCharViPtr, subCps) : -1;
+                int mp = sBackend.getProbability(sViMainPtr, subCps);
+                if (bp <= 0 && mp <= 0) continue;
+
+                for (int pb = 0; pb < beamCnt[i]; pb++) {
+                    ViterbiNode prevNode = beam[i][pb];
+                    if (prevNode.sylCount >= 4) continue;
+                    prevWords[0] = (i > 0) ? stringToCodePoints(prevNode.lastWord) : EMPTY_INT;
+
+                    int bwCnt = 0;
+                    int maxDPass = (sub.charAt(0) == 'd') ? 2 : 1;
+                    for (int dPass = 0; dPass < maxDPass; dPass++) {
+                        Arrays.fill(q48, -1);
+                        for (int x = 0; x < subCps.length; x++) {
+                            q48[x] = subCps[x];
+                        }
+                        if (dPass == 1) {
+                            q48[0] = '\u0111';
+                        }
+                        outCount[0] = 0;
+                        inOutWeight[0] = AUTO_LANG_WEIGHT;
+                        sBackend.querySuggestions(
+                                sViMainPtr, sViMainPtr, effProx, sViSessionPtr,
+                                zero48, zero48, zero48, zero48,
+                                q48, subCps.length, SUGGEST_OPTIONS,
+                                prevWords, isBos,
+                                outCount, outCps, outScores, outSpaceIdx, outTypes, outAutoConf,
+                                outWordsInPrefix, outLmSpatial, inOutWeight,
+                                false, DICT_SOURCE_MAIN, true, outFromType, outIsApron, -1L);
+                        int cnt = Math.min(MAX_RESULTS, Math.max(0, outCount[0]));
+                        for (int ci = cnt - 1; ci >= 0; ci--) {
+                            String slotStr = extractSuggestionSlot(outCps, ci);
+                            if (slotStr.isEmpty()) continue;
+                            int sc = outScores[ci];
+                            int wp = outWordsInPrefix[ci];
+                            String candW = null;
+                            int isBg = 0;
+
+                            if (i > 0 && wp >= 1) {
+                                int pLen = prevNode.lastWord.length();
+                                if (slotStr.length() > pLen + 1
+                                        && slotStr.regionMatches(true, 0, prevNode.lastWord, 0, pLen)
+                                        && slotStr.charAt(pLen) == ' ') {
+                                    String afterSp = slotStr.substring(pLen + 1);
+                                    if (afterSp.indexOf(' ') < 0 && sub.equals(stripViDiacriticsLower(afterSp))) {
+                                        candW = afterSp.toLowerCase(Locale.ROOT);
+                                        sc += 65;
+                                        isBg = 1;
+                                    }
+                                }
+                            }
+                            if (candW == null) {
+                                int spIdx = slotStr.indexOf(' ');
+                                if (spIdx < 0) {
+                                    if (sub.equals(stripViDiacriticsLower(slotStr))) {
+                                        candW = slotStr.toLowerCase(Locale.ROOT);
+                                    }
+                                } else if (rem >= 2 && spIdx > 0 && spIdx + 1 < slotStr.length()) {
+                                    String firstPart = slotStr.substring(0, spIdx);
+                                    String secondPart = slotStr.substring(spIdx + 1);
+                                    if (secondPart.indexOf(' ') < 0) {
+                                        String st1 = stripViDiacriticsLower(firstPart);
+                                        String st2 = stripViDiacriticsLower(secondPart);
+                                        if (sub.equals(st1) && st2.length() >= 2
+                                                && j + st2.length() <= n && baseLower.startsWith(st2, j)) {
+                                            candW = firstPart.toLowerCase(Locale.ROOT);
+                                            sc += 45;
+                                        }
+                                    }
+                                }
+                            }
+                            if (candW == null) continue;
+                            int dup = -1;
+                            for (int x = 0; x < bwCnt; x++) {
+                                if (bestWords[x].equals(candW)) {
+                                    dup = x;
+                                    break;
+                                }
+                            }
+                            if (dup >= 0) {
+                                if (sc > bestSc[dup]) {
+                                    bestSc[dup] = sc;
+                                    bestBg[dup] |= isBg;
+                                }
+                            } else if (bwCnt < 4) {
+                                bestWords[bwCnt] = candW;
+                                bestSc[bwCnt] = sc;
+                                bestBg[bwCnt] = isBg;
+                                bwCnt++;
+                            } else {
+                                int minK = 0;
+                                for (int x = 1; x < 4; x++) {
+                                    if (bestSc[x] < bestSc[minK]) minK = x;
+                                }
+                                if (sc > bestSc[minK]) {
+                                    bestWords[minK] = candW;
+                                    bestSc[minK] = sc;
+                                    bestBg[minK] = isBg;
+                                }
+                            }
+                        }
+                    }
+                    if (mp > 0) {
+                        int dup = -1;
+                        for (int x = 0; x < bwCnt; x++) {
+                            if (bestWords[x].equals(sub)) {
+                                dup = x;
+                                break;
+                            }
+                        }
+                        if (dup < 0 && bwCnt < 3) {
+                            bestWords[bwCnt] = sub;
+                            bestSc[bwCnt] = mp;
+                            bestBg[bwCnt] = 0;
+                            bwCnt++;
+                        }
+                    }
+                    if (bwCnt == 0) {
+                        bestWords[0] = sub;
+                        bestSc[0] = bp;
+                        bestBg[0] = 0;
+                        bwCnt = 1;
+                    }
+
+                    int splitPen = (i > 0) ? 215 : 0;
+                    for (int bw = 0; bw < bwCnt; bw++) {
+                        int candTotal = prevNode.score + bestSc[bw] + len * 18 - splitPen;
+                        int candSyl = prevNode.sylCount + 1;
+                        int candBg = prevNode.bgHits + bestBg[bw];
+                        String nextPhrase = (i == 0) ? bestWords[bw] : (prevNode.fullPhrase + " " + bestWords[bw]);
+
+                        int exIdx = -1;
+                        for (int b = 0; b < beamCnt[j]; b++) {
+                            if (beam[j][b].lastWord.equals(bestWords[bw])) {
+                                exIdx = b;
+                                break;
+                            }
+                        }
+                        if (exIdx >= 0) {
+                            if (candTotal > beam[j][exIdx].score) {
+                                beam[j][exIdx] = new ViterbiNode(bestWords[bw], nextPhrase, candTotal, candSyl, candBg);
+                            }
+                        } else if (beamCnt[j] < 3) {
+                            beam[j][beamCnt[j]++] = new ViterbiNode(bestWords[bw], nextPhrase, candTotal, candSyl, candBg);
+                        } else {
+                            int minSlot = 0;
+                            for (int b = 1; b < 3; b++) {
+                                if (beam[j][b].score < beam[j][minSlot].score) minSlot = b;
+                            }
+                            if (candTotal > beam[j][minSlot].score) {
+                                beam[j][minSlot] = new ViterbiNode(bestWords[bw], nextPhrase, candTotal, candSyl, candBg);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (beamCnt[n] == 0) {
+            return null;
+        }
+        ViterbiNode win = beam[n][0];
+        for (int b = 1; b < beamCnt[n]; b++) {
+            if (beam[n][b].score > win.score) {
+                win = beam[n][b];
+            }
+        }
+        if (win.sylCount < 2) {
+            return null;
+        }
+        if (n == 5) {
+            if (win.sylCount != 2 || win.bgHits < 1 || win.score < 280) {
+                return null;
+            }
+        } else if (win.sylCount >= 3) {
+            if (win.bgHits < 1 || win.score < 300) {
+                return null;
+            }
+        } else if (win.score < 210) {
+            return null;
+        }
+        return applyInputCase(win.fullPhrase, caseSource);
     }
 
     private static boolean isControlDictToken(String w) {
@@ -4065,11 +4882,14 @@ public final class GBramsSmartEngine {
             sNonAccentSentenceCount = 0;
             sSentenceBuf.setLength(0);
             sPendingRevert = null;
+            sPendingRecompose = null;
+            sRecomposedTrailingSpace = false;
             sComposedBuf.setLength(0);
             sRawBuf.setLength(0);
             sOrigRawBuf.setLength(0);
             sHadKeyCorrection = false;
             sActiveAbbrevComposed = false;
+            sTelexEscapeLockPos = -1;
             sTouchLen = 0;
             sBsLen = 0;
             sHasBsHistory = false;
@@ -4118,8 +4938,11 @@ public final class GBramsSmartEngine {
             sOrigRawBuf.setLength(0);
             sHadKeyCorrection = false;
             sActiveAbbrevComposed = false;
+            sTelexEscapeLockPos = -1;
             sSentenceBuf.setLength(0);
             sPendingRevert = null;
+            sPendingRecompose = null;
+            sRecomposedTrailingSpace = false;
         }
     }
 

@@ -289,10 +289,6 @@ public final class LiquidBridge {
         }
     }
 
-    public static void bumpGlassGeneration() {
-        Glass.generation++;
-    }
-
     public static boolean isDark(Context ctx) {
         try {
             return Glass.dark(ctx);

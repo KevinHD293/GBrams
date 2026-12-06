@@ -210,16 +210,32 @@ public final class BramsLatinBridge {
     }
 
     public static void onSelectionChanged(LatinIme ime, pdl reason) {
-        if (reason != null && (reason.i == pdk.b || reason.i == pdk.c)) {
+        if (reason != null && (reason.i == pdk.b || reason.i == pdk.c || reason.i == pdk.g)) {
             return;
         }
         GBramsSmartEngine.clearPendingRevert();
-        if (!isAnyComposing()) return;
-        resetAllComposing();
-        if (ime != null && ime.E != null) {
-            try {
-                ime.E.w(false);
-            } catch (Throwable ignore) {}
+        sLastSpaceCommitUptimeMs = 0L;
+        if (isAnyComposing()) {
+            resetAllComposing();
+            if (ime != null && ime.E != null) {
+                try {
+                    ime.E.w(false);
+                } catch (Throwable ignore) {}
+            }
+        }
+        try {
+            if (ime != null && ime.E != null && isTelexActive(ime)) {
+                pdx gc = ime.E.gc(48, 24, 0);
+                if (gc != null && gc.b != null) {
+                    GBramsSmartEngine.armRecomposeOnSelection(gc.b, gc.c, gc.d);
+                } else {
+                    GBramsSmartEngine.clearPendingRecompose();
+                }
+            } else {
+                GBramsSmartEngine.clearPendingRecompose();
+            }
+        } catch (Throwable ignore) {
+            GBramsSmartEngine.clearPendingRecompose();
         }
     }
 
@@ -470,6 +486,7 @@ public final class BramsLatinBridge {
                     return true;
                 }
 
+                GBramsSmartEngine.clearPendingRecompose();
                 // Instant 1-Backspace Auto-Correction Revert + Personal Habit Boost!
                 pdx gc = ime.E.gc(64, 0, 0);
                 if (gc != null && gc.b != null && gc.c == gc.d && gc.c > 0) {
@@ -516,6 +533,10 @@ public final class BramsLatinBridge {
                     }
 
                     ime.E.b();
+                    if (res.replaceBeforeChars > 0 || res.replaceAfterChars > 0) {
+                        ime.E.j();
+                        ime.E.g(res.replaceBeforeChars, res.replaceAfterChars);
+                    }
                     ime.E.t(res.composedText, 1);
                     if (ime.y != null && ime.y.x() == 2) {
                         ime.y.y(1, false);
@@ -559,6 +580,7 @@ public final class BramsLatinBridge {
                     }
                     sLastSpaceCommitUptimeMs = now;
                     GBramsSmartEngine.clearPendingRevert();
+                    GBramsSmartEngine.clearPendingRecompose();
                     return false;
                 }
 
@@ -578,6 +600,7 @@ public final class BramsLatinBridge {
                 }
 
                 // Other non-letter keys (Enter, digits, URLs, symbols, navigation) commit literal composing first
+                GBramsSmartEngine.clearPendingRecompose();
                 if ((kd.e instanceof CharSequence) || isCommitBoundaryKeycode(code)) {
                     commitLiteralComposing(ime);
                     if (ch != 0) {
@@ -641,6 +664,18 @@ public final class BramsLatinBridge {
         String composed = currentComposed();
         String committedBefore = extractCommittedBefore(ime, composed);
 
+        boolean skipExistingSpace = false;
+        if (" ".equals(separator) && GBramsSmartEngine.consumeRecomposedTrailingSpaceFlag()) {
+            try {
+                pdx afterGc = ime.E.gc(0, 2, 0);
+                if (afterGc != null && afterGc.b != null && afterGc.c == afterGc.d
+                        && afterGc.c >= 0 && afterGc.c < afterGc.b.length()
+                        && afterGc.b.charAt(afterGc.c) == ' ') {
+                    skipExistingSpace = true;
+                }
+            } catch (Throwable ignore) {}
+        }
+
         GBramsSmartEngine.CommitDecision dec = GBramsSmartEngine.commitActiveComposingOnSeparator(
                 separator, isUriEditor(ime.H), committedBefore, canLearn(ime));
 
@@ -649,11 +684,18 @@ public final class BramsLatinBridge {
             ime.E.t("", 1);
             ime.E.j();
             ime.E.g(dec.replaceBeforeChars, 0);
-            ime.E.d(dec.committedWord + separator, 1);
+            ime.E.d(skipExistingSpace ? dec.committedWord : (dec.committedWord + separator), 1);
+            if (skipExistingSpace) {
+                ime.E.n(1, 1);
+            }
         } else {
             ime.E.t(dec.committedWord, 1);
             ime.E.j();
-            ime.E.d(separator, 1);
+            if (skipExistingSpace) {
+                ime.E.n(1, 1);
+            } else {
+                ime.E.d(separator, 1);
+            }
         }
         boolean showNextPreds = " ".equals(separator) && !isWordSuggestionsHidden(ime);
         ime.E.w(showNextPreds);

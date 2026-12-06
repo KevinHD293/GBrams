@@ -347,9 +347,17 @@ public final class GBramsSearch {
         list.add(new SearchItem(
                 "liquid_rgb", AppleHigUi.IOS_GREEN, AppleHigUi.ICON_RAINBOW,
                 "Đèn LED RGB & Ánh sáng mặt kính Liquid",
-                "Ánh sáng › Chế độ đèn RGB & Mặt kính",
+                "Giao diện › Chế độ Liquid",
                 "liquid rgb led anh sang mat kinh den nen phim kinh gon song chu ky quang pho " + rgbKeywords,
-                null, null, toTab2));
+                null, null,
+                new NavAction() {
+                    @Override public void open(BramsSettingsActivity act) {
+                        if (!BramsThemes.isLiquidEngine(act)) {
+                            BramsThemes.setAppearanceEngine(act, "liquid");
+                        }
+                        act.exitSearchAndSwitchTab(0);
+                    }
+                }));
 
         // --- TAB 2: CẢM GIÁC GÕ, ÂM THANH SWITCH & XÚC GIÁC ---
         list.add(new SearchItem(
