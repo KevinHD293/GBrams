@@ -50,7 +50,7 @@ public final class BramsLightsUi {
 
     private BramsLightsUi() {}
 
-    public static void populateLightsTab(final BramsSettingsActivity act, LinearLayout host) {
+    public static Runnable populateLightsTab(final BramsSettingsActivity act, LinearLayout host) {
         final AppleHigUi.HigPalette p = act.hig;
         final RgbMiniBoardView[] miniBoards = new RgbMiniBoardView[BramsEffects.RGB_MODES.length];
 
@@ -403,6 +403,7 @@ public final class BramsLightsUi {
                 });
 
         AppleHigUi.mountInsetCard(p, host, optCard);
+        return syncLivePreview;
     }
 
     @SuppressWarnings("unchecked")

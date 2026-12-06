@@ -10,6 +10,7 @@ import android.graphics.Path;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.drawable.GradientDrawable;
+import android.os.SystemClock;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.Gravity;
@@ -89,7 +90,7 @@ public final class BramsThemesUi {
         return scroll;
     }
 
-    public static void populateThemesTab(final BramsSettingsActivity act, LinearLayout host) {
+    public static Runnable populateThemesTab(final BramsSettingsActivity act, LinearLayout host) {
         final AppleHigUi.HigPalette p = act.hig;
         final LinearLayout sticky = act.prepareStickyTop();
         boolean isLiquid = BramsThemes.isLiquidEngine(act);
@@ -121,9 +122,15 @@ public final class BramsThemesUi {
             sticky.addView(sep, new LinearLayout.LayoutParams(MATCH, Math.max(1, Math.round(p.dp * 0.55f))));
             act.setLiquidBackdropActive(true);
             LiquidThemesUi.populateLiquidTab(act, host);
+            return new Runnable() {
+                @Override
+                public void run() {
+                    act.setLiquidBackdropActive(true);
+                }
+            };
         } else {
             act.setLiquidBackdropActive(false);
-            populateThemesHost(act, p, act.sp, host, sticky);
+            return populateThemesHost(act, p, act.sp, host, sticky);
         }
     }
 
@@ -186,7 +193,7 @@ public final class BramsThemesUi {
         return livePreview;
     }
 
-    private static void populateThemesHost(
+    private static Runnable populateThemesHost(
             final BramsSettingsActivity actOrNull,
             final AppleHigUi.HigPalette p,
             final SharedPreferences sp,
@@ -328,12 +335,13 @@ public final class BramsThemesUi {
 
         // 2c. Push Sub-Page Rows: Nắp phím tuỳ chỉnh (Brams Custom Keycaps) & Định dạng khung & Ký tự
         final String customKeysSub = BramsCustomKeysUi.currentSummary(ctx);
+        final TextView[] customKeysRightRef = new TextView[1];
         if (actOrNull != null) {
-            AppleHigUi.addNavigationRow(
+            customKeysRightRef[0] = AppleHigUi.addNavigationRow(
                     p, styleCard, AppleHigUi.IOS_PURPLE, AppleHigUi.ICON_PUZZLE,
                     "Nắp phím tuỳ chỉnh",
+                    "83 mẫu 3D mở khoá sẵn (Shift, ?123, Enter, Xoá)",
                     customKeysSub,
-                    null,
                     new Runnable() {
                         @Override
                         public void run() {
@@ -348,8 +356,9 @@ public final class BramsThemesUi {
         }
 
         final String tuningRight = "Chữ " + BramsThemes.getLegendScalePct(ctx) + "%";
+        final TextView[] tuningRightRef = new TextView[1];
         if (actOrNull != null) {
-            AppleHigUi.addNavigationRow(
+            tuningRightRef[0] = AppleHigUi.addNavigationRow(
                     p, styleCard, AppleHigUi.IOS_INDIGO, AppleHigUi.ICON_SLIDERS,
                     "Định dạng khung & Ký tự",
                     "Bo góc, khoảng cách phím, cỡ chữ & phông chữ",
@@ -584,9 +593,10 @@ public final class BramsThemesUi {
             }
         };
 
+        final int[] collCounts = computeCollectionCounts();
         for (int i = 0; i < totalColls; i++) {
             final String cid = chipIds[i];
-            int count = (i == 0) ? BramsThemeCatalog.COUNT : countThemesInCollection(cid);
+            int count = (i == 0) ? BramsThemeCatalog.COUNT : collCounts[i - 1];
             String label = (i == 0 ? "Tất cả" : BramsThemeCatalog.COLL_NAMES[i - 1]) + " (" + count + ")";
             TextView chip = AppleHigUi.label(ctx, label, 12.5f, p.label, 0);
             chip.setPadding(p.px(12f), p.px(7f), p.px(12f), p.px(7f));
@@ -618,7 +628,41 @@ public final class BramsThemesUi {
             }
         });
 
-        rebuildGrid.run();
+        // Hydrate 2-column theme grid on next frame after Activity's first VSYNC so cold-open never drops a frame!
+        if (actOrNull != null) {
+            BramsThemes.deferThumbWorker(240L);
+            host.post(rebuildGrid);
+        } else {
+            rebuildGrid.run();
+        }
+
+        return new Runnable() {
+            @Override
+            public void run() {
+                if (actOrNull != null) {
+                    actOrNull.setLiquidBackdropActive(false);
+                }
+                selectedTheme[0] = BramsThemes.getThemeId(ctx);
+                selectedMode[0] = BramsThemes.getThemeMode(ctx);
+                selectedShape[0] = BramsThemes.getKeycapId(ctx);
+                if (customKeysRightRef[0] != null) {
+                    String sum = BramsCustomKeysUi.currentSummary(ctx);
+                    customKeysRightRef[0].setText(sum != null ? sum : "");
+                    customKeysRightRef[0].setVisibility((sum != null && !sum.isEmpty()) ? View.VISIBLE : View.GONE);
+                }
+                if (tuningRightRef[0] != null) {
+                    tuningRightRef[0].setText("Chữ " + BramsThemes.getLegendScalePct(ctx) + "%");
+                }
+                BramsThemes.applySettingsToBramsView(ctx, livePreview, selectedTheme[0], selectedMode[0], false);
+                livePreview.wakeUp();
+                if (metaRef[0] != null) {
+                    metaRef[0].setText(isPinned
+                            ? ("Xem trước trực tiếp  ·  " + BramsThemes.summaryText(ctx))
+                            : BramsThemes.summaryText(ctx));
+                }
+                updateBorders.run();
+            }
+        };
     }
 
     /** Push Sub-Page: Frame Geometry & Typography with Live 3D Preview pinned at top! */
@@ -844,12 +888,19 @@ public final class BramsThemesUi {
         });
     }
 
-    private static int countThemesInCollection(String cid) {
-        int n = 0;
+    private static int[] computeCollectionCounts() {
+        int nColls = BramsThemeCatalog.COLL_IDS.length;
+        int[] counts = new int[nColls];
         for (int i = 0; i < BramsThemeCatalog.COUNT; i++) {
-            if (BramsThemeCatalog.THEME_COLLS[i].equals(cid)) n++;
+            String tc = BramsThemeCatalog.THEME_COLLS[i];
+            for (int c = 0; c < nColls; c++) {
+                if (BramsThemeCatalog.COLL_IDS[c].equals(tc)) {
+                    counts[c]++;
+                    break;
+                }
+            }
         }
-        return n;
+        return counts;
     }
 
     private static final class ThemeCardHolder {
@@ -947,6 +998,7 @@ public final class BramsThemesUi {
         private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint borderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private Integer placeholderBody;
+        private long fadeInStartMs;
 
         RealThumbView(Context ctx, String themeId, String modeStr, String shapeId, boolean sysDark, float dp) {
             super(ctx);
@@ -963,6 +1015,7 @@ public final class BramsThemesUi {
             this.modeStr = newMode;
             this.shapeId = newShape;
             this.placeholderBody = null;
+            this.fadeInStartMs = 0L;
             pumpIfVisible();
             invalidate();
         }
@@ -980,6 +1033,7 @@ public final class BramsThemesUi {
             BramsThemes.requestThumbAsync(getContext(), themeId, modeStr, shapeId, renderW, new Runnable() {
                 @Override
                 public void run() {
+                    fadeInStartMs = SystemClock.uptimeMillis();
                     invalidate();
                 }
             });
@@ -1002,7 +1056,23 @@ public final class BramsThemesUi {
 
             int save = canvas.save();
             canvas.clipPath(clipPath);
+            if (placeholderBody == null) {
+                placeholderBody = Integer.valueOf(
+                        BramsThemes.resolvePlaceholderBodyColorFast(getContext(), themeId, modeStr, sysDark));
+            }
             if (bmp != null && !bmp.isRecycled()) {
+                int alpha = 255;
+                if (fadeInStartMs > 0L) {
+                    long elapsed = SystemClock.uptimeMillis() - fadeInStartMs;
+                    if (elapsed < 140L) {
+                        alpha = Math.max(32, Math.min(255, Math.round((elapsed / 140f) * 255f)));
+                        fillPaint.setColor(placeholderBody.intValue());
+                        canvas.drawRect(dstRect, fillPaint);
+                    } else {
+                        fadeInStartMs = 0L;
+                    }
+                }
+                bmpPaint.setAlpha(alpha);
                 int bw = bmp.getWidth();
                 int bh = bmp.getHeight();
                 float scale = Math.max((float) w / bw, (float) h / bh);
@@ -1012,17 +1082,17 @@ public final class BramsThemesUi {
                 int sy = (bh - sh) / 2;
                 srcRect.set(sx, sy, sx + sw, sy + sh);
                 canvas.drawBitmap(bmp, srcRect, dstRect, bmpPaint);
-            } else {
-                if (placeholderBody == null) {
-                    q0 pal = BramsThemes.resolveBramsPalette(getContext(), themeId, modeStr);
-                    placeholderBody = Integer.valueOf(pal != null ? (pal.b | 0xFF000000) : (sysDark ? 0xFF2C2C2E : 0xFFE5E5EA));
+                if (alpha < 255) {
+                    postInvalidateOnAnimation();
                 }
+            } else {
                 fillPaint.setColor(placeholderBody.intValue());
                 canvas.drawRect(dstRect, fillPaint);
                 if (getLocalVisibleRect(visRect)) {
                     BramsThemes.requestThumbAsync(getContext(), themeId, modeStr, shapeId, renderW, new Runnable() {
                         @Override
                         public void run() {
+                            fadeInStartMs = SystemClock.uptimeMillis();
                             invalidate();
                         }
                     });

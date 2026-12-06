@@ -297,7 +297,7 @@ for rel_src, syms in [
     ("com/bramsgboard/mod/AppleHigUi.java", ("HigSwitchView", "createSegmentedControl", "createInsetCard", "addSwitchRow", "computeHeaderTopInsetPx", "shouldShowStickyTop", "shouldKeepBackdropBehindIme")),
     ("com/bramsgboard/mod/GBramsEnginePrefs.java", ("setDigitHintsUnified", "setSwitchKeyMode", "openGboardSubPage", "openAdvancedExtensions")),
     ("com/bramsgboard/mod/GBramsTypingUi.java", ("populateTypingTab", "setDigitHintsUnified", "setSwitchKeyMode", "checkManual")),
-    ("com/bramsgboard/mod/BramsSettingsActivity.java", ("TAB_LABELS", "openSubPage", "closeSubPage", "stickyTopHost", "prepareStickyTop", "installWindowInsetsHandling", "setLiquidBackdropActive", "checkOnAppOpen", "shouldInterceptBackNavigation", "shouldTriggerEdgeSwipeBack", "OnBackInvokedCallback", "onAppSearchQueryChanged")),
+    ("com/bramsgboard/mod/BramsSettingsActivity.java", ("TAB_LABELS", "openSubPage", "closeSubPage", "stickyTopHost", "prepareStickyTop", "installWindowInsetsHandling", "setLiquidBackdropActive", "checkOnAppOpen", "shouldInterceptBackNavigation", "shouldTriggerEdgeSwipeBack", "canSwipeBetweenTabs", "resolveTabSwipeTarget", "OnBackInvokedCallback", "onAppSearchQueryChanged")),
     ("com/bramsgboard/mod/GBramsSearch.java", ("normalizeText", "buildCatalog", "search", "populateSearchResults")),
     ("com/bramsgboard/mod/BramsSpacebarController.java", ("HOLD_TIMEOUT_MS", "QUICK_SWIPE_SLOP_DP", "STEP_X_DP", "STEP_Y_DP", "onTouchMove", "onPointerUp", "isRtlContext")),
     ("com/bramsgboard/mod/BramsHook.java", ("onImeWindowShown", "onImeWindowHidden", "onImeStartInputView", "finishComposingForSpacebar")),
@@ -310,7 +310,7 @@ for rel_src, syms in [
     ("com/bramsgboard/mod/BramsSound.java", ("shouldReleaseStandbyPool", "onKeyboardDeactivate", "suspendForBackground")),
     ("com/bramsgboard/mod/GBramsPowerController.java", ("isKeyboardOrUiActive", "shouldAllowWorkManagerJob", "shouldAllowSuperpacksJob", "shouldAllowTrainingJob", "shouldSuspendNow", "onApplicationCreate", "onImeWindowShown", "onImeWindowHidden", "interceptWorkManagerJob", "schedulePeriodicSuperpacksJob", "scheduleOneShotSuperpacksJob", "scheduleBlockedTrainingJob")),
     ("com/bramsgboard/mod/BramsTelex.java", ("processChar", "backspace", "findToneIndex")),
-    ("defpackage/BramsLatinBridge.java", ("onKeyEvent", "onRequestCandidates", "onSelectCandidate", "onKeyboardDeactivated")),
+    ("defpackage/BramsLatinBridge.java", ("onKeyEvent", "onPostKeyCommitted", "onUnhandledKeyFallback", "onRequestCandidates", "onSelectCandidate", "onKeyboardDeactivated")),
     ("defpackage/GBramsDefaultBridge.java", ("getBoolean", "putBoolean", "getStringInt", "putStringInt")),
 ]:
     p_src = f"{CLEAN}/verify_jadx/sources/{rel_src}"
@@ -323,6 +323,7 @@ for dex_f, single_cls, expected_sym, strict_zero in [
     (f"{CLEAN}/verify_dex/classes.dex", "com.google.android.apps.inputmethod.libs.latin5.LatinIme", "BramsLatinBridge", False),
     (f"{CLEAN}/verify_dex/classes.dex", "pun", "BramsHook", True),
     (f"{CLEAN}/verify_dex/classes.dex", "rmu", "isLiquidMode", True),
+    (f"{CLEAN}/verify_dex/classes2.dex", "com.google.android.libraries.inputmethod.launcher.LauncherActivity", "onLauncherCreate", True),
     (f"{CLEAN}/verify_dex/classes2.dex", "com.google.android.libraries.inputmethod.popup.MaterialRectangularPopupView", "onPopupAttached", True),
     (f"{CLEAN}/verify_dex/classes2.dex", "com.google.android.libraries.inputmethod.popup.SilkRectangularPopupView", "onPopupAttached", True),
     (f"{CLEAN}/verify_dex/classes5.dex", "com.google.android.libraries.inputmethod.inputview.InputView", "onInputViewAttached", True),

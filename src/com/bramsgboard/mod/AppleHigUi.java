@@ -20,6 +20,7 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.SeekBar;
 import android.widget.TextView;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Apple Human Interface Guidelines (iOS 17/18 Settings) Design System for GBrams 1.0.2.
@@ -27,7 +28,7 @@ import android.widget.TextView;
  * hairline separators, 29dp squircle icon badges, animated UISwitch, UISegmentedControl, and UITabBar.
  */
 public final class AppleHigUi {
-    public static final String GBRAMS_VERSION = "1.1.0";
+    public static final String GBRAMS_VERSION = "1.1.1";
     public static final int MATCH = -1;
     public static final int WRAP = -2;
 
@@ -647,8 +648,20 @@ public final class AppleHigUi {
     }
 
     // =========================================================================
-    // CRISP SVG VECTOR GLYPH VIEW
+    // CRISP SVG VECTOR GLYPH VIEW (WITH IMMUTABLE PATH CACHE)
     // =========================================================================
+
+    private static final ConcurrentHashMap<String, Path> SVG_PATH_CACHE =
+            new ConcurrentHashMap<String, Path>(32);
+
+    public static Path obtainCachedSvgPath(String svgPath) {
+        String key = svgPath != null ? svgPath : "";
+        Path cached = SVG_PATH_CACHE.get(key);
+        if (cached != null) return cached;
+        Path parsed = BramsSoundUi.parseSvgPath(key);
+        Path prev = SVG_PATH_CACHE.putIfAbsent(key, parsed);
+        return prev != null ? prev : parsed;
+    }
 
     public static final class VectorGlyphView extends View {
         private final Path rawPath;
@@ -660,7 +673,7 @@ public final class AppleHigUi {
 
         public VectorGlyphView(Context ctx, String svgPath, int color) {
             super(ctx);
-            this.rawPath = BramsSoundUi.parseSvgPath(svgPath);
+            this.rawPath = obtainCachedSvgPath(svgPath);
             this.paint.setStyle(Paint.Style.FILL);
             this.paint.setColor(color);
         }

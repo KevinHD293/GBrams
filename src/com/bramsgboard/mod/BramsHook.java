@@ -440,6 +440,25 @@ public final class BramsHook {
         return "REDIRECT_HOME";
     }
 
+    public static boolean onLauncherCreate(Activity activity) {
+        if (activity == null) return false;
+        try {
+            Intent src = activity.getIntent();
+            Intent dst = new Intent(activity, BramsSettingsActivity.class);
+            if (src != null && src.hasExtra("section")) {
+                dst.putExtra("section", src.getStringExtra("section"));
+            }
+            dst.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            activity.startActivity(dst);
+            activity.overridePendingTransition(0, 0);
+            activity.finish();
+            return true;
+        } catch (Throwable t) {
+            android.util.Log.e("GBrams", "onLauncherCreate error", t);
+            return false;
+        }
+    }
+
     public static boolean maybeRedirectSettings(Activity activity, Bundle savedInstanceState) {
         if (activity == null) return false;
         try {

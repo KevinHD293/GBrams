@@ -9130,7 +9130,11 @@
 
     .line 117
     .line 118
-    return v2
+    invoke-static {p0, v6}, LBramsLatinBridge;->onUnhandledKeyFallback(Lcom/google/android/apps/inputmethod/libs/latin5/LatinIme;Lohe;)Z
+
+    move-result v0
+
+    return v0
 
     .line 119
     :cond_76
@@ -9796,6 +9800,8 @@
     .line 423
     .line 424
     :cond_1a7
+    invoke-static {p0, v6}, LBramsLatinBridge;->onPostKeyCommitted(Lcom/google/android/apps/inputmethod/libs/latin5/LatinIme;Lohe;)V
+
     return v5
 
     .line 425
@@ -9809,7 +9815,11 @@
     .line 428
     .line 429
     .line 430
-    return v2
+    invoke-static {p0, v6}, LBramsLatinBridge;->onUnhandledKeyFallback(Lcom/google/android/apps/inputmethod/libs/latin5/LatinIme;Lohe;)Z
+
+    move-result v0
+
+    return v0
 .end method
 
 .method public final M()Z

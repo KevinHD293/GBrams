@@ -1,5 +1,6 @@
 package com.bramsgboard.mod;
 
+import android.app.Activity;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
@@ -43,6 +44,7 @@ public final class GBramsEnginePrefs {
     public static final String KEY_SUGGESTION_STRIP = "show_suggestion_strip";
     public static final String KEY_SHOW_SUGGESTIONS = "show_suggestions";
     public static final String PREF_HIDE_WORD_SUGGESTIONS = "brams_hide_word_suggestions";
+    public static final String PREF_COMMA_AUTO_SPACE = "brams_comma_auto_space";
     public static final String KEY_SECONDARY_DIGITS = "enable_secondary_digits";
     public static final String KEY_SECONDARY_SYMBOLS = "enable_secondary_symbols";
     public static final String KEY_LANG_SWITCH = "show_language_switch_key";
@@ -84,6 +86,7 @@ public final class GBramsEnginePrefs {
 
     private static volatile Backend sBackend;
     private static volatile boolean sBackendResolved;
+    private static volatile Boolean sCachedCommaAutoSpace;
 
     private GBramsEnginePrefs() {}
 
@@ -218,6 +221,25 @@ public final class GBramsEnginePrefs {
         putBool(ctx, KEY_SHOW_SUGGESTIONS, flags[0]);
         putBool(ctx, KEY_SUGGESTION_STRIP, flags[1]);
         BramsThemes.onAppearancePrefsChanged();
+    }
+
+    public static boolean isAutoSpaceAfterComma(Context ctx) {
+        Boolean cached = sCachedCommaAutoSpace;
+        if (cached != null) return cached.booleanValue();
+        if (ctx == null) return true;
+        SharedPreferences bsp = BramsPrefs.get(ctx);
+        boolean enabled = bsp == null || bsp.getBoolean(PREF_COMMA_AUTO_SPACE, true);
+        sCachedCommaAutoSpace = Boolean.valueOf(enabled);
+        return enabled;
+    }
+
+    public static void setAutoSpaceAfterComma(Context ctx, boolean enabled) {
+        sCachedCommaAutoSpace = Boolean.valueOf(enabled);
+        if (ctx == null) return;
+        SharedPreferences bsp = BramsPrefs.get(ctx);
+        if (bsp != null) {
+            bsp.edit().putBoolean(PREF_COMMA_AUTO_SPACE, enabled).apply();
+        }
     }
 
     public static boolean isDigitHintsUnified(Context ctx) {
@@ -445,6 +467,9 @@ public final class GBramsEnginePrefs {
             it.putExtra("gbrams_subpage", true);
             it.putExtra("exit_activity_when_back", true);
             ctx.startActivity(it);
+            if (ctx instanceof Activity) {
+                ((Activity) ctx).overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
+            }
         } catch (Throwable ignore) {}
     }
 
@@ -454,6 +479,9 @@ public final class GBramsEnginePrefs {
             Intent it = new Intent();
             it.setClassName(ctx.getPackageName(), PATCHES_SETTINGS_CLS);
             ctx.startActivity(it);
+            if (ctx instanceof Activity) {
+                ((Activity) ctx).overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
+            }
         } catch (Throwable ignore) {}
     }
 }

@@ -174,6 +174,111 @@ public final class BramsTelex {
         return true;
     }
 
+    /**
+     * Pure editor-field eligibility check for automatic space after comma (','):
+     * - Allows prose text fields (including Live Translate 'noDecoding')
+     * - Rejects TYPE_NULL, NUMBER, PHONE, DATETIME, URI, EMAIL, PASSWORD, and FILTER fields
+     */
+    public static boolean shouldAllowCommaAutoSpaceForEditor(int inputType, String privateImeOptions) {
+        int cls = inputType & InputType.TYPE_MASK_CLASS;
+        if (cls != InputType.TYPE_CLASS_TEXT) {
+            return false;
+        }
+        int var = inputType & InputType.TYPE_MASK_VARIATION;
+        return var != InputType.TYPE_TEXT_VARIATION_URI
+                && var != InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+                && var != InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS
+                && var != InputType.TYPE_TEXT_VARIATION_PASSWORD
+                && var != InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                && var != InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD
+                && var != InputType.TYPE_TEXT_VARIATION_FILTER;
+    }
+
+    private static boolean isEligibleCharBeforeComma(char prevCh) {
+        if (prevCh >= '0' && prevCh <= '9') {
+            return false;
+        }
+        if (Character.isLetter(prevCh)) {
+            return true;
+        }
+        return prevCh == ')'
+                || prevCh == ']'
+                || prevCh == '}'
+                || prevCh == '"'
+                || prevCh == '\''
+                || prevCh == '\u201D'
+                || prevCh == '\u2019'
+                || prevCh == '\u00BB'
+                || prevCh == '%';
+    }
+
+    private static boolean isUrlOrEmailTokenBeforeIndex(CharSequence text, int endExclusive) {
+        int start = endExclusive;
+        int minScan = Math.max(0, endExclusive - 64);
+        while (start > minScan && !Character.isWhitespace(text.charAt(start - 1))) {
+            start--;
+        }
+        int tokLen = endExclusive - start;
+        if (tokLen <= 0) return false;
+        for (int i = start; i < endExclusive; i++) {
+            char c = text.charAt(i);
+            if (c == '@' || c == '/' || c == ':') {
+                return true;
+            }
+        }
+        if (tokLen >= 4) {
+            char c0 = Character.toLowerCase(text.charAt(start));
+            char c1 = Character.toLowerCase(text.charAt(start + 1));
+            char c2 = Character.toLowerCase(text.charAt(start + 2));
+            char c3 = text.charAt(start + 3);
+            if (c0 == 'w' && c1 == 'w' && c2 == 'w' && c3 == '.') {
+                return true;
+            }
+            if (c0 == 'h' && c1 == 't' && c2 == 't' && Character.toLowerCase(c3) == 'p') {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Pure surrounding-text decision after ',' has just been committed at selStart - 1:
+     * - Inserts ' ' after words/closing punctuation ("Xin chào," -> true, "100%," -> true)
+     * - Skips decimals/numbers ("3," -> false), leading/double commas, URLs/emails, and existing trailing space
+     */
+    public static boolean shouldInsertSpaceAfterCommittedComma(CharSequence surroundingText, int selStart, int selEnd) {
+        if (surroundingText == null || selStart != selEnd || selStart < 2 || selStart > surroundingText.length()) {
+            return false;
+        }
+        char comma = surroundingText.charAt(selStart - 1);
+        if (comma != ',' && comma != '\u060C') {
+            return false;
+        }
+        if (selStart < surroundingText.length() && Character.isWhitespace(surroundingText.charAt(selStart))) {
+            return false;
+        }
+        char prevCh = surroundingText.charAt(selStart - 2);
+        if (!isEligibleCharBeforeComma(prevCh)) {
+            return false;
+        }
+        return !isUrlOrEmailTokenBeforeIndex(surroundingText, selStart - 1);
+    }
+
+    /** Pure surrounding-text decision right BEFORE ',' is committed (for noDecoding fallback editors). */
+    public static boolean shouldInsertSpaceBeforeCommaCommit(CharSequence surroundingText, int selStart, int selEnd) {
+        if (surroundingText == null || selStart != selEnd || selStart < 1 || selStart > surroundingText.length()) {
+            return false;
+        }
+        if (selStart < surroundingText.length() && Character.isWhitespace(surroundingText.charAt(selStart))) {
+            return false;
+        }
+        char prevCh = surroundingText.charAt(selStart - 1);
+        if (!isEligibleCharBeforeComma(prevCh)) {
+            return false;
+        }
+        return !isUrlOrEmailTokenBeforeIndex(surroundingText, selStart);
+    }
+
     /** Convenience helper for unit testing a whole word typed key-by-key. */
     public static String typeWord(String keys) {
         BramsTelex t = new BramsTelex();

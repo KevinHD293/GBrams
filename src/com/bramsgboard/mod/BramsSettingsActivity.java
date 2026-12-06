@@ -1,10 +1,12 @@
 package com.bramsgboard.mod;
 
+import android.animation.TimeInterpolator;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Insets;
+import android.graphics.Rect;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Bundle;
@@ -15,25 +17,38 @@ import android.view.DisplayCutout;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
+import android.view.VelocityTracker;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
+import android.view.animation.DecelerateInterpolator;
+import android.view.animation.OvershootInterpolator;
+import android.view.animation.PathInterpolator;
 import android.view.inputmethod.InputMethodManager;
+import android.widget.AbsSeekBar;
+import android.widget.CompoundButton;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
 /**
- * Unified Apple Human Interface Guidelines (iOS 17/18 Settings) Hub for GBrams 1.0.2.
- * Full Android 15/16 edge-to-edge WindowInsets safe-area support + Sticky Top Live 3D Keyboard Dock.
+ * Unified Apple Human Interface Guidelines (iOS 17/18 Settings) Hub for GBrams.
+ * Full Android 15/16 edge-to-edge WindowInsets safe-area support, cached 4-tab view deck,
+ * 120Hz spring/cubic-bezier transitions, interactive horizontal tab swipe, and Sticky Top Live 3D Dock.
  */
 public class BramsSettingsActivity extends Activity {
     private static final int MATCH = -1;
     private static final int WRAP = -2;
+    private static final int TAB_COUNT = AppleHigUi.TAB_LABELS.length;
+
+    private static TimeInterpolator sHigCurve;
+    private static TimeInterpolator sIconPopCurve;
 
     public interface SubPageBuilder {
         void populate(BramsSettingsActivity act, LinearLayout host);
@@ -70,37 +85,81 @@ public class BramsSettingsActivity extends Activity {
 
     private Object mBackCallbackObj;
     private boolean mBackCallbackRegistered = false;
+
+    // Sub-page left-edge interactive pop gesture state
     private int edgeSwipePtrId = -1;
     private float edgeDownX;
     private float edgeDownY;
+    private boolean edgeSwipeDragging = false;
     private boolean edgeSwipeTriggered = false;
+
+    // Main-tab horizontal swipe gesture state
+    private int touchSlopPx = 24;
+    private int tabSwipePtrId = -1;
+    private float tabSwipeDownX;
+    private float tabSwipeDownY;
+    private boolean tabSwipeBlocked = false;
+    private boolean tabSwipeDragging = false;
+    private VelocityTracker velocityTracker;
+    private final Rect hitRect = new Rect();
 
     /** Sticky dock above ScrollView so Live 3D Keyboard Preview stays pinned while scrolling 236 themes. */
     public LinearLayout stickyTopHost;
+    private final LinearLayout[] tabStickyPanels = new LinearLayout[TAB_COUNT];
+    private LinearLayout subPageStickyPanel;
+    private LinearLayout activeStickyTarget;
 
     private FrameLayout scrollBackdropFrame;
     private LiquidThemesUi.LiquidBlobBackdrop liquidBackdrop;
+    private boolean liquidBackdropWanted = false;
     private ScrollView mainScroll;
     private LinearLayout scrollInner;
     private LinearLayout setupBannerHost;
     public LinearLayout contentHost;
 
+    private final LinearLayout[] tabPanels = new LinearLayout[TAB_COUNT];
+    private final Runnable[] tabRefreshers = new Runnable[TAB_COUNT];
+    private final boolean[] tabBuilt = new boolean[TAB_COUNT];
+    private final int[] tabScrollY = new int[TAB_COUNT];
+    private LinearLayout subPageHost;
+    private LinearLayout searchHost;
+
     private LinearLayout tabBarWrap;
     private LinearLayout tabBarRow;
-    private final AppleHigUi.VectorGlyphView[] tabIcons = new AppleHigUi.VectorGlyphView[4];
-    private final TextView[] tabLabels = new TextView[4];
+    private final AppleHigUi.VectorGlyphView[] tabIcons = new AppleHigUi.VectorGlyphView[TAB_COUNT];
+    private final TextView[] tabLabels = new TextView[TAB_COUNT];
 
     private int currentTab = 0;
     private boolean inSubPage = false;
     private int savedMainScrollY = 0;
     private boolean imeVisible = false;
     private int fallbackStatusBarPx = 0;
+    private long lastBannerSyncUptimeMs = 0L;
+
+    private static TimeInterpolator higCurve() {
+        if (sHigCurve == null) {
+            if (Build.VERSION.SDK_INT >= 21) {
+                sHigCurve = new PathInterpolator(0.22f, 1.0f, 0.36f, 1.0f);
+            } else {
+                sHigCurve = new DecelerateInterpolator(1.8f);
+            }
+        }
+        return sHigCurve;
+    }
+
+    private static TimeInterpolator iconPopCurve() {
+        if (sIconPopCurve == null) {
+            sIconPopCurve = new OvershootInterpolator(1.75f);
+        }
+        return sIconPopCurve;
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         requestWindowFeature(Window.FEATURE_NO_TITLE);
 
+        BramsThemes.deferThumbWorker(280L);
         BramsThemes.ensurePrefs(this);
         BramsThemes.onSystemConfigChanged(this, getResources() != null ? getResources().getConfiguration() : null);
         BramsEffects.ensurePrefs(this);
@@ -110,6 +169,8 @@ public class BramsSettingsActivity extends Activity {
         dark = hig.dark;
         sp = BramsPrefs.get(this);
         fallbackStatusBarPx = AppleHigUi.resolveResourceStatusBarHeightPx(this);
+        ViewConfiguration vc = ViewConfiguration.get(this);
+        touchSlopPx = vc != null ? Math.max(12, vc.getScaledTouchSlop()) : Math.max(12, Math.round(8f * dp));
 
         bg = hig.bg;
         fg = hig.label;
@@ -119,8 +180,6 @@ public class BramsSettingsActivity extends Activity {
         accent = hig.blue;
 
         configureSystemBars();
-
-        BramsSound.warmUp(this);
 
         screenRoot = new LinearLayout(this);
         screenRoot.setOrientation(LinearLayout.VERTICAL);
@@ -148,20 +207,27 @@ public class BramsSettingsActivity extends Activity {
         testBarWrap.setVisibility(View.GONE);
         screenRoot.addView(testBarWrap, new LinearLayout.LayoutParams(MATCH, WRAP));
 
-        // 3. Pinned Top Dock (outside ScrollView — keeps Live 3D Keyboard Preview visible while scrolling!)
+        // 3. Pinned Top Dock (outside ScrollView — per-tab & subpage slots avoid teardown/re-inflate!)
         stickyTopHost = new LinearLayout(this);
         stickyTopHost.setOrientation(LinearLayout.VERTICAL);
         stickyTopHost.setBackgroundColor(hig.bg);
         stickyTopHost.setVisibility(View.GONE);
+        for (int i = 0; i < TAB_COUNT; i++) {
+            LinearLayout slot = new LinearLayout(this);
+            slot.setOrientation(LinearLayout.VERTICAL);
+            slot.setVisibility(View.GONE);
+            tabStickyPanels[i] = slot;
+            stickyTopHost.addView(slot, new LinearLayout.LayoutParams(MATCH, WRAP));
+        }
+        subPageStickyPanel = new LinearLayout(this);
+        subPageStickyPanel.setOrientation(LinearLayout.VERTICAL);
+        subPageStickyPanel.setVisibility(View.GONE);
+        stickyTopHost.addView(subPageStickyPanel, new LinearLayout.LayoutParams(MATCH, WRAP));
         screenRoot.addView(stickyTopHost, new LinearLayout.LayoutParams(MATCH, WRAP));
 
-        // 4. Main Inset Grouped Scroll Area (with optional LiquidGboard 18.6.3 animated BlobView backdrop)
+        // 4. Main Inset Grouped Scroll Area (LiquidBlobBackdrop is lazily created only when needed)
         scrollBackdropFrame = new FrameLayout(this);
         scrollBackdropFrame.setBackgroundColor(hig.bg);
-
-        liquidBackdrop = LiquidThemesUi.createBlobBackdrop(this, dark);
-        liquidBackdrop.setVisibility(View.GONE);
-        scrollBackdropFrame.addView(liquidBackdrop, new FrameLayout.LayoutParams(MATCH, MATCH));
 
         mainScroll = new ScrollView(this);
         mainScroll.setBackgroundColor(hig.bg);
@@ -182,8 +248,24 @@ public class BramsSettingsActivity extends Activity {
 
         contentHost = new LinearLayout(this);
         contentHost.setOrientation(LinearLayout.VERTICAL);
-        scrollInner.addView(contentHost, new LinearLayout.LayoutParams(MATCH, WRAP));
+        for (int i = 0; i < TAB_COUNT; i++) {
+            LinearLayout panel = new LinearLayout(this);
+            panel.setOrientation(LinearLayout.VERTICAL);
+            panel.setVisibility(View.GONE);
+            tabPanels[i] = panel;
+            contentHost.addView(panel, new LinearLayout.LayoutParams(MATCH, WRAP));
+        }
+        subPageHost = new LinearLayout(this);
+        subPageHost.setOrientation(LinearLayout.VERTICAL);
+        subPageHost.setVisibility(View.GONE);
+        contentHost.addView(subPageHost, new LinearLayout.LayoutParams(MATCH, WRAP));
 
+        searchHost = new LinearLayout(this);
+        searchHost.setOrientation(LinearLayout.VERTICAL);
+        searchHost.setVisibility(View.GONE);
+        contentHost.addView(searchHost, new LinearLayout.LayoutParams(MATCH, WRAP));
+
+        scrollInner.addView(contentHost, new LinearLayout.LayoutParams(MATCH, WRAP));
         mainScroll.addView(scrollInner, new FrameLayout.LayoutParams(MATCH, WRAP));
         scrollBackdropFrame.addView(mainScroll, new FrameLayout.LayoutParams(MATCH, MATCH));
         screenRoot.addView(scrollBackdropFrame, new LinearLayout.LayoutParams(MATCH, 0, 1f));
@@ -196,9 +278,29 @@ public class BramsSettingsActivity extends Activity {
         setContentView(screenRoot);
 
         int startTab = resolveTabFromIntent(getIntent());
-        switchToTab(startTab);
-        if (!GBramsUpdater.handleInstallStatusIntent(this, getIntent())) {
-            GBramsUpdater.checkOnAppOpen(this);
+        switchToTabInternal(startTab, false, 0);
+
+        // Defer SoundPool warmup & GitHub OTA check past the first rendered frame so cold-open is 0-jank
+        final Intent launchIntent = getIntent();
+        if (!GBramsUpdater.handleInstallStatusIntent(this, launchIntent)) {
+            screenRoot.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    if (!isFinishing()) {
+                        BramsSound.warmUp(BramsSettingsActivity.this);
+                        GBramsUpdater.checkOnAppOpen(BramsSettingsActivity.this);
+                    }
+                }
+            }, 220L);
+        } else {
+            screenRoot.post(new Runnable() {
+                @Override
+                public void run() {
+                    if (!isFinishing()) {
+                        BramsSound.warmUp(BramsSettingsActivity.this);
+                    }
+                }
+            });
         }
     }
 
@@ -246,6 +348,36 @@ public class BramsSettingsActivity extends Activity {
             }
             decor.setSystemUiVisibility(vis);
         }
+    }
+
+    private int activeStickyChildCount() {
+        if (inSubPage) {
+            return subPageStickyPanel != null ? subPageStickyPanel.getChildCount() : 0;
+        }
+        if (searchActive) {
+            return 0;
+        }
+        LinearLayout slot = tabStickyPanels[currentTab];
+        return slot != null ? slot.getChildCount() : 0;
+    }
+
+    private void syncStickyVisibility() {
+        if (stickyTopHost == null) return;
+        for (int i = 0; i < TAB_COUNT; i++) {
+            LinearLayout slot = tabStickyPanels[i];
+            if (slot != null) {
+                boolean showSlot = !inSubPage && !searchActive && i == currentTab && slot.getChildCount() > 0;
+                slot.setVisibility(showSlot ? View.VISIBLE : View.GONE);
+                toggleCanvasInTree(slot, showSlot);
+            }
+        }
+        if (subPageStickyPanel != null) {
+            boolean showSub = inSubPage && !searchActive && subPageStickyPanel.getChildCount() > 0;
+            subPageStickyPanel.setVisibility(showSub ? View.VISIBLE : View.GONE);
+            toggleCanvasInTree(subPageStickyPanel, showSub);
+        }
+        boolean showDock = !searchActive && AppleHigUi.shouldShowStickyTop(activeStickyChildCount(), imeVisible);
+        stickyTopHost.setVisibility(showDock ? View.VISIBLE : View.GONE);
     }
 
     private void installWindowInsetsHandling(final View root) {
@@ -318,27 +450,43 @@ public class BramsSettingsActivity extends Activity {
                             AppleHigUi.computeBottomBarPaddingPx(px(8), navBottom));
                 }
 
-                boolean showSticky = !searchActive && AppleHigUi.shouldShowStickyTop(stickyTopHost.getChildCount(), nowIme);
-                stickyTopHost.setVisibility(showSticky ? View.VISIBLE : View.GONE);
+                syncStickyVisibility();
                 return insets;
             }
         });
     }
 
     public LinearLayout prepareStickyTop() {
-        stickyTopHost.removeAllViews();
+        LinearLayout target = (activeStickyTarget != null)
+                ? activeStickyTarget
+                : (inSubPage ? subPageStickyPanel : tabStickyPanels[currentTab]);
+        if (target == null) {
+            return stickyTopHost;
+        }
+        target.removeAllViews();
+        target.setVisibility(View.VISIBLE);
         stickyTopHost.setVisibility((!searchActive && AppleHigUi.shouldShowStickyTop(1, imeVisible)) ? View.VISIBLE : View.GONE);
-        return stickyTopHost;
+        return target;
     }
 
     public void clearStickyTop() {
-        if (stickyTopHost != null) {
-            stickyTopHost.removeAllViews();
-            stickyTopHost.setVisibility(View.GONE);
+        LinearLayout target = (activeStickyTarget != null)
+                ? activeStickyTarget
+                : (inSubPage ? subPageStickyPanel : tabStickyPanels[currentTab]);
+        if (target != null) {
+            toggleCanvasInTree(target, false);
+            target.removeAllViews();
+            target.setVisibility(View.GONE);
         }
+        syncStickyVisibility();
     }
 
     public void setLiquidBackdropActive(boolean active) {
+        liquidBackdropWanted = active;
+        if (active && liquidBackdrop == null && scrollBackdropFrame != null) {
+            liquidBackdrop = LiquidThemesUi.createBlobBackdrop(this, dark);
+            scrollBackdropFrame.addView(liquidBackdrop, 0, new FrameLayout.LayoutParams(MATCH, MATCH));
+        }
         if (liquidBackdrop != null) {
             liquidBackdrop.setVisibility(active ? View.VISIBLE : View.GONE);
             liquidBackdrop.setRunning(active);
@@ -351,10 +499,44 @@ public class BramsSettingsActivity extends Activity {
         }
     }
 
+    private void invalidateAllCachedTabs() {
+        for (int i = 0; i < TAB_COUNT; i++) {
+            tabBuilt[i] = false;
+            tabRefreshers[i] = null;
+            tabScrollY[i] = 0;
+            if (tabPanels[i] != null) {
+                tabPanels[i].removeAllViews();
+                tabPanels[i].setVisibility(View.GONE);
+            }
+            if (tabStickyPanels[i] != null) {
+                toggleCanvasInTree(tabStickyPanels[i], false);
+                tabStickyPanels[i].removeAllViews();
+                tabStickyPanels[i].setVisibility(View.GONE);
+            }
+        }
+    }
+
+    public void onSearchToggleMutated() {
+        // Keep Tab 0's 236-theme grid intact (refreshed via tabRefreshers[0]) while marking Tabs 1..3 for clean rebuild
+        for (int i = 1; i < TAB_COUNT; i++) {
+            tabBuilt[i] = false;
+            tabRefreshers[i] = null;
+            if (tabPanels[i] != null) {
+                tabPanels[i].removeAllViews();
+            }
+            if (tabStickyPanels[i] != null) {
+                toggleCanvasInTree(tabStickyPanels[i], false);
+                tabStickyPanels[i].removeAllViews();
+            }
+        }
+    }
+
     public void refreshCurrentTab() {
-        renderCurrentTab();
+        invalidateAllCachedTabs();
+        ensureAndShowCurrentTab();
         if (mainScroll != null) {
             mainScroll.scrollTo(0, 0);
+            animateSurfaceIn(mainScroll, 0f, 0.45f, 180L);
         }
     }
 
@@ -586,7 +768,20 @@ public class BramsSettingsActivity extends Activity {
 
     private void setTestDrawerOpen(boolean open) {
         testBarOpen = open;
-        testBarWrap.setVisibility(open ? View.VISIBLE : View.GONE);
+        if (open) {
+            testBarWrap.setVisibility(View.VISIBLE);
+            testBarWrap.setAlpha(0f);
+            testBarWrap.setTranslationY(-px(6));
+            testBarWrap.animate()
+                    .alpha(1f)
+                    .translationY(0f)
+                    .setDuration(170L)
+                    .setInterpolator(higCurve())
+                    .start();
+        } else {
+            testBarWrap.animate().cancel();
+            testBarWrap.setVisibility(View.GONE);
+        }
         if (testToggleBtn != null) {
             testToggleBtn.setText(open ? "Đóng thử" : "Gõ thử");
         }
@@ -622,23 +817,47 @@ public class BramsSettingsActivity extends Activity {
         if (trimmed.isEmpty()) {
             if (searchActive) {
                 searchActive = false;
+                searchHost.removeAllViews();
+                searchHost.setVisibility(View.GONE);
                 syncBackCallbackRegistration();
-                renderCurrentTab();
-                if (mainScroll != null) mainScroll.scrollTo(0, 0);
+                ensureAndShowCurrentTab();
+                if (mainScroll != null) {
+                    mainScroll.scrollTo(0, tabScrollY[currentTab]);
+                    animateSurfaceIn(mainScroll, 0f, 0.5f, 160L);
+                }
             }
             return;
+        }
+        boolean enteringSearch = !searchActive;
+        if (enteringSearch && !inSubPage && mainScroll != null) {
+            tabScrollY[currentTab] = mainScroll.getScrollY();
         }
         searchActive = true;
         inSubPage = false;
         subNavHeader.setVisibility(View.GONE);
         rootNavHeader.setVisibility(View.VISIBLE);
-        clearStickyTop();
+        for (int i = 0; i < TAB_COUNT; i++) {
+            if (tabPanels[i] != null) tabPanels[i].setVisibility(View.GONE);
+        }
+        if (subPageHost != null) {
+            subPageHost.removeAllViews();
+            subPageHost.setVisibility(View.GONE);
+        }
+        if (subPageStickyPanel != null) {
+            toggleCanvasInTree(subPageStickyPanel, false);
+            subPageStickyPanel.removeAllViews();
+        }
         setLiquidBackdropActive(false);
         setupBannerHost.removeAllViews();
+        syncStickyVisibility();
         syncBackCallbackRegistration();
-        GBramsSearch.populateSearchResults(this, contentHost, trimmed);
+        searchHost.setVisibility(View.VISIBLE);
+        GBramsSearch.populateSearchResults(this, searchHost, trimmed);
         if (mainScroll != null) {
             mainScroll.scrollTo(0, 0);
+            if (enteringSearch) {
+                animateSurfaceIn(searchHost, 0f, 0.4f, 160L);
+            }
         }
     }
 
@@ -653,11 +872,18 @@ public class BramsSettingsActivity extends Activity {
         }
         if (appSearchClearBtn != null) appSearchClearBtn.setVisibility(View.GONE);
         if (appSearchCancelBtn != null) appSearchCancelBtn.setVisibility(View.GONE);
+        if (searchHost != null) {
+            searchHost.removeAllViews();
+            searchHost.setVisibility(View.GONE);
+        }
         hideKeyboardFromFocus();
         syncBackCallbackRegistration();
         if (wasSearching) {
-            renderCurrentTab();
-            if (mainScroll != null) mainScroll.scrollTo(0, 0);
+            ensureAndShowCurrentTab();
+            if (mainScroll != null) {
+                mainScroll.scrollTo(0, tabScrollY[currentTab]);
+                animateSurfaceIn(mainScroll, 0f, 0.45f, 170L);
+            }
         }
     }
 
@@ -671,6 +897,10 @@ public class BramsSettingsActivity extends Activity {
         }
         if (appSearchClearBtn != null) appSearchClearBtn.setVisibility(View.GONE);
         if (appSearchCancelBtn != null) appSearchCancelBtn.setVisibility(View.GONE);
+        if (searchHost != null) {
+            searchHost.removeAllViews();
+            searchHost.setVisibility(View.GONE);
+        }
         hideKeyboardFromFocus();
         switchToTab(tabIdx);
     }
@@ -709,7 +939,7 @@ public class BramsSettingsActivity extends Activity {
         tabBarRow.setGravity(Gravity.CENTER_VERTICAL);
         tabBarRow.setPadding(px(4), px(6), px(4), px(8));
 
-        for (int i = 0; i < AppleHigUi.TAB_LABELS.length; i++) {
+        for (int i = 0; i < TAB_COUNT; i++) {
             final int tabIdx = i;
             LinearLayout item = new LinearLayout(this);
             item.setOrientation(LinearLayout.VERTICAL);
@@ -755,6 +985,43 @@ public class BramsSettingsActivity extends Activity {
         float dx = curX - downX;
         float dy = Math.abs(curY - downY);
         return dx >= 64f * effDp && dx > dy * 1.6f;
+    }
+
+    /** Pure state eligibility check for horizontal swipe between the 4 main tabs. */
+    public static boolean canSwipeBetweenTabs(boolean inSubPage, boolean searchActive, boolean imeOpen) {
+        return !inSubPage && !searchActive && !imeOpen;
+    }
+
+    /**
+     * Pure target-tab resolver for horizontal swipe across tabs:
+     * - Dragging finger left (dxPx < 0) advances to currentTab + 1 (clamped to tabCount - 1)
+     * - Dragging finger right (dxPx > 0) returns to currentTab - 1 (clamped to 0)
+     * - Triggers on either distance (>= min(22% width, 76dp)) or aligned fling (>= 28dp & >= 520dp/s)
+     * - Cancels if release velocity strongly opposes drag direction
+     */
+    public static int resolveTabSwipeTarget(
+            int currentTab, int tabCount, float dxPx, float vxPxPerSec, float widthPx, float dp) {
+        if (tabCount <= 1) return 0;
+        float effDp = dp > 0.25f ? dp : 3.0f;
+        float absDx = Math.abs(dxPx);
+        if (absDx < 24f * effDp) {
+            return Math.max(0, Math.min(tabCount - 1, currentTab));
+        }
+        // Reject when user reverses direction sharply on release
+        if ((dxPx < 0f && vxPxPerSec > 320f * effDp) || (dxPx > 0f && vxPxPerSec < -320f * effDp)) {
+            return Math.max(0, Math.min(tabCount - 1, currentTab));
+        }
+        float effWidth = widthPx > 100f ? widthPx : (360f * effDp);
+        float distThreshold = Math.min(effWidth * 0.22f, 76f * effDp);
+        boolean byDistance = absDx >= distThreshold;
+        boolean byFling = absDx >= 28f * effDp
+                && Math.abs(vxPxPerSec) >= 520f * effDp
+                && (dxPx * vxPxPerSec) > 0f;
+        if (!byDistance && !byFling) {
+            return Math.max(0, Math.min(tabCount - 1, currentTab));
+        }
+        int next = dxPx < 0f ? (currentTab + 1) : (currentTab - 1);
+        return Math.max(0, Math.min(tabCount - 1, next));
     }
 
     private static final class Api33BackHelper {
@@ -809,48 +1076,125 @@ public class BramsSettingsActivity extends Activity {
         return false;
     }
 
+    private void animateSurfaceIn(View target, float fromTx, float fromAlpha, long durationMs) {
+        if (target == null) return;
+        target.animate().cancel();
+        target.setTranslationX(fromTx);
+        target.setAlpha(fromAlpha);
+        target.animate()
+                .translationX(0f)
+                .alpha(1f)
+                .setDuration(durationMs)
+                .setInterpolator(higCurve())
+                .start();
+    }
+
+    private void resetScrollSurfaceTransform(boolean animate) {
+        if (mainScroll == null) return;
+        mainScroll.animate().cancel();
+        if (!animate) {
+            mainScroll.setTranslationX(0f);
+            mainScroll.setAlpha(1f);
+            return;
+        }
+        mainScroll.animate()
+                .translationX(0f)
+                .alpha(1f)
+                .setDuration(180L)
+                .setInterpolator(higCurve())
+                .start();
+    }
+
     public void openSubPage(String backTitle, String title, SubPageBuilder builder) {
+        BramsThemes.deferThumbWorker(260L);
         if (!inSubPage) {
             savedMainScrollY = mainScroll != null ? mainScroll.getScrollY() : 0;
+            tabScrollY[currentTab] = savedMainScrollY;
         }
         hideKeyboardFromFocus();
         inSubPage = true;
         syncBackCallbackRegistration();
+
         rootNavHeader.setVisibility(View.GONE);
         subNavHeader.setVisibility(View.VISIBLE);
         subBackLabel.setText(backTitle != null ? backTitle : AppleHigUi.TAB_LABELS[currentTab]);
         subPageTitle.setText(title != null ? title : "");
-        clearStickyTop();
+
+        for (int i = 0; i < TAB_COUNT; i++) {
+            if (tabPanels[i] != null) tabPanels[i].setVisibility(View.GONE);
+        }
+        if (searchHost != null) searchHost.setVisibility(View.GONE);
+
+        if (subPageStickyPanel != null) {
+            toggleCanvasInTree(subPageStickyPanel, false);
+            subPageStickyPanel.removeAllViews();
+            subPageStickyPanel.setVisibility(View.GONE);
+        }
         setLiquidBackdropActive(false);
         setupBannerHost.removeAllViews();
-        contentHost.removeAllViews();
-        if (builder != null) {
-            builder.populate(this, contentHost);
+
+        subPageHost.removeAllViews();
+        subPageHost.setVisibility(View.VISIBLE);
+        activeStickyTarget = subPageStickyPanel;
+        try {
+            if (builder != null) {
+                builder.populate(this, subPageHost);
+            }
+        } finally {
+            activeStickyTarget = null;
         }
+        syncStickyVisibility();
+
         if (scrollInner != null) {
             scrollInner.requestFocus();
         }
         if (mainScroll != null) {
             mainScroll.scrollTo(0, 0);
+            animateSurfaceIn(mainScroll, px(38), 0.3f, 220L);
+        }
+        animateSurfaceIn(subNavHeader, px(20), 0.35f, 200L);
+        if (stickyTopHost != null && stickyTopHost.getVisibility() == View.VISIBLE) {
+            animateSurfaceIn(stickyTopHost, px(28), 0.45f, 210L);
         }
     }
 
     public void closeSubPage() {
         if (!inSubPage) return;
+        BramsThemes.deferThumbWorker(240L);
         hideKeyboardFromFocus();
         inSubPage = false;
         syncBackCallbackRegistration();
+
+        if (subPageStickyPanel != null) {
+            toggleCanvasInTree(subPageStickyPanel, false);
+            subPageStickyPanel.removeAllViews();
+            subPageStickyPanel.setVisibility(View.GONE);
+        }
+        if (subPageHost != null) {
+            subPageHost.removeAllViews();
+            subPageHost.setVisibility(View.GONE);
+        }
+
         subNavHeader.setVisibility(View.GONE);
         rootNavHeader.setVisibility(View.VISIBLE);
-        renderCurrentTab();
+
+        ensureAndShowCurrentTab();
         final int targetY = savedMainScrollY;
         if (mainScroll != null) {
+            mainScroll.scrollTo(0, targetY);
             mainScroll.post(new Runnable() {
                 @Override
                 public void run() {
-                    mainScroll.scrollTo(0, targetY);
+                    if (!inSubPage && mainScroll != null) {
+                        mainScroll.scrollTo(0, targetY);
+                    }
                 }
             });
+            animateSurfaceIn(mainScroll, -px(26), 0.42f, 200L);
+        }
+        animateSurfaceIn(rootNavHeader, -px(14), 0.5f, 180L);
+        if (stickyTopHost != null && stickyTopHost.getVisibility() == View.VISIBLE) {
+            animateSurfaceIn(stickyTopHost, -px(18), 0.55f, 190L);
         }
     }
 
@@ -895,16 +1239,12 @@ public class BramsSettingsActivity extends Activity {
             return;
         }
         GBramsUpdater.onActivityResume(this);
-        if (liquidBackdrop != null && liquidBackdrop.getVisibility() == View.VISIBLE) {
+        if (liquidBackdrop != null && liquidBackdropWanted) {
             liquidBackdrop.setRunning(true);
         }
-        setStickyPreviewRunning(true);
-        if (!inSubPage && setupBannerHost != null) {
-            if (currentTab != 3) {
-                GBramsTypingUi.populateSetupBannerIfNeeded(hig, setupBannerHost);
-            } else {
-                setupBannerHost.removeAllViews();
-            }
+        syncStickyVisibility();
+        if (!inSubPage && !searchActive && setupBannerHost != null) {
+            syncSetupBannerThrottled(false);
         }
         BramsSoundUi.onActivityResume();
         GBramsTypingUi.onActivityResume();
@@ -921,6 +1261,7 @@ public class BramsSettingsActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        recycleVelocityTracker();
         if (Build.VERSION.SDK_INT >= 33 && mBackCallbackRegistered && mBackCallbackObj != null) {
             try {
                 Api33BackHelper.setRegistered(this, mBackCallbackObj, false);
@@ -930,49 +1271,244 @@ public class BramsSettingsActivity extends Activity {
         super.onDestroy();
     }
 
+    private void recycleVelocityTracker() {
+        if (velocityTracker != null) {
+            try {
+                velocityTracker.recycle();
+            } catch (Throwable ignore) {}
+            velocityTracker = null;
+        }
+    }
+
+    private void dispatchSyntheticCancelToSuper() {
+        long now = SystemClock.uptimeMillis();
+        MotionEvent cancel = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, 0f, 0f, 0);
+        try {
+            super.dispatchTouchEvent(cancel);
+        } finally {
+            cancel.recycle();
+        }
+    }
+
+    private boolean isTouchBlockedByInteractiveChild(View view, int rawX, int rawY) {
+        if (view == null || view.getVisibility() != View.VISIBLE) {
+            return false;
+        }
+        view.getGlobalVisibleRect(hitRect);
+        if (!hitRect.contains(rawX, rawY)) {
+            return false;
+        }
+        if (view instanceof AbsSeekBar
+                || view instanceof HorizontalScrollView
+                || view instanceof BramsCanvasView
+                || view instanceof AppleHigUi.HigSwitchView
+                || view instanceof CompoundButton
+                || view instanceof EditText
+                || "gbrams_no_tab_swipe".equals(view.getTag())) {
+            return true;
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) view;
+            for (int i = vg.getChildCount() - 1; i >= 0; i--) {
+                if (isTouchBlockedByInteractiveChild(vg.getChildAt(i), rawX, rawY)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private boolean isPointInsideMainScroll(int rawX, int rawY) {
+        if (mainScroll == null || mainScroll.getVisibility() != View.VISIBLE) return false;
+        mainScroll.getGlobalVisibleRect(hitRect);
+        return hitRect.contains(rawX, rawY);
+    }
+
     @Override
     public boolean dispatchTouchEvent(MotionEvent ev) {
-        if (liquidBackdrop != null) {
+        if (liquidBackdrop != null && liquidBackdropWanted) {
             liquidBackdrop.notifyActivityTouch();
         }
-        if (ev != null && inSubPage) {
-            int act = ev.getActionMasked();
+        if (ev == null) {
+            return super.dispatchTouchEvent(null);
+        }
+        int act = ev.getActionMasked();
+
+        // 1. Sub-page interactive left-edge swipe back
+        if (inSubPage) {
             if (act == MotionEvent.ACTION_DOWN) {
                 edgeSwipePtrId = ev.getPointerId(0);
                 edgeDownX = ev.getX(0);
                 edgeDownY = ev.getY(0);
+                edgeSwipeDragging = false;
                 edgeSwipeTriggered = false;
+                recycleVelocityTracker();
+                if (edgeDownX >= 0f && edgeDownX <= 32f * dp) {
+                    velocityTracker = VelocityTracker.obtain();
+                    velocityTracker.addMovement(ev);
+                }
             } else if (act == MotionEvent.ACTION_MOVE && edgeSwipePtrId != -1) {
                 if (edgeSwipeTriggered) {
                     return true;
                 }
                 int idx = ev.findPointerIndex(edgeSwipePtrId);
-                if (idx >= 0 && ev.getPointerCount() == 1
-                        && shouldTriggerEdgeSwipeBack(inSubPage, edgeDownX, ev.getX(idx), edgeDownY, ev.getY(idx), dp)) {
-                    edgeSwipeTriggered = true;
-                    long now = SystemClock.uptimeMillis();
-                    MotionEvent cancel = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, 0f, 0f, 0);
-                    try {
-                        super.dispatchTouchEvent(cancel);
-                    } finally {
-                        cancel.recycle();
+                if (idx >= 0 && ev.getPointerCount() == 1 && edgeDownX >= 0f && edgeDownX <= 32f * dp) {
+                    if (velocityTracker != null) velocityTracker.addMovement(ev);
+                    float curX = ev.getX(idx);
+                    float curY = ev.getY(idx);
+                    float dx = curX - edgeDownX;
+                    float dy = Math.abs(curY - edgeDownY);
+                    if (!edgeSwipeDragging && dx > touchSlopPx && dx > dy * 1.35f) {
+                        edgeSwipeDragging = true;
+                        BramsThemes.deferThumbWorker(280L);
+                        dispatchSyntheticCancelToSuper();
                     }
-                    BramsSound.playFx(this, BramsSound.FX_SWITCH);
-                    closeSubPage();
+                    if (edgeSwipeDragging) {
+                        float tx = Math.max(0f, dx * 0.72f);
+                        if (mainScroll != null) {
+                            int w = Math.max(1, mainScroll.getWidth());
+                            mainScroll.setTranslationX(tx);
+                            mainScroll.setAlpha(1f - Math.min(0.3f, (tx / w) * 0.4f));
+                        }
+                        return true;
+                    }
+                    if (shouldTriggerEdgeSwipeBack(inSubPage, edgeDownX, curX, edgeDownY, curY, dp)) {
+                        edgeSwipeTriggered = true;
+                        recycleVelocityTracker();
+                        dispatchSyntheticCancelToSuper();
+                        BramsSound.playFx(this, BramsSound.FX_SWITCH);
+                        closeSubPage();
+                        return true;
+                    }
+                }
+            } else if ((act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) && edgeSwipePtrId != -1) {
+                int idx = ev.findPointerIndex(edgeSwipePtrId);
+                float curX = idx >= 0 ? ev.getX(idx) : edgeDownX;
+                float curY = idx >= 0 ? ev.getY(idx) : edgeDownY;
+                float vx = 0f;
+                if (velocityTracker != null) {
+                    velocityTracker.addMovement(ev);
+                    velocityTracker.computeCurrentVelocity(1000);
+                    vx = velocityTracker.getXVelocity(edgeSwipePtrId);
+                    recycleVelocityTracker();
+                }
+                boolean wasDragging = edgeSwipeDragging;
+                boolean wasTriggered = edgeSwipeTriggered;
+                edgeSwipePtrId = -1;
+                edgeSwipeDragging = false;
+                edgeSwipeTriggered = false;
+                if (wasTriggered) {
                     return true;
                 }
-            } else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
-                boolean consumed = edgeSwipeTriggered;
-                edgeSwipePtrId = -1;
-                edgeSwipeTriggered = false;
-                if (consumed) {
+                if (wasDragging) {
+                    float dx = curX - edgeDownX;
+                    if (act == MotionEvent.ACTION_UP
+                            && (shouldTriggerEdgeSwipeBack(true, edgeDownX, curX, edgeDownY, curY, dp)
+                            || (dx >= 36f * dp && vx >= 520f * dp))) {
+                        BramsSound.playFx(this, BramsSound.FX_SWITCH);
+                        closeSubPage();
+                    } else {
+                        resetScrollSurfaceTransform(true);
+                    }
                     return true;
                 }
             }
-        } else if (ev != null && (ev.getActionMasked() == MotionEvent.ACTION_UP
-                || ev.getActionMasked() == MotionEvent.ACTION_CANCEL)) {
+            return super.dispatchTouchEvent(ev);
+        }
+
+        // 2. Main 4-tab interactive horizontal swipe
+        if (canSwipeBetweenTabs(inSubPage, searchActive, imeVisible)) {
+            if (act == MotionEvent.ACTION_DOWN) {
+                recycleVelocityTracker();
+                tabSwipeDragging = false;
+                int rx = Math.round(ev.getRawX());
+                int ry = Math.round(ev.getRawY());
+                if (ev.getPointerCount() == 1
+                        && isPointInsideMainScroll(rx, ry)
+                        && !isTouchBlockedByInteractiveChild(mainScroll, rx, ry)) {
+                    tabSwipePtrId = ev.getPointerId(0);
+                    tabSwipeDownX = ev.getX(0);
+                    tabSwipeDownY = ev.getY(0);
+                    tabSwipeBlocked = false;
+                    velocityTracker = VelocityTracker.obtain();
+                    velocityTracker.addMovement(ev);
+                } else {
+                    tabSwipePtrId = -1;
+                    tabSwipeBlocked = true;
+                }
+            } else if (act == MotionEvent.ACTION_POINTER_DOWN && !tabSwipeDragging) {
+                tabSwipeBlocked = true;
+                tabSwipePtrId = -1;
+                recycleVelocityTracker();
+            } else if (act == MotionEvent.ACTION_MOVE && tabSwipePtrId != -1 && !tabSwipeBlocked) {
+                int idx = ev.findPointerIndex(tabSwipePtrId);
+                if (idx >= 0) {
+                    if (velocityTracker != null) velocityTracker.addMovement(ev);
+                    float dx = ev.getX(idx) - tabSwipeDownX;
+                    float dy = ev.getY(idx) - tabSwipeDownY;
+                    float absDx = Math.abs(dx);
+                    float absDy = Math.abs(dy);
+                    if (!tabSwipeDragging) {
+                        if (absDy > touchSlopPx && absDy >= absDx * 0.9f) {
+                            tabSwipeBlocked = true;
+                            recycleVelocityTracker();
+                        } else if (absDx > touchSlopPx * 1.15f && absDx > absDy * 1.35f) {
+                            tabSwipeDragging = true;
+                            BramsThemes.deferThumbWorker(320L);
+                            dispatchSyntheticCancelToSuper();
+                            if (mainScroll != null) mainScroll.animate().cancel();
+                        }
+                    }
+                    if (tabSwipeDragging) {
+                        if (mainScroll != null) {
+                            int w = Math.max(1, mainScroll.getWidth());
+                            boolean atEdge = (currentTab == 0 && dx > 0f)
+                                    || (currentTab >= TAB_COUNT - 1 && dx < 0f);
+                            float tx = atEdge
+                                    ? (dx * 0.18f)
+                                    : Math.max(-w * 0.42f, Math.min(w * 0.42f, dx * 0.48f));
+                            mainScroll.setTranslationX(tx);
+                            mainScroll.setAlpha(1f - Math.min(0.22f, (Math.abs(tx) / w) * 0.45f));
+                        }
+                        return true;
+                    }
+                }
+            } else if ((act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) && tabSwipePtrId != -1) {
+                int idx = ev.findPointerIndex(tabSwipePtrId);
+                float dx = idx >= 0 ? (ev.getX(idx) - tabSwipeDownX) : 0f;
+                float vx = 0f;
+                if (velocityTracker != null) {
+                    velocityTracker.addMovement(ev);
+                    velocityTracker.computeCurrentVelocity(1000);
+                    vx = velocityTracker.getXVelocity(tabSwipePtrId);
+                    recycleVelocityTracker();
+                }
+                boolean wasDragging = tabSwipeDragging;
+                tabSwipePtrId = -1;
+                tabSwipeDragging = false;
+                tabSwipeBlocked = false;
+                if (wasDragging) {
+                    int w = mainScroll != null ? mainScroll.getWidth() : 0;
+                    int nextTab = (act == MotionEvent.ACTION_UP)
+                            ? resolveTabSwipeTarget(currentTab, TAB_COUNT, dx, vx, w, dp)
+                            : currentTab;
+                    if (nextTab != currentTab) {
+                        BramsSound.playFx(this, BramsSound.FX_SWITCH);
+                        switchToTabInternal(nextTab, true, nextTab > currentTab ? 1 : -1);
+                    } else {
+                        resetScrollSurfaceTransform(true);
+                    }
+                    return true;
+                }
+            }
+        } else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
             edgeSwipePtrId = -1;
+            edgeSwipeDragging = false;
             edgeSwipeTriggered = false;
+            tabSwipePtrId = -1;
+            tabSwipeDragging = false;
+            tabSwipeBlocked = false;
+            recycleVelocityTracker();
         }
         return super.dispatchTouchEvent(ev);
     }
@@ -996,8 +1532,8 @@ public class BramsSettingsActivity extends Activity {
             else ((BramsCanvasView) v).pauseAndReleaseTransient();
             return;
         }
-        if (v instanceof android.view.ViewGroup) {
-            android.view.ViewGroup vg = (android.view.ViewGroup) v;
+        if (v instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) v;
             for (int i = 0, n = vg.getChildCount(); i < n; i++) {
                 toggleCanvasInTree(vg.getChildAt(i), running);
             }
@@ -1009,8 +1545,48 @@ public class BramsSettingsActivity extends Activity {
         return AppleHigUi.resolveTabIndex(intent.getStringExtra("section"));
     }
 
+    private void syncSetupBannerThrottled(boolean force) {
+        if (setupBannerHost == null) return;
+        if (currentTab == 3) {
+            setupBannerHost.removeAllViews();
+            return;
+        }
+        long now = SystemClock.uptimeMillis();
+        if (!force && lastBannerSyncUptimeMs > 0L && (now - lastBannerSyncUptimeMs) < 500L) {
+            return;
+        }
+        lastBannerSyncUptimeMs = now;
+        GBramsTypingUi.populateSetupBannerIfNeeded(hig, setupBannerHost);
+    }
+
     public void switchToTab(int idx) {
-        inSubPage = false;
+        int clamped = Math.max(0, Math.min(TAB_COUNT - 1, idx));
+        int dir = inSubPage ? -1 : (clamped > currentTab ? 1 : (clamped < currentTab ? -1 : 0));
+        switchToTabInternal(clamped, dir != 0, dir);
+    }
+
+    private void switchToTabInternal(int idx, boolean animate, int dirHint) {
+        int nextTab = Math.max(0, Math.min(TAB_COUNT - 1, idx));
+        if (!inSubPage && !searchActive && mainScroll != null && tabBuilt[currentTab]) {
+            tabScrollY[currentTab] = mainScroll.getScrollY();
+        }
+        if (animate) {
+            BramsThemes.deferThumbWorker(260L);
+        }
+
+        if (inSubPage) {
+            inSubPage = false;
+            if (subPageStickyPanel != null) {
+                toggleCanvasInTree(subPageStickyPanel, false);
+                subPageStickyPanel.removeAllViews();
+                subPageStickyPanel.setVisibility(View.GONE);
+            }
+            if (subPageHost != null) {
+                subPageHost.removeAllViews();
+                subPageHost.setVisibility(View.GONE);
+            }
+        }
+
         if (searchActive) {
             searchActive = false;
             if (appSearchEdit != null) {
@@ -1021,47 +1597,126 @@ public class BramsSettingsActivity extends Activity {
             }
             if (appSearchClearBtn != null) appSearchClearBtn.setVisibility(View.GONE);
             if (appSearchCancelBtn != null) appSearchCancelBtn.setVisibility(View.GONE);
+            if (searchHost != null) {
+                searchHost.removeAllViews();
+                searchHost.setVisibility(View.GONE);
+            }
         }
+
         syncBackCallbackRegistration();
         savedMainScrollY = 0;
         subNavHeader.setVisibility(View.GONE);
         rootNavHeader.setVisibility(View.VISIBLE);
-        currentTab = Math.max(0, Math.min(AppleHigUi.TAB_LABELS.length - 1, idx));
+        currentTab = nextTab;
 
-        for (int i = 0; i < AppleHigUi.TAB_LABELS.length; i++) {
+        for (int i = 0; i < TAB_COUNT; i++) {
             boolean sel = (i == currentTab);
             int col = sel ? hig.blue : hig.secondaryLabel;
             tabIcons[i].setColor(col);
             tabLabels[i].setTextColor(col);
             tabLabels[i].setTypeface(AppleHigUi.cachedTypeface(sel ? 1 : 0));
+            if (sel && animate) {
+                tabIcons[i].animate().cancel();
+                tabIcons[i].setScaleX(0.84f);
+                tabIcons[i].setScaleY(0.84f);
+                tabIcons[i].animate()
+                        .scaleX(1f)
+                        .scaleY(1f)
+                        .setDuration(210L)
+                        .setInterpolator(iconPopCurve())
+                        .start();
+            } else {
+                tabIcons[i].setScaleX(1f);
+                tabIcons[i].setScaleY(1f);
+            }
         }
 
-        renderCurrentTab();
+        ensureAndShowCurrentTab();
         if (mainScroll != null) {
-            mainScroll.scrollTo(0, 0);
+            mainScroll.scrollTo(0, tabScrollY[currentTab]);
+            if (animate) {
+                int dir = dirHint != 0 ? dirHint : 1;
+                animateSurfaceIn(mainScroll, dir * px(34), 0.38f, 210L);
+            } else {
+                resetScrollSurfaceTransform(false);
+            }
+        }
+        if (animate && stickyTopHost != null && stickyTopHost.getVisibility() == View.VISIBLE) {
+            int dir = dirHint != 0 ? dirHint : 1;
+            animateSurfaceIn(stickyTopHost, dir * px(20), 0.55f, 195L);
         }
     }
 
-    private void renderCurrentTab() {
-        clearStickyTop();
-        setLiquidBackdropActive(false);
-        contentHost.removeAllViews();
-        if (setupBannerHost != null) {
-            if (currentTab != 3) {
-                GBramsTypingUi.populateSetupBannerIfNeeded(hig, setupBannerHost);
-            } else {
-                setupBannerHost.removeAllViews();
+    private void ensureAndShowCurrentTab() {
+        for (int i = 0; i < TAB_COUNT; i++) {
+            LinearLayout panel = tabPanels[i];
+            if (panel != null && i != currentTab) {
+                panel.setVisibility(View.GONE);
             }
         }
-        if (currentTab == 0) {
-            BramsThemesUi.populateThemesTab(this, contentHost);
-        } else if (currentTab == 1) {
-            BramsSoundUi.populateSoundTab(this, contentHost);
-        } else if (currentTab == 2) {
-            BramsLightsUi.populateLightsTab(this, contentHost);
+        if (subPageHost != null) subPageHost.setVisibility(View.GONE);
+        if (searchHost != null) searchHost.setVisibility(View.GONE);
+
+        syncSetupBannerThrottled(currentTab != 3 && setupBannerHost.getChildCount() == 0);
+
+        LinearLayout activePanel = tabPanels[currentTab];
+        activePanel.setVisibility(View.VISIBLE);
+
+        if (!tabBuilt[currentTab]) {
+            activePanel.removeAllViews();
+            LinearLayout stickySlot = tabStickyPanels[currentTab];
+            if (stickySlot != null) {
+                toggleCanvasInTree(stickySlot, false);
+                stickySlot.removeAllViews();
+            }
+            activeStickyTarget = stickySlot;
+            try {
+                if (currentTab == 0) {
+                    tabRefreshers[0] = BramsThemesUi.populateThemesTab(this, activePanel);
+                } else if (currentTab == 1) {
+                    setLiquidBackdropActive(false);
+                    BramsSoundUi.populateSoundTab(this, activePanel);
+                    tabRefreshers[1] = new Runnable() {
+                        @Override
+                        public void run() {
+                            setLiquidBackdropActive(false);
+                            BramsSoundUi.onActivityResume();
+                        }
+                    };
+                } else if (currentTab == 2) {
+                    setLiquidBackdropActive(false);
+                    final Runnable lightsSync = BramsLightsUi.populateLightsTab(this, activePanel);
+                    tabRefreshers[2] = new Runnable() {
+                        @Override
+                        public void run() {
+                            setLiquidBackdropActive(false);
+                            if (lightsSync != null) lightsSync.run();
+                        }
+                    };
+                } else {
+                    setLiquidBackdropActive(false);
+                    GBramsTypingUi.populateTypingTab(this, activePanel);
+                    tabRefreshers[3] = new Runnable() {
+                        @Override
+                        public void run() {
+                            setLiquidBackdropActive(false);
+                            GBramsTypingUi.onActivityResume();
+                        }
+                    };
+                }
+            } finally {
+                activeStickyTarget = null;
+            }
+            tabBuilt[currentTab] = true;
         } else {
-            GBramsTypingUi.populateTypingTab(this, contentHost);
+            Runnable refresher = tabRefreshers[currentTab];
+            if (refresher != null) {
+                refresher.run();
+            } else {
+                setLiquidBackdropActive(currentTab == 0 && BramsThemes.isLiquidEngine(this));
+            }
         }
+        syncStickyVisibility();
     }
 
     public int px(float v) {

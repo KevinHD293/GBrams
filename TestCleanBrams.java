@@ -308,8 +308,8 @@ public final class TestCleanBrams {
                 + "and all v1.0.1 crash-fix & battery-saving invariants verified!");
 
         // 8. Verify v1.0.2 Apple HIG Design System, Unified 4-Tab Architecture & Zero-Overlap State Sync!
-        if (!"1.1.0".equals(AppleHigUi.GBRAMS_VERSION)) {
-            throw new AssertionError("Expected GBRAMS_VERSION 1.1.0, got " + AppleHigUi.GBRAMS_VERSION);
+        if (!"1.1.1".equals(AppleHigUi.GBRAMS_VERSION)) {
+            throw new AssertionError("Expected GBRAMS_VERSION 1.1.1, got " + AppleHigUi.GBRAMS_VERSION);
         }
         AppleHigUi.HigPalette lightHig = AppleHigUi.HigPalette.forColors(false, 1.0f);
         AppleHigUi.HigPalette darkHig = AppleHigUi.HigPalette.forColors(true, 1.0f);
@@ -885,8 +885,8 @@ public final class TestCleanBrams {
         System.out.println("PASS TestCleanBrams v1.0.4: Brams Bare-Switch Entrance Animation, Android 13-16 SubPage Back Navigation, Vietnamese Function Search, and Verbatim Brams Spacebar Swipe & 2D Hold-Trackpad verified!");
 
         // 20. Verify v1.0.5+ Release — Version 1.0.9, Liquid Anti-Flicker Guards & Large-Font Update Popup Layout:
-        if (!"1.1.0".equals(AppleHigUi.GBRAMS_VERSION)) {
-            throw new AssertionError("Expected AppleHigUi.GBRAMS_VERSION == '1.1.0', got '" + AppleHigUi.GBRAMS_VERSION + "'");
+        if (!"1.1.1".equals(AppleHigUi.GBRAMS_VERSION)) {
+            throw new AssertionError("Expected AppleHigUi.GBRAMS_VERSION == '1.1.1', got '" + AppleHigUi.GBRAMS_VERSION + "'");
         }
 
         // 20a. Liquid anti-flicker guards:
@@ -1591,5 +1591,83 @@ public final class TestCleanBrams {
         }
 
         System.out.println("PASS TestCleanBrams v1.1.0: Canonical/Delayed Telex, Phonotactic Auto-Restore, Backspace Accuracy, Two-Thumb Rollover, and Zero-Lag Smali Hot Paths verified!");
+
+        // 26. Verify v1.1.1 Features: Product Footer Credit, Auto-Space After Comma, Horizontal Tab Swipe & Cold-Open Fast Path:
+        // 26a. Product footer credit must read "GBrams <ver>\nMod by Nguyễn Quốc Hưng"
+        String footer111 = GBramsTypingUi.buildProductFooterText("1.1.1");
+        if (!"GBrams 1.1.1\nMod by Nguyễn Quốc Hưng".equals(footer111) || footer111.contains("Bàn phím cơ học 3D")) {
+            throw new AssertionError("Unexpected product footer text: " + footer111);
+        }
+
+        // 26b. Auto-space after comma editor gating & surrounding-text intelligence
+        if (!BramsTelex.shouldAllowCommaAutoSpaceForEditor(0x01 /* TYPE_CLASS_TEXT */, null)
+                || !BramsTelex.shouldAllowCommaAutoSpaceForEditor(0x01, "com.google.android.inputmethod.latin.noDecoding")
+                || BramsTelex.shouldAllowCommaAutoSpaceForEditor(0 /* TYPE_NULL */, null)
+                || BramsTelex.shouldAllowCommaAutoSpaceForEditor(0x02 /* TYPE_CLASS_NUMBER */, null)
+                || BramsTelex.shouldAllowCommaAutoSpaceForEditor(0x03 /* TYPE_CLASS_PHONE */, null)
+                || BramsTelex.shouldAllowCommaAutoSpaceForEditor(0x11 /* TEXT | URI */, null)
+                || BramsTelex.shouldAllowCommaAutoSpaceForEditor(0x21 /* TEXT | EMAIL */, null)
+                || BramsTelex.shouldAllowCommaAutoSpaceForEditor(0xd1 /* TEXT | WEB_EMAIL */, null)
+                || BramsTelex.shouldAllowCommaAutoSpaceForEditor(0x81 /* TEXT | PASSWORD */, null)
+                || BramsTelex.shouldAllowCommaAutoSpaceForEditor(0x91 /* TEXT | VISIBLE_PASSWORD */, null)
+                || BramsTelex.shouldAllowCommaAutoSpaceForEditor(0xe1 /* TEXT | WEB_PASSWORD */, null)) {
+            throw new AssertionError("shouldAllowCommaAutoSpaceForEditor failed editor type checks!");
+        }
+
+        if (!BramsTelex.shouldInsertSpaceAfterCommittedComma("Xin chào,", 9, 9)
+                || !BramsTelex.shouldInsertSpaceAfterCommittedComma("ước,", 4, 4)
+                || !BramsTelex.shouldInsertSpaceAfterCommittedComma("Hello,", 6, 6)
+                || !BramsTelex.shouldInsertSpaceAfterCommittedComma("(Việt Nam),", 11, 11)
+                || !BramsTelex.shouldInsertSpaceAfterCommittedComma("100%,", 5, 5)
+                || BramsTelex.shouldInsertSpaceAfterCommittedComma("3,", 2, 2)
+                || BramsTelex.shouldInsertSpaceAfterCommittedComma("100,", 4, 4)
+                || BramsTelex.shouldInsertSpaceAfterCommittedComma(",", 1, 1)
+                || BramsTelex.shouldInsertSpaceAfterCommittedComma(" ,", 2, 2)
+                || BramsTelex.shouldInsertSpaceAfterCommittedComma("chào,,", 6, 6)
+                || BramsTelex.shouldInsertSpaceAfterCommittedComma("Xin chào, bạn", 9, 9)
+                || BramsTelex.shouldInsertSpaceAfterCommittedComma("https://example.com/a,", 22, 22)
+                || BramsTelex.shouldInsertSpaceAfterCommittedComma("www.google.com,", 15, 15)
+                || BramsTelex.shouldInsertSpaceAfterCommittedComma("user@gmail.com,", 15, 15)
+                || BramsTelex.shouldInsertSpaceAfterCommittedComma("Xin chào.", 9, 9)) {
+            throw new AssertionError("shouldInsertSpaceAfterCommittedComma failed edge-case matrix!");
+        }
+
+        // 26c. Spotlight search catalog must index "Dấu cách tự động sau dấu phẩy"
+        java.util.List<GBramsSearch.SearchItem> cat111 = GBramsSearch.buildCatalog(null);
+        java.util.List<GBramsSearch.SearchItem> commaHits = GBramsSearch.search(cat111, "dau cach tu dong sau dau phay");
+        if (commaHits.isEmpty() || !"comma_auto_space".equals(commaHits.get(0).id) || !commaHits.get(0).isToggle()) {
+            throw new AssertionError("Search catalog missing toggleable 'comma_auto_space' item!");
+        }
+
+        // 26d. Horizontal tab swipe state gating & target tab resolution
+        if (!BramsSettingsActivity.canSwipeBetweenTabs(false, false, false)
+                || BramsSettingsActivity.canSwipeBetweenTabs(true, false, false)
+                || BramsSettingsActivity.canSwipeBetweenTabs(false, true, false)
+                || BramsSettingsActivity.canSwipeBetweenTabs(false, false, true)) {
+            throw new AssertionError("canSwipeBetweenTabs gating failed!");
+        }
+        // Drag left (dx < 0) -> next tab; drag right (dx > 0) -> prev tab; clamp at 0 and 3
+        if (BramsSettingsActivity.resolveTabSwipeTarget(0, 4, -260f, -100f, 1080f, 3.0f) != 1
+                || BramsSettingsActivity.resolveTabSwipeTarget(1, 4, -110f, -1900f, 1080f, 3.0f) != 2
+                || BramsSettingsActivity.resolveTabSwipeTarget(2, 4, 260f, 200f, 1080f, 3.0f) != 1
+                || BramsSettingsActivity.resolveTabSwipeTarget(0, 4, 300f, 2000f, 1080f, 3.0f) != 0
+                || BramsSettingsActivity.resolveTabSwipeTarget(3, 4, -300f, -2000f, 1080f, 3.0f) != 3
+                || BramsSettingsActivity.resolveTabSwipeTarget(1, 4, -40f, -200f, 1080f, 3.0f) != 1
+                || BramsSettingsActivity.resolveTabSwipeTarget(1, 4, -120f, 1800f, 1080f, 3.0f) != 1) {
+            throw new AssertionError("resolveTabSwipeTarget failed directional/threshold/clamp checks!");
+        }
+
+        // 26e. SVG Path cache & LauncherActivity zero-jank direct redirect smali check
+        android.graphics.Path pA = AppleHigUi.obtainCachedSvgPath(AppleHigUi.ICON_KEYBOARD);
+        android.graphics.Path pB = AppleHigUi.obtainCachedSvgPath(AppleHigUi.ICON_KEYBOARD);
+        if (pA == null || pA != pB) {
+            throw new AssertionError("AppleHigUi.obtainCachedSvgPath must cache and reuse parsed SVG Path instances!");
+        }
+        java.io.File launcherPatch = new java.io.File("smali_patches/c2/com/google/android/libraries/inputmethod/launcher/LauncherActivity.smali");
+        if (!launcherPatch.isFile()) {
+            throw new AssertionError("Missing LauncherActivity.smali cold-open fast-path patch!");
+        }
+
+        System.out.println("PASS TestCleanBrams v1.1.1: Footer Credit, Comma Auto-Space, Horizontal Tab Swipe & Cold-Open Fast Path verified!");
     }
 }

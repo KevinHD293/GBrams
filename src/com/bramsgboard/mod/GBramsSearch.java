@@ -601,6 +601,17 @@ public final class GBramsSearch {
                 null, toTab3));
 
         list.add(new SearchItem(
+                "comma_auto_space", AppleHigUi.IOS_TEAL, AppleHigUi.ICON_KEYBOARD,
+                "Dấu cách tự động sau dấu phẩy",
+                "Bàn phím › Gõ thông minh & Cử chỉ",
+                "comma space auto space dau cach tu dong sau dau phay khoang trang phay",
+                new BoolBinding() {
+                    @Override public boolean get(Context c) { return GBramsEnginePrefs.isAutoSpaceAfterComma(c); }
+                    @Override public void set(Context c, boolean v) { GBramsEnginePrefs.setAutoSpaceAfterComma(c, v); }
+                },
+                null, toTab3));
+
+        list.add(new SearchItem(
                 "glide_typing", AppleHigUi.IOS_CYAN, AppleHigUi.ICON_WAVE,
                 "Trượt để nhập (Glide Typing)",
                 "Bàn phím › Gõ thông minh & Cử chỉ",
@@ -813,6 +824,7 @@ public final class GBramsSearch {
             public void onToggle(boolean checked) {
                 try {
                     item.toggle.set(act, checked);
+                    act.onSearchToggleMutated();
                 } catch (Throwable ignore) {}
             }
         });

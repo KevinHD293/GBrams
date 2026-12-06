@@ -55,6 +55,7 @@ import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Verbatim Brams Keyboard Theme & Renderer Bridge for GBrams (v1.0.1 Crash-Proof & Battery-Tuned):
@@ -165,6 +166,10 @@ public final class BramsThemes {
     private static volatile String sLastKnownThemeSpec = null;
     private static volatile Boolean sLastConfigDark = null;
     private static volatile Boolean sLastAppliedSystemDark = null;
+    private static volatile Boolean sCachedLiveSysDark = null;
+    private static volatile long sCachedLiveSysDarkAtMs = 0L;
+    private static final ConcurrentHashMap<String, Integer> sPlaceholderBodyCache =
+            new ConcurrentHashMap<String, Integer>(128);
 
     // Live BramsCanvasView instance driving InputView
     private static BramsCanvasView sLiveCanvas;
@@ -241,6 +246,7 @@ public final class BramsThemes {
     private static final LinkedHashMap<String, Bitmap> sThumbCache = new LinkedHashMap<String, Bitmap>(64, 0.75f, true);
     private static final ArrayList<ThumbTask> sThumbQueue = new ArrayList<ThumbTask>(24);
     private static boolean sThumbWorkerStarted = false;
+    private static volatile long sThumbDeferUntilUptimeMs = 0L;
     private static a1 sSharedThumbView;
     private static volatile Handler sMainHandler;
 
@@ -1083,6 +1089,11 @@ public final class BramsThemes {
     }
 
     public static boolean isSystemDarkLive(Context ctx) {
+        long now = SystemClock.uptimeMillis();
+        Boolean cached = sCachedLiveSysDark;
+        if (cached != null && (now - sCachedLiveSysDarkAtMs) < 600L) {
+            return cached.booleanValue();
+        }
         int umMode = -1;
         int ctxUi = 0;
         int sysUi = 0;
@@ -1106,10 +1117,14 @@ public final class BramsThemes {
                 sysUi = sr.getConfiguration().uiMode;
             }
         } catch (Throwable ignore) {}
-        return resolveSystemDarkFromSources(umMode, sLastConfigDark, ctxUi, sysUi);
+        boolean resolved = resolveSystemDarkFromSources(umMode, sLastConfigDark, ctxUi, sysUi);
+        sCachedLiveSysDark = Boolean.valueOf(resolved);
+        sCachedLiveSysDarkAtMs = now;
+        return resolved;
     }
 
     public static void onSystemConfigChanged(Context ctx, Configuration cfg) {
+        sCachedLiveSysDark = null;
         if (ctx == null) return;
         ensurePrefs(ctx);
         if (shouldRunBramsRenderer(sAppearanceEngine)) {
@@ -1158,6 +1173,35 @@ public final class BramsThemes {
         }
         boolean sysDark = isSystemDarkLive(context != null ? context : app);
         return resolvePalettePure(themeId, modeStr, sysDark);
+    }
+
+    /** Fast cached placeholder color lookup for theme cards without Binder IPC churn. */
+    public static int resolvePlaceholderBodyColorFast(Context context, String themeId, String modeStr, boolean fallbackDark) {
+        if ("amoled".equals(modeStr)) return 0xFF000000;
+        boolean effDark = resolveEffectiveDark(modeStr, fallbackDark);
+        String cacheKey = (themeId != null ? themeId : "braun") + "|" + (effDark ? "1" : "0");
+        Integer cached = sPlaceholderBodyCache.get(cacheKey);
+        if (cached != null) return cached.intValue();
+        Context app = context != null ? (context.getApplicationContext() != null ? context.getApplicationContext() : context) : q0.Z2;
+        if (app != null) {
+            BramsResContext.initBramsGlobals(app);
+        }
+        q0 pal = resolvePalettePure(themeId, effDark ? "dark" : "light", effDark);
+        int body = pal != null ? resolveChassisBaseColor(pal, modeStr) : (effDark ? 0xFF2C2C2E : 0xFFE5E5EA);
+        if (sPlaceholderBodyCache.size() > 512) {
+            sPlaceholderBodyCache.clear();
+        }
+        sPlaceholderBodyCache.put(cacheKey, Integer.valueOf(body));
+        return body;
+    }
+
+    /** Pauses offscreen thumbnail rendering during cold-open or UI transitions so 120Hz frames never block on BRAMS_RENDER_LOCK. */
+    public static void deferThumbWorker(long durationMs) {
+        if (durationMs <= 0L) return;
+        long until = SystemClock.uptimeMillis() + durationMs;
+        if (until > sThumbDeferUntilUptimeMs) {
+            sThumbDeferUntilUptimeMs = until;
+        }
     }
 
     public static boolean isTranslateHeaderRoot(int id, Object tagObj) {
@@ -3399,21 +3443,35 @@ public final class BramsThemes {
                 } catch (Throwable ignore) {}
                 while (true) {
                     ThumbTask task;
+                    boolean hasMoreAfterPop;
                     synchronized (sThumbQueue) {
-                        while (sThumbQueue.isEmpty()) {
-                            try {
-                                sThumbQueue.wait(30_000L);
-                            } catch (InterruptedException ie) {
-                                sThumbWorkerStarted = false;
-                                return;
+                        while (true) {
+                            while (sThumbQueue.isEmpty()) {
+                                try {
+                                    sThumbQueue.wait(30_000L);
+                                } catch (InterruptedException ie) {
+                                    sThumbWorkerStarted = false;
+                                    return;
+                                }
+                                if (sThumbQueue.isEmpty()) {
+                                    sThumbWorkerStarted = false;
+                                    return;
+                                }
                             }
-                            if (sThumbQueue.isEmpty()) {
+                            long deferWait = sThumbDeferUntilUptimeMs - SystemClock.uptimeMillis();
+                            if (deferWait <= 0L) {
+                                break;
+                            }
+                            try {
+                                sThumbQueue.wait(Math.min(deferWait, 350L));
+                            } catch (InterruptedException ie) {
                                 sThumbWorkerStarted = false;
                                 return;
                             }
                         }
                         // LIFO pop: render the most recently scrolled-into-view card first!
                         task = sThumbQueue.remove(sThumbQueue.size() - 1);
+                        hasMoreAfterPop = !sThumbQueue.isEmpty();
                     }
                     try {
                         if (getCachedThumb(task.key) == null) {
@@ -3436,6 +3494,15 @@ public final class BramsThemes {
                                     }
                                 }
                             });
+                        }
+                    }
+                    // Yield 6ms between offscreen thumbnails so 120Hz UI frames never starve on BRAMS_RENDER_LOCK
+                    if (hasMoreAfterPop) {
+                        try {
+                            Thread.sleep(6L);
+                        } catch (InterruptedException ie) {
+                            sThumbWorkerStarted = false;
+                            return;
                         }
                     }
                 }

@@ -1,5 +1,7 @@
+import android.inputmethodservice.InputMethodService;
 import android.view.KeyEvent;
 import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputConnection;
 import com.bramsgboard.mod.BramsHook;
 import com.bramsgboard.mod.BramsSound;
 import com.bramsgboard.mod.BramsTelex;
@@ -20,6 +22,7 @@ public final class BramsLatinBridge {
     private static final BramsTelex TELEX = new BramsTelex();
     private static final Object CAND_MARKER = new Object();
     private static volatile WeakReference<LatinIme> sActiveImeRef;
+    private static volatile boolean sCandidateTrailingSpacePending;
     private static final Runnable COMPOSING_FINISHER = new Runnable() {
         @Override
         public void run() {
@@ -63,6 +66,7 @@ public final class BramsLatinBridge {
 
     public static void onActivate(LatinIme ime, EditorInfo ei) {
         TELEX.reset();
+        sCandidateTrailingSpacePending = false;
         try {
             sActiveImeRef = ime != null ? new WeakReference<LatinIme>(ime) : null;
             BramsHook.setComposingFinisher(COMPOSING_FINISHER);
@@ -80,6 +84,7 @@ public final class BramsLatinBridge {
 
     public static void onDeactivate(LatinIme ime) {
         TELEX.reset();
+        sCandidateTrailingSpacePending = false;
         try {
             LatinIme cur = sActiveImeRef != null ? sActiveImeRef.get() : null;
             if (cur == null || cur == ime) {
@@ -208,6 +213,9 @@ public final class BramsLatinBridge {
             ime.E.j();
             if (shouldAppendTrailingSpace(ime.H)) {
                 ime.E.d(" ", 1);
+                sCandidateTrailingSpacePending = true;
+            } else {
+                sCandidateTrailingSpacePending = false;
             }
             ime.E.w(false);
             ime.C(true, gae.a, 4);
@@ -280,6 +288,12 @@ public final class BramsLatinBridge {
         try {
             if (ime == null || ev == null || ev.b == null || ev.b.length == 0 || ime.E == null) {
                 return false;
+            }
+            if (sCandidateTrailingSpacePending) {
+                sCandidateTrailingSpacePending = false;
+                if (isCommaKeyEvent(ev)) {
+                    stripTrailingCandidateSpaceBeforeComma(ime);
+                }
             }
             if (!isTelexActive(ime)) {
                 if (TELEX.isComposing()) {
@@ -423,5 +437,100 @@ public final class BramsLatinBridge {
             return true;
         }
         return ch >= '\u00c0' && ch <= '\u1ef9';
+    }
+
+    private static boolean isCommaKeyEvent(ohe ev) {
+        if (ev == null || ev.b == null || ev.b.length != 1) return false;
+        if (ev.t != null && ev.t.length > 0) return false;
+        if (ev.u != null) {
+            if (ev.u.getAction() == KeyEvent.ACTION_UP) return false;
+            if (ev.u.isCtrlPressed() || ev.u.isAltPressed() || ev.u.isMetaPressed()) return false;
+        }
+        qbc kd = ev.b[0];
+        if (kd == null) return false;
+        if (kd.e instanceof CharSequence) {
+            String s = kd.e.toString();
+            return ",".equals(s) || "\u060C".equals(s);
+        }
+        if (kd.e == null && kd.c == KeyEvent.KEYCODE_COMMA) {
+            if (ev.u != null) {
+                int uni = ev.u.getUnicodeChar();
+                return uni == ',' || (uni == 0 && !ev.u.isShiftPressed());
+            }
+            return true;
+        }
+        return false;
+    }
+
+    private static void stripTrailingCandidateSpaceBeforeComma(LatinIme ime) {
+        try {
+            pdx gc = ime.E.gc(4, 1, 0);
+            if (gc == null || gc.b == null || gc.c != gc.d || gc.c < 2 || gc.c > gc.b.length()) {
+                return;
+            }
+            if (gc.b.charAt(gc.c - 1) != ' ' || !Character.isLetter(gc.b.charAt(gc.c - 2))) {
+                return;
+            }
+            InputMethodService ims = BramsHook.resolveIms(ime.C);
+            InputConnection ic = GBramsEnginePrefs.getActiveInputConnection(ims);
+            if (ic != null) {
+                ic.deleteSurroundingText(1, 0);
+            }
+        } catch (Throwable ignore) {}
+    }
+
+    /** Called right after LatinIme.K(ohe) commits a key via Delight5/Gboard. */
+    public static void onPostKeyCommitted(LatinIme ime, ohe ev) {
+        try {
+            if (ime == null || ime.E == null || !isCommaKeyEvent(ev)) {
+                return;
+            }
+            if (!GBramsEnginePrefs.isAutoSpaceAfterComma(ime.C)) {
+                return;
+            }
+            EditorInfo ei = ime.H;
+            if (ei != null && !BramsTelex.shouldAllowCommaAutoSpaceForEditor(ei.inputType, ei.privateImeOptions)) {
+                return;
+            }
+            pdx gc = ime.E.gc(64, 2, 0);
+            if (gc != null && BramsTelex.shouldInsertSpaceAfterCommittedComma(gc.b, gc.c, gc.d)) {
+                ime.E.b();
+                ime.E.d(" ", 1);
+                if (ime.y != null) {
+                    ime.y.h();
+                }
+                ime.E.i();
+            }
+        } catch (Throwable ignore) {}
+    }
+
+    /** Fallback when Delight5 is inactive (e.g. Live Translate 'noDecoding') and K(ohe) would return false. */
+    public static boolean onUnhandledKeyFallback(LatinIme ime, ohe ev) {
+        try {
+            if (ime == null || ime.E == null || !isCommaKeyEvent(ev)) {
+                return false;
+            }
+            if (!GBramsEnginePrefs.isAutoSpaceAfterComma(ime.C)) {
+                return false;
+            }
+            EditorInfo ei = ime.H;
+            if (ei != null && !BramsTelex.shouldAllowCommaAutoSpaceForEditor(ei.inputType, ei.privateImeOptions)) {
+                return false;
+            }
+            pdx gc = ime.E.gc(64, 2, 0);
+            if (gc != null && BramsTelex.shouldInsertSpaceBeforeCommaCommit(gc.b, gc.c, gc.d)) {
+                Object raw = ev.b[0].e;
+                String comma = (raw instanceof CharSequence && "\u060C".equals(raw.toString())) ? "\u060C " : ", ";
+                ime.E.b();
+                ime.E.j();
+                ime.E.d(comma, 1);
+                if (ime.y != null) {
+                    ime.y.h();
+                }
+                ime.E.i();
+                return true;
+            }
+        } catch (Throwable ignore) {}
+        return false;
     }
 }

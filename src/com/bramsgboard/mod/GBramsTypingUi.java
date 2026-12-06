@@ -24,6 +24,11 @@ public final class GBramsTypingUi {
         if (r != null) r.run();
     }
 
+    public static String buildProductFooterText(String version) {
+        String ver = (version != null && !version.isEmpty()) ? version : AppleHigUi.GBRAMS_VERSION;
+        return "GBrams " + ver + "\nMod by Nguyễn Quốc Hưng";
+    }
+
     public static void populateTypingTab(final BramsSettingsActivity act, final LinearLayout host) {
         final AppleHigUi.HigPalette p = act.hig;
         final Context ctx = act;
@@ -217,6 +222,18 @@ public final class GBramsTypingUi {
                     @Override
                     public void onToggle(boolean checked) {
                         GBramsEnginePrefs.putBool(ctx, GBramsEnginePrefs.KEY_DOUBLE_SPACE_PERIOD, checked);
+                    }
+                });
+
+        AppleHigUi.addSwitchRow(
+                p, smartCard, AppleHigUi.IOS_TEAL, AppleHigUi.ICON_KEYBOARD,
+                "Dấu cách tự động sau dấu phẩy",
+                "Tự thêm dấu cách ngay sau khi gõ dấu phẩy (,)",
+                GBramsEnginePrefs.isAutoSpaceAfterComma(ctx),
+                new AppleHigUi.ToggleListener() {
+                    @Override
+                    public void onToggle(boolean checked) {
+                        GBramsEnginePrefs.setAutoSpaceAfterComma(ctx, checked);
                     }
                 });
 
@@ -416,7 +433,7 @@ public final class GBramsTypingUi {
         // Clean Apple HIG Product Footer
         TextView about = AppleHigUi.label(
                 ctx,
-                "GBrams " + GBramsUpdater.currentVersion(ctx) + "\nBàn phím cơ học 3D · 236 Chủ đề · 14 Switch · Tiếng Việt Telex",
+                buildProductFooterText(GBramsUpdater.currentVersion(ctx)),
                 12f, p.secondaryLabel, 0);
         about.setGravity(Gravity.CENTER);
         about.setLineSpacing(p.px(2f), 1.0f);
