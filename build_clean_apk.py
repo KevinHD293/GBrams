@@ -263,8 +263,9 @@ def main():
     os.makedirs(os.path.join(CLEAN, "test_cls"), exist_ok=True)
     run([
         "javac", "-source", "8", "-target", "8",
+        "-classpath", ANDROID_JAR,
         "-d", os.path.join(CLEAN, "test_cls"),
-        *sorted(glob.glob(os.path.join(CLEAN, "test_shims", "android", "graphics", "*.java"))),
+        *collect_files(os.path.join(CLEAN, "test_shims"), ".java"),
     ])
     run([
         "javac", "-source", "8", "-target", "8",

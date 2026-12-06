@@ -1,45 +1,45 @@
 package com.bramsgboard.mod;
 
-import android.R;
-import android.animation.LayoutTransition;
+import android.app.Dialog;
 import android.content.Context;
-import android.content.Intent;
 import android.content.SharedPreferences;
-import android.content.res.ColorStateList;
 import android.graphics.Canvas;
 import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.RadialGradient;
+import android.graphics.RectF;
 import android.graphics.Shader;
+import android.graphics.SweepGradient;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Process;
 import android.os.SystemClock;
-import android.util.TypedValue;
+import android.util.DisplayMetrics;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
-import android.widget.CompoundButton;
+import android.view.Window;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
-import android.widget.SeekBar;
-import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
-import android.graphics.RectF;
-import android.graphics.SweepGradient;
 import com.liquidglass.kb.LiquidBridge;
 import com.liquidglass.kb.Prefs;
+import java.util.LinkedHashMap;
+import java.util.Locale;
+import java.util.Map;
 
 /**
- * Verbatim LiquidGboard 18.6.3 (v1.02) Appearance Settings UI mounted when the user selects
- * "Liquid" in Tab 1 ("Giao diện"). Reads & writes com.liquidglass.kb.Prefs ("liquid_glass")
- * directly so the real com.liquidglass.kb engine renders the keyboard identically to LiquidGboard!
+ * Unified Apple HIG Appearance Settings for the Liquid Glass engine in Tab 1 ("Giao diện").
+ * Uses the exact same AppleHigUi Inset Grouped design language as all other GBrams tabs,
+ * pins a full 4/5-row interactive Liquid Glass keyboard preview at the top, and provides a
+ * native Apple HIG sub-page for long-press quick-edit key mappings (zero external Activities).
  */
 public final class LiquidThemesUi {
     private static final int MATCH = -1;
     private static final int WRAP = -2;
 
-    /** Exact 8 fine-tune sliders from com.liquidglass.kb.SettingsActivity (LiquidGboard 18.6.3 v1.02). */
+    /** Exact 8 fine-tune sliders from com.liquidglass.kb.Prefs. */
     public static final String[] GLASS_SLIDERS = {
         Prefs.REFRACTION,
         Prefs.THICKNESS,
@@ -51,9 +51,20 @@ public final class LiquidThemesUi {
         Prefs.JELLY
     };
 
+    private static final String DEFAULT_LONG_EDIT_MAP = "a=1,c=4,x=3,v=5,z=2,y=6";
+    private static final String[] ACTION_NAMES_VI = {
+        "Không gán",
+        "Chọn tất cả (Select All)",
+        "Hoàn tác (Undo)",
+        "Cắt (Cut)",
+        "Sao chép (Copy)",
+        "Dán (Paste)",
+        "Làm lại (Redo)"
+    };
+
     private LiquidThemesUi() {}
 
-    /** Exact default values matching com.liquidglass.kb.Prefs.defInt(String) in LiquidGboard 18.6.3. */
+    /** Exact default values matching com.liquidglass.kb.Prefs.defInt(String). */
     public static int defaultSliderValue(String key) {
         if (Prefs.REFRACTION.equals(key)) return 70;
         if (Prefs.THICKNESS.equals(key)) return 53;
@@ -68,106 +79,127 @@ public final class LiquidThemesUi {
         return 50;
     }
 
-    /** Creates LiquidGboard 18.6.3's animated 5-blob backdrop so live glass keys refract real colors. */
+    /** Creates animated 5-blob backdrop so live glass keys refract real colors. */
     public static LiquidBlobBackdrop createBlobBackdrop(Context ctx, boolean dark) {
         int baseBg = dark ? 0xFF0B0D12 : 0xFFF1F3F7;
         return new LiquidBlobBackdrop(ctx, dark, baseBg);
     }
 
     public static void populateLiquidTab(final BramsSettingsActivity act, final LinearLayout host) {
+        populateLiquidTab(act, host, act.prepareStickyTop());
+    }
+
+    public static Runnable populateLiquidTab(
+            final BramsSettingsActivity act, final LinearLayout host, final LinearLayout sticky) {
         final Context ctx = act;
-        final boolean dark = act.dark;
-        final float dp = act.dp;
+        final AppleHigUi.HigPalette p = act.hig;
+        final boolean dark = p.dark;
+        final float dp = p.dp;
         final SharedPreferences sp = Prefs.get(ctx);
 
-        // Exact LiquidGboard 18.6.3 v1.02 color tokens (from com.liquidglass.kb.SettingsActivity)
-        final int fg = dark ? 0xFFF2F3F7 : 0xFF15161C;
-        final int sub = dark ? 0xB3F2F3F7 : 0xB315161C;
-        final int cardFill = dark ? 0x551D2027 : 0x81FFFFFF;
-        final int fill = dark ? 0x33FFFFFF : 0x14000000;
-        final int accent = 0xFF3F7FFF;
+        // 0. Pinned Full-Keyboard Interactive Liquid Glass Preview in Sticky Top Dock
+        LinearLayout previewOuter = new LinearLayout(ctx);
+        previewOuter.setOrientation(LinearLayout.VERTICAL);
+        previewOuter.setPadding(p.px(16f), p.px(2f), p.px(16f), p.px(8f));
 
-        // 1. Hero Header Banner (LiquidGboard 18.6.3 v1.02)
-        LinearLayout heroRow = new LinearLayout(ctx);
-        heroRow.setOrientation(LinearLayout.HORIZONTAL);
-        heroRow.setGravity(Gravity.CENTER_VERTICAL);
-        heroRow.setPadding(Math.round(dp * 4f), Math.round(dp * 8f), Math.round(dp * 4f), Math.round(dp * 2f));
+        LinearLayout previewCard = AppleHigUi.createInsetCard(p);
+        previewCard.setPadding(p.px(8f), p.px(8f), p.px(8f), p.px(7f));
+        final LiquidGlassRgbPreviewView preview = new LiquidGlassRgbPreviewView(ctx, dark, dp);
+        final int initH = p.px(GBramsEnginePrefs.getBool(ctx, GBramsEnginePrefs.KEY_NUMBER_ROW, false) ? 190f : 168f);
+        previewCard.addView(preview, new LinearLayout.LayoutParams(MATCH, initH));
 
-        LinearLayout heroTextCol = new LinearLayout(ctx);
-        heroTextCol.setOrientation(LinearLayout.VERTICAL);
+        final TextView previewMeta = AppleHigUi.label(ctx, "", 11.5f, p.secondaryLabel, 0);
+        previewMeta.setSingleLine(true);
+        previewMeta.setGravity(Gravity.CENTER);
+        previewMeta.setPadding(0, p.px(6f), 0, p.px(1f));
+        previewCard.addView(previewMeta, new LinearLayout.LayoutParams(MATCH, WRAP));
+        previewOuter.addView(previewCard, new LinearLayout.LayoutParams(MATCH, WRAP));
+        sticky.addView(previewOuter, new LinearLayout.LayoutParams(MATCH, WRAP));
 
-        LinearLayout titleLine = new LinearLayout(ctx);
-        titleLine.setOrientation(LinearLayout.HORIZONTAL);
-        titleLine.setGravity(Gravity.CENTER_VERTICAL);
-        titleLine.addView(liqLabel(ctx, "LiquidGboard", 22, fg, true));
+        View sep = new View(ctx);
+        sep.setBackgroundColor(p.separator);
+        sticky.addView(sep, new LinearLayout.LayoutParams(MATCH, Math.max(1, Math.round(dp * 0.55f))));
 
-        TextView badge = liqLabel(ctx, "18.6.3 · v1.02", 11, accent, true);
-        GradientDrawable badgeBg = new GradientDrawable();
-        badgeBg.setCornerRadius(dp * 10f);
-        badgeBg.setColor((accent & 0x00FFFFFF) | 0x26000000);
-        badge.setBackground(badgeBg);
-        badge.setPadding(Math.round(dp * 8f), Math.round(dp * 2f), Math.round(dp * 8f), Math.round(dp * 2f));
-        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(WRAP, WRAP);
-        blp.leftMargin = Math.round(dp * 8f);
-        titleLine.addView(badge, blp);
-        heroTextCol.addView(titleLine);
+        final Runnable syncPreview = new Runnable() {
+            @Override
+            public void run() {
+                act.setLiquidBackdropActive(true);
+                int wantH = p.px(GBramsEnginePrefs.getBool(ctx, GBramsEnginePrefs.KEY_NUMBER_ROW, false) ? 190f : 168f);
+                if (preview.getLayoutParams() != null && preview.getLayoutParams().height != wantH) {
+                    preview.getLayoutParams().height = wantH;
+                    preview.requestLayout();
+                }
+                String rm = BramsEffects.getRgbMode(ctx);
+                String rmLabel = BramsEffects.RGB_LABELS_VI[BramsEffects.rgbModeIndex(rm)];
+                previewMeta.setText("Xem trước bàn phím đầy đủ  ·  Kính lỏng  ·  RGB: " + rmLabel);
+                preview.wakePreview();
+            }
+        };
+        syncPreview.run();
 
-        TextView heroSub = liqLabel(ctx, "Engine kính lỏng nguyên bản — bàn phím, phím và cửa sổ nổi trở thành thấu kính thật", 13, sub, false);
-        heroSub.setPadding(0, Math.round(dp * 2f), 0, 0);
-        heroTextCol.addView(heroSub);
-        heroRow.addView(heroTextCol, new LinearLayout.LayoutParams(0, WRAP, 1f));
-        host.addView(heroRow, new LinearLayout.LayoutParams(MATCH, WRAP));
+        // 1. HIỆU ỨNG KÍNH LỎNG (Apple HIG Inset Grouped Card)
+        AppleHigUi.addSectionHeader(p, host, "Hiệu ứng kính lỏng");
+        LinearLayout lookCard = AppleHigUi.createInsetCard(p);
 
-        // 2. "Giao diện" ("Look") — Exact LiquidGboard 18.6.3 Appearance Card & 8 Fine-Tune Sliders
-        addSectionTitle(ctx, host, "Giao diện kính lỏng", sub, dp);
-        LinearLayout lookCard = createGlassCard(ctx, dp);
-
-        addToggle(ctx, lookCard, sp, Prefs.GLASS_ON,
+        AppleHigUi.addSwitchRow(
+                p, lookCard, AppleHigUi.IOS_BLUE, AppleHigUi.ICON_PALETTE,
                 "Bàn phím kính lỏng",
-                "Bàn phím, phím và cửa sổ nổi trở thành kính",
-                fg, sub, accent, dark, dp,
-                new ToggleHook() {
+                "Khung bàn phím, nắp phím và cửa sổ nổi trở thành thấu kính trong suốt",
+                Prefs.b(ctx, Prefs.GLASS_ON),
+                new AppleHigUi.ToggleListener() {
                     @Override
-                    public void onChanged(boolean checked) {
+                    public void onToggle(boolean checked) {
+                        if (sp != null) sp.edit().putBoolean(Prefs.GLASS_ON, checked).apply();
                         BramsThemes.setLiquidGlassToggleSaved(ctx, checked);
+                        syncPreview.run();
                     }
                 });
 
         boolean honorAvail = LiquidBridge.isHonorAvailable();
         if (honorAvail) {
-            addToggle(ctx, lookCard, sp, Prefs.FOLLOW_SYSTEM,
-                    "Theo độ trong suốt của hệ thống",
-                    "Cùng thanh trượt và lựa chọn lỏng / mờ như Cài đặt › Màn hình › Độ trong suốt. Hiện tại: "
-                            + LiquidBridge.describeSystemGlass(ctx),
-                    fg, sub, accent, dark, dp, null);
-            addToggle(ctx, lookCard, sp, Prefs.ADAPT_COLOR,
+            AppleHigUi.addSwitchRow(
+                    p, lookCard, AppleHigUi.IOS_TEAL, AppleHigUi.ICON_SUN,
+                    "Theo độ trong suốt hệ thống",
+                    "Hiện tại: " + LiquidBridge.describeSystemGlass(ctx),
+                    Prefs.b(ctx, Prefs.FOLLOW_SYSTEM),
+                    liqToggle(sp, Prefs.FOLLOW_SYSTEM, syncPreview));
+            AppleHigUi.addSwitchRow(
+                    p, lookCard, AppleHigUi.IOS_INDIGO, AppleHigUi.ICON_FONT,
                     "Nhãn phím thích ứng",
-                    "Chữ đen trên ứng dụng sáng, chữ trắng trên ứng dụng tối",
-                    fg, sub, accent, dark, dp, null);
-            addToggle(ctx, lookCard, sp, Prefs.WINDOW_BLUR,
-                    "Làm mờ cửa sổ",
-                    "Làm mờ thật phía sau toàn bộ bàn phím, theo hình dạng của kính",
-                    fg, sub, accent, dark, dp, null);
+                    "Tự đổi chữ sáng / tối theo nền ứng dụng phía sau",
+                    Prefs.b(ctx, Prefs.ADAPT_COLOR),
+                    liqToggle(sp, Prefs.ADAPT_COLOR, syncPreview));
+            AppleHigUi.addSwitchRow(
+                    p, lookCard, AppleHigUi.IOS_CYAN, AppleHigUi.ICON_SPARKLE,
+                    "Làm mờ cửa sổ nền",
+                    "Làm mờ nền phía sau theo đường viền kính",
+                    Prefs.b(ctx, Prefs.WINDOW_BLUR),
+                    liqToggle(sp, Prefs.WINDOW_BLUR, syncPreview));
         }
 
-        addToggle(ctx, lookCard, sp, Prefs.KEY_GLASS,
-                "Phím kính",
-                "Mỗi phím là một thấu kính riêng",
-                fg, sub, accent, dark, dp, null);
+        AppleHigUi.addSwitchRow(
+                p, lookCard, AppleHigUi.IOS_CYAN, AppleHigUi.ICON_KEYBOARD,
+                "Phím kính nổi",
+                "Mỗi nắp phím là một thấu kính khúc xạ độc lập",
+                Prefs.b(ctx, Prefs.KEY_GLASS),
+                liqToggle(sp, Prefs.KEY_GLASS, syncPreview));
 
-        addToggle(ctx, lookCard, sp, Prefs.POPUP_GLASS,
-                "Cửa sổ nổi kính",
-                "Xem trước phím và bộ chọn dấu",
-                fg, sub, accent, dark, dp, null);
+        AppleHigUi.addSwitchRow(
+                p, lookCard, AppleHigUi.IOS_PURPLE, AppleHigUi.ICON_SPARKLE,
+                "Cửa sổ nổi bằng kính",
+                "Áp dụng hiệu ứng kính cho popup phím nhấn và bảng chọn dấu",
+                Prefs.b(ctx, Prefs.POPUP_GLASS),
+                liqToggle(sp, Prefs.POPUP_GLASS, syncPreview));
 
         if (honorAvail || Prefs.b(ctx, Prefs.UNIVERSAL)) {
-            addToggle(ctx, lookCard, sp, Prefs.UNIVERSAL,
-                    "Xem trước kính phổ quát",
-                    "Giao diện LiquidGboard trên điện thoại không có MagicOS 11. Khởi động lại bàn phím",
-                    fg, sub, accent, dark, dp,
-                    new ToggleHook() {
+            AppleHigUi.addSwitchRow(
+                    p, lookCard, AppleHigUi.IOS_ORANGE, AppleHigUi.ICON_MAGIC,
+                    "Tương thích kính phổ quát",
+                    "Dành cho thiết bị ngoài MagicOS (tự khởi động lại tiến trình bàn phím)",
+                    Prefs.b(ctx, Prefs.UNIVERSAL),
+                    new AppleHigUi.ToggleListener() {
                         @Override
-                        public void onChanged(boolean checked) {
+                        public void onToggle(boolean checked) {
                             if (sp != null) sp.edit().putBoolean(Prefs.UNIVERSAL, checked).commit();
                             host.postDelayed(new Runnable() {
                                 @Override
@@ -179,90 +211,159 @@ public final class LiquidThemesUi {
                     });
         }
 
-        attachFineTuneSection(ctx, lookCard, sp, fg, sub, fill, accent, dark, dp);
-        mountGlassCard(host, lookCard, cardFill, dark, dp);
-
-        // 3. ĐÈN LED RGB & ÁNH SÁNG MẶT KÍNH (Full 13 RGB Modes + Color + Speed + Backlight + Press Glow!)
-        addSectionTitle(ctx, host, "Đèn LED RGB & Ánh sáng mặt kính", sub, dp);
-        attachLiquidRgbLightingCard(act, host, fg, sub, fill, cardFill, accent, dark, dp);
-
-        // 4. Liquid Keyboard Surface Extras ("Gõ phím" card from LiquidGboard 18.6.3)
-        addSectionTitle(ctx, host, "Tiện ích mặt kính", sub, dp);
-        LinearLayout extraCard = createGlassCard(ctx, dp);
-        addToggle(ctx, extraCard, sp, Prefs.HIDE_SPACE_LABEL,
-                "Thanh dấu cách gọn",
-                "Ẩn tên ngôn ngữ trên phím cách",
-                fg, sub, accent, dark, dp, null);
-        addToggle(ctx, extraCard, sp, Prefs.SMART_CLIP,
-                "Chip khay nhớ tạm thông minh",
-                "Mã, số và liên kết đã sao chép nổi lên thành một chip kính để dán",
-                fg, sub, accent, dark, dp, null);
-        addToggle(ctx, extraCard, sp, Prefs.SWIPE_DISMISS,
-                "Vuốt xuống để ẩn",
-                "Vuốt xuống trên thanh gợi ý để ẩn bàn phím",
-                fg, sub, accent, dark, dp, null);
-        addToggle(ctx, extraCard, sp, Prefs.LONG_EDIT,
-                "Phím tắt khi nhấn giữ (A/C/X/V/Z/Y)",
-                "Giữ phím chữ để chọn tất cả, sao chép, cắt, dán, hoàn tác, làm lại",
-                fg, sub, accent, dark, dp, null);
-        addActionRow(ctx, extraCard,
-                "Tuỳ chỉnh sơ đồ phím tắt nhấn giữ",
-                "Đổi phím gán cho từng thao tác chỉnh sửa nhanh",
-                "›", fg, sub, dark, dp,
-                new View.OnClickListener() {
+        AppleHigUi.addNavigationRow(
+                p, lookCard, AppleHigUi.IOS_INDIGO, AppleHigUi.ICON_SLIDERS,
+                "Tinh chỉnh thông số thấu kính",
+                "Khúc xạ, độ dày, tán sắc, độ mờ sương, màu nhuộm & độ lún",
+                "8 thanh trượt",
+                new Runnable() {
                     @Override
-                    public void onClick(View v) {
-                        try {
-                            Intent it = new Intent(ctx, com.liquidglass.kb.SettingsActivity.class);
-                            it.putExtra("section", "longedit");
-                            ctx.startActivity(it);
-                        } catch (Throwable ignore) {}
+                    public void run() {
+                        act.openSubPage("Giao diện", "Tinh chỉnh thấu kính", new BramsSettingsActivity.SubPageBuilder() {
+                            @Override
+                            public void populate(BramsSettingsActivity a, LinearLayout subHost) {
+                                populateFineTuneGlassSubPage(a, subHost);
+                            }
+                        });
                     }
                 });
-        mountGlassCard(host, extraCard, cardFill, dark, dp);
-    }
 
-    private interface ToggleHook {
-        void onChanged(boolean checked);
-    }
+        AppleHigUi.mountInsetCard(p, host, lookCard);
 
-    private static void attachFineTuneSection(
-            final Context ctx, final LinearLayout parentCard, final SharedPreferences sp,
-            int fg, int sub, int fill, int accent, boolean dark, float dp) {
-        final LinearLayout drawer = new LinearLayout(ctx);
-        drawer.setOrientation(LinearLayout.VERTICAL);
-        drawer.setVisibility(View.GONE);
+        // 2. ĐÈN LED RGB & ÁNH SÁNG MẶT KÍNH (Unified Apple HIG Card)
+        AppleHigUi.addSectionHeader(p, host, "Đèn LED RGB & Ánh sáng mặt kính");
+        attachLiquidRgbLightingCard(act, p, host, syncPreview);
 
-        final TextView[] chevHolder = new TextView[1];
-        LinearLayout headerRow = addActionRow(ctx, parentCard,
-                "Tinh chỉnh kính",
-                "Khúc xạ, độ dày, độ mờ sương, màu nhuộm và hơn thế",
-                "⌄", fg, sub, dark, dp, null);
-        chevHolder[0] = (TextView) headerRow.getTag();
-        headerRow.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                boolean expand = drawer.getVisibility() != View.VISIBLE;
-                drawer.setVisibility(expand ? View.VISIBLE : View.GONE);
-                if (chevHolder[0] != null) {
-                    chevHolder[0].animate().rotation(expand ? 180f : 0f).setDuration(200L).start();
-                }
-            }
-        });
+        // 3. TIỆN ÍCH MẶT KÍNH & PHÍM TẮT NHẤN GIỮ (Unified Apple HIG Card)
+        AppleHigUi.addSectionHeader(p, host, "Tiện ích mặt kính");
+        LinearLayout extraCard = AppleHigUi.createInsetCard(p);
 
-        addSlider(ctx, drawer, sp, Prefs.REFRACTION, "Khúc xạ", "Độ mạnh mà phím bẻ cong hình ảnh phía sau", fg, sub, fill, accent, dark, dp);
-        addSlider(ctx, drawer, sp, Prefs.THICKNESS, "Độ dày", null, fg, sub, fill, accent, dark, dp);
-        addSlider(ctx, drawer, sp, Prefs.DEPTH, "Độ sâu", null, fg, sub, fill, accent, dark, dp);
-        addSlider(ctx, drawer, sp, Prefs.DISPERSION, "Tán sắc", "Viền cầu vồng ở mép", fg, sub, fill, accent, dark, dp);
-        addSlider(ctx, drawer, sp, Prefs.FROST, "Độ mờ sương", "Độ mờ của ứng dụng phía sau", fg, sub, fill, accent, dark, dp);
-        addSlider(ctx, drawer, sp, Prefs.TINT, "Màu nhuộm", "Làm kính tối hoặc sáng hơn để chữ luôn dễ đọc", fg, sub, fill, accent, dark, dp);
-        addSlider(ctx, drawer, sp, Prefs.EDGE, "Ánh sáng viền", null, fg, sub, fill, accent, dark, dp);
-        addSlider(ctx, drawer, sp, Prefs.JELLY, "Độ lún khi nhấn", "Phím lún sâu bao nhiêu khi bạn nhấn", fg, sub, fill, accent, dark, dp);
+        AppleHigUi.addSwitchRow(
+                p, extraCard, AppleHigUi.IOS_GRAY, AppleHigUi.ICON_KEYBOARD,
+                "Thanh dấu cách gọn",
+                "Ẩn nhãn tên ngôn ngữ trên phím cách",
+                Prefs.b(ctx, Prefs.HIDE_SPACE_LABEL),
+                liqToggle(sp, Prefs.HIDE_SPACE_LABEL, syncPreview));
 
-        addActionRow(ctx, drawer, "Đặt lại kính về mặc định", null, "›", fg, sub, dark, dp,
-                new View.OnClickListener() {
+        AppleHigUi.addSwitchRow(
+                p, extraCard, AppleHigUi.IOS_ORANGE, AppleHigUi.ICON_CLIPBOARD,
+                "Chip khay nhớ tạm thông minh",
+                "Hiện nhanh mã OTP, số hoặc liên kết vừa sao chép trên thanh gợi ý",
+                Prefs.b(ctx, Prefs.SMART_CLIP),
+                liqToggle(sp, Prefs.SMART_CLIP, null));
+
+        AppleHigUi.addSwitchRow(
+                p, extraCard, AppleHigUi.IOS_TEAL, AppleHigUi.ICON_SPRING,
+                "Vuốt xuống để ẩn bàn phím",
+                "Vuốt xuống từ thanh gợi ý để đóng bàn phím nhanh",
+                Prefs.b(ctx, Prefs.SWIPE_DISMISS),
+                liqToggle(sp, Prefs.SWIPE_DISMISS, null));
+
+        AppleHigUi.addSwitchRow(
+                p, extraCard, AppleHigUi.IOS_BLUE, AppleHigUi.ICON_HAND_TAP,
+                "Phím tắt nhấn giữ (A/C/X/V/Z/Y)",
+                "Nhấn giữ phím chữ để Chọn hết, Sao chép, Cắt, Dán, Hoàn tác, Làm lại",
+                Prefs.b(ctx, Prefs.LONG_EDIT),
+                liqToggle(sp, Prefs.LONG_EDIT, null));
+
+        AppleHigUi.addNavigationRow(
+                p, extraCard, AppleHigUi.IOS_PURPLE, AppleHigUi.ICON_SLIDERS,
+                "Sơ đồ phím tắt nhấn giữ",
+                "Tuỳ chỉnh phím chữ gán cho từng thao tác chỉnh sửa",
+                "Tuỳ chỉnh",
+                new Runnable() {
                     @Override
-                    public void onClick(View v) {
+                    public void run() {
+                        act.openSubPage("Giao diện", "Sơ đồ phím nhấn giữ", new BramsSettingsActivity.SubPageBuilder() {
+                            @Override
+                            public void populate(BramsSettingsActivity a, LinearLayout subHost) {
+                                populateLongEditSubPage(a, subHost);
+                            }
+                        });
+                    }
+                });
+
+        AppleHigUi.mountInsetCard(p, host, extraCard);
+        return syncPreview;
+    }
+
+    private static AppleHigUi.ToggleListener liqToggle(
+            final SharedPreferences sp, final String key, final Runnable after) {
+        return new AppleHigUi.ToggleListener() {
+            @Override
+            public void onToggle(boolean checked) {
+                if (sp != null) sp.edit().putBoolean(key, checked).apply();
+                if (after != null) after.run();
+            }
+        };
+    }
+
+    public static void populateFineTuneGlassSubPage(final BramsSettingsActivity act, final LinearLayout host) {
+        final Context ctx = act;
+        final AppleHigUi.HigPalette p = act.hig;
+        final SharedPreferences sp = Prefs.get(ctx);
+
+        LinearLayout sticky = act.prepareStickyTop();
+        LinearLayout previewWrap = new LinearLayout(ctx);
+        previewWrap.setOrientation(LinearLayout.VERTICAL);
+        previewWrap.setPadding(p.px(16f), p.px(2f), p.px(16f), p.px(8f));
+        LinearLayout previewCard = AppleHigUi.createInsetCard(p);
+        previewCard.setPadding(p.px(8f), p.px(8f), p.px(8f), p.px(8f));
+        final LiquidGlassRgbPreviewView preview = new LiquidGlassRgbPreviewView(ctx, p.dark, p.dp);
+        int hPx = p.px(GBramsEnginePrefs.getBool(ctx, GBramsEnginePrefs.KEY_NUMBER_ROW, false) ? 190f : 168f);
+        previewCard.addView(preview, new LinearLayout.LayoutParams(MATCH, hPx));
+        previewWrap.addView(previewCard, new LinearLayout.LayoutParams(MATCH, WRAP));
+        sticky.addView(previewWrap, new LinearLayout.LayoutParams(MATCH, WRAP));
+
+        AppleHigUi.addSectionHeader(p, host, "Quang học & Bề mặt kính");
+        final LinearLayout card = AppleHigUi.createInsetCard(p);
+
+        final String[][] sliderDefs = {
+            {Prefs.REFRACTION, "Khúc xạ thấu kính"},
+            {Prefs.THICKNESS, "Độ dày mặt kính"},
+            {Prefs.DEPTH, "Độ sâu 3D"},
+            {Prefs.DISPERSION, "Tán sắc cầu vồng ở viền"},
+            {Prefs.FROST, "Độ mờ sương (Frost)"},
+            {Prefs.TINT, "Độ đậm màu nhuộm"},
+            {Prefs.EDGE, "Ánh sáng viền phím"},
+            {Prefs.JELLY, "Độ lún đàn hồi khi nhấn"}
+        };
+
+        for (int i = 0; i < sliderDefs.length; i++) {
+            final String key = sliderDefs[i][0];
+            String title = sliderDefs[i][1];
+            int initVal = sp != null ? sp.getInt(key, defaultSliderValue(key)) : defaultSliderValue(key);
+            AppleHigUi.addSliderRow(
+                    p, card, AppleHigUi.IOS_BLUE, AppleHigUi.ICON_SLIDERS,
+                    title, "%", 0, 100, initVal, null,
+                    new AppleHigUi.SliderListener() {
+                        @Override
+                        public void onProgress(int value, boolean fromUser) {
+                            if (fromUser && sp != null) {
+                                sp.edit().putInt(key, value).apply();
+                                preview.wakePreview();
+                            }
+                        }
+
+                        @Override
+                        public void onStop(int value) {
+                            if (sp != null) sp.edit().putInt(key, value).apply();
+                            preview.wakePreview();
+                        }
+                    });
+        }
+        AppleHigUi.mountInsetCard(p, host, card);
+
+        AppleHigUi.addSectionHeader(p, host, "Khôi phục mặc định");
+        LinearLayout resetCard = AppleHigUi.createInsetCard(p);
+        AppleHigUi.addNavigationRow(
+                p, resetCard, AppleHigUi.IOS_RED, AppleHigUi.ICON_SPARKLE,
+                "Đặt lại thông số kính về mặc định",
+                "Khôi phục toàn bộ 8 thanh trượt quang học về mức chuẩn",
+                "Đặt lại",
+                new Runnable() {
+                    @Override
+                    public void run() {
                         if (sp != null) {
                             SharedPreferences.Editor ed = sp.edit();
                             for (int i = 0; i < GLASS_SLIDERS.length; i++) {
@@ -270,237 +371,299 @@ public final class LiquidThemesUi {
                             }
                             ed.apply();
                         }
-                        for (int i = 0; i < drawer.getChildCount(); i++) {
-                            Object tag = drawer.getChildAt(i).getTag();
-                            if (tag instanceof SeekBar) {
-                                SeekBar sb = (SeekBar) tag;
-                                String key = (String) sb.getTag();
-                                sb.setProgress(defaultSliderValue(key));
+                        Toast.makeText(ctx, "Đã đặt lại thông số kính về mặc định", Toast.LENGTH_SHORT).show();
+                        act.openSubPage("Giao diện", "Tinh chỉnh thấu kính", new BramsSettingsActivity.SubPageBuilder() {
+                            @Override
+                            public void populate(BramsSettingsActivity a, LinearLayout subHost) {
+                                populateFineTuneGlassSubPage(a, subHost);
                             }
-                        }
-                        Toast.makeText(ctx, "Đã đặt lại kính về mặc định", Toast.LENGTH_SHORT).show();
+                        });
                     }
                 });
-
-        parentCard.addView(drawer, new LinearLayout.LayoutParams(MATCH, WRAP));
-        parentCard.setLayoutTransition(new LayoutTransition());
+        AppleHigUi.mountInsetCard(p, host, resetCard);
     }
 
-    private static TextView liqLabel(Context ctx, String text, int spSize, int color, boolean medium) {
-        TextView tv = new TextView(ctx);
-        tv.setText(text);
-        tv.setTextSize(spSize);
-        tv.setTextColor(color);
-        if (medium) {
-            tv.setTypeface(AppleHigUi.cachedTypeface(1));
+    public static LinkedHashMap<Character, Integer> parseLongEditMap(String raw) {
+        String src = (raw != null && !raw.trim().isEmpty()) ? raw.trim() : DEFAULT_LONG_EDIT_MAP;
+        LinkedHashMap<Character, Integer> out = new LinkedHashMap<Character, Integer>();
+        String[] parts = src.split(",");
+        for (int i = 0; i < parts.length; i++) {
+            String item = parts[i].trim();
+            int eq = item.indexOf('=');
+            if (eq != 1 || eq + 1 >= item.length()) continue;
+            char ch = Character.toLowerCase(item.charAt(0));
+            if (ch < 'a' || ch > 'z') continue;
+            try {
+                int actId = Integer.parseInt(item.substring(eq + 1).trim());
+                if (actId >= 1 && actId <= 6) {
+                    out.put(Character.valueOf(ch), Integer.valueOf(actId));
+                }
+            } catch (NumberFormatException ignore) {}
         }
-        return tv;
+        return out;
     }
 
-    private static void addSectionTitle(Context ctx, LinearLayout host, String title, int subCol, float dp) {
-        TextView tv = liqLabel(ctx, title, 14, subCol, true);
-        tv.setLetterSpacing(0.02f);
-        tv.setPadding(Math.round(dp * 12f), Math.round(dp * 18f), 0, Math.round(dp * 8f));
-        host.addView(tv, new LinearLayout.LayoutParams(MATCH, WRAP));
+    public static String encodeLongEditMap(Map<Character, Integer> map) {
+        if (map == null || map.isEmpty()) return "";
+        StringBuilder sb = new StringBuilder();
+        for (Map.Entry<Character, Integer> e : map.entrySet()) {
+            char ch = Character.toLowerCase(e.getKey().charValue());
+            int v = e.getValue() != null ? e.getValue().intValue() : 0;
+            if (ch >= 'a' && ch <= 'z' && v >= 1 && v <= 6) {
+                if (sb.length() > 0) sb.append(',');
+                sb.append(ch).append('=').append(v);
+            }
+        }
+        return sb.toString();
     }
 
-    private static LinearLayout createGlassCard(Context ctx, float dp) {
-        LinearLayout card = new LinearLayout(ctx);
+    public static void populateLongEditSubPage(final BramsSettingsActivity act, final LinearLayout host) {
+        final Context ctx = act;
+        final AppleHigUi.HigPalette p = act.hig;
+        final SharedPreferences sp = Prefs.get(ctx);
+
+        AppleHigUi.addSectionHeader(p, host, "Cấu hình chung");
+        LinearLayout topCard = AppleHigUi.createInsetCard(p);
+        AppleHigUi.addSwitchRow(
+                p, topCard, AppleHigUi.IOS_BLUE, AppleHigUi.ICON_HAND_TAP,
+                "Bật phím tắt nhấn giữ",
+                "Hiện thao tác chỉnh sửa nhanh khi nhấn giữ trên phím chữ đã gán",
+                Prefs.b(ctx, Prefs.LONG_EDIT),
+                liqToggle(sp, Prefs.LONG_EDIT, null));
+        AppleHigUi.addSwitchRow(
+                p, topCard, AppleHigUi.IOS_INDIGO, AppleHigUi.ICON_SLIDERS,
+                "Ưu tiên đặt ở vị trí đầu popup",
+                "Đặt nút thao tác lên trước các ký tự dấu phụ khi nhấn giữ",
+                sp != null && sp.getBoolean(Prefs.LONG_EDIT_FIRST, false),
+                liqToggle(sp, Prefs.LONG_EDIT_FIRST, null));
+        AppleHigUi.mountInsetCard(p, host, topCard);
+
+        AppleHigUi.addSectionHeader(p, host, "Sơ đồ phím chữ đang gán");
+        final LinearLayout mapCard = AppleHigUi.createInsetCard(p);
+        AppleHigUi.mountInsetCard(p, host, mapCard);
+
+        final Runnable[] rebuildRef = new Runnable[1];
+        rebuildRef[0] = new Runnable() {
+            @Override
+            public void run() {
+                mapCard.removeAllViews();
+                String raw = sp != null ? sp.getString(Prefs.LONG_EDIT_MAP, DEFAULT_LONG_EDIT_MAP) : DEFAULT_LONG_EDIT_MAP;
+                final LinkedHashMap<Character, Integer> current = parseLongEditMap(raw);
+                for (Map.Entry<Character, Integer> entry : current.entrySet()) {
+                    final char keyChar = entry.getKey().charValue();
+                    final int actIdx = entry.getValue().intValue();
+                    String actLabel = (actIdx >= 1 && actIdx < ACTION_NAMES_VI.length) ? ACTION_NAMES_VI[actIdx] : "";
+                    AppleHigUi.addNavigationRow(
+                            p, mapCard, AppleHigUi.IOS_PURPLE, AppleHigUi.ICON_KEYBOARD,
+                            "Phím " + Character.toUpperCase(keyChar),
+                            actLabel,
+                            "Đổi",
+                            new Runnable() {
+                                @Override
+                                public void run() {
+                                    showLongEditActionPicker(act, sp, current, keyChar, rebuildRef[0]);
+                                }
+                            });
+                }
+            }
+        };
+        rebuildRef[0].run();
+
+        AppleHigUi.addSectionHeader(p, host, "Quản lý sơ đồ");
+        LinearLayout manageCard = AppleHigUi.createInsetCard(p);
+        AppleHigUi.addNavigationRow(
+                p, manageCard, AppleHigUi.IOS_GREEN, AppleHigUi.ICON_SPARKLE,
+                "Gán thêm phím chữ khác (A–Z)",
+                "Chọn một phím chữ bất kỳ để gán thao tác chỉnh sửa",
+                "Thêm",
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        String raw = sp != null ? sp.getString(Prefs.LONG_EDIT_MAP, DEFAULT_LONG_EDIT_MAP) : DEFAULT_LONG_EDIT_MAP;
+                        showLongEditLetterPicker(act, sp, parseLongEditMap(raw), rebuildRef[0]);
+                    }
+                });
+        AppleHigUi.addNavigationRow(
+                p, manageCard, AppleHigUi.IOS_RED, AppleHigUi.ICON_BOOK,
+                "Khôi phục sơ đồ chuẩn (A/C/X/V/Z/Y)",
+                "A Chọn hết · C Sao chép · X Cắt · V Dán · Z Hoàn tác · Y Làm lại",
+                "Mặc định",
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        if (sp != null) {
+                            sp.edit().putString(Prefs.LONG_EDIT_MAP, DEFAULT_LONG_EDIT_MAP).apply();
+                        }
+                        rebuildRef[0].run();
+                        Toast.makeText(ctx, "Đã khôi phục sơ đồ A/C/X/V/Z/Y mặc định", Toast.LENGTH_SHORT).show();
+                    }
+                });
+        AppleHigUi.mountInsetCard(p, host, manageCard);
+    }
+
+    private static void showLongEditLetterPicker(
+            final BramsSettingsActivity act,
+            final SharedPreferences sp,
+            final LinkedHashMap<Character, Integer> current,
+            final Runnable onSaved) {
+        if (act == null || act.isFinishing()) return;
+        final AppleHigUi.HigPalette p = act.hig;
+        final Dialog dlg = new Dialog(act);
+        dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        dlg.setCanceledOnTouchOutside(true);
+
+        DisplayMetrics dm = act.getResources().getDisplayMetrics();
+        int targetW = GBramsUpdater.computePopupWidthPx(dm.widthPixels, p.dp, 1.0f);
+
+        LinearLayout card = new LinearLayout(act);
         card.setOrientation(LinearLayout.VERTICAL);
-        int p16 = Math.round(dp * 16f);
-        card.setPadding(p16, Math.round(dp * 6f), p16, Math.round(dp * 6f));
-        return card;
+        card.setPadding(p.px(18f), p.px(18f), p.px(18f), p.px(14f));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(p.dp * 20f);
+        bg.setColor(p.dark ? 0xFF1E1E22 : 0xFFFFFFFF);
+        bg.setStroke(Math.max(1, Math.round(p.dp * 0.7f)), p.separator);
+        card.setBackground(bg);
+
+        card.addView(AppleHigUi.label(act, "Chọn phím chữ cần gán", 17f, p.label, 1));
+        TextView sub = AppleHigUi.label(act, "Chạm vào một chữ cái để chọn thao tác:", 13f, p.secondaryLabel, 0);
+        sub.setPadding(0, p.px(4f), 0, p.px(10f));
+        card.addView(sub);
+
+        String[] gridRows = {"QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM"};
+        for (int r = 0; r < gridRows.length; r++) {
+            LinearLayout row = new LinearLayout(act);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER);
+            String letters = gridRows[r];
+            for (int c = 0; c < letters.length(); c++) {
+                final char lower = Character.toLowerCase(letters.charAt(c));
+                TextView btn = AppleHigUi.label(act, String.valueOf(letters.charAt(c)), 13.5f,
+                        current.containsKey(Character.valueOf(lower)) ? p.blue : p.label, 1);
+                btn.setGravity(Gravity.CENTER);
+                btn.setPadding(0, p.px(8f), 0, p.px(8f));
+                GradientDrawable kbg = new GradientDrawable();
+                kbg.setCornerRadius(p.dp * 8f);
+                kbg.setColor(p.tertiary);
+                btn.setBackground(kbg);
+                btn.setOnClickListener(new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        dlg.dismiss();
+                        showLongEditActionPicker(act, sp, current, lower, onSaved);
+                    }
+                });
+                LinearLayout.LayoutParams klp = new LinearLayout.LayoutParams(0, WRAP, 1f);
+                klp.leftMargin = p.px(2f);
+                klp.rightMargin = p.px(2f);
+                row.addView(btn, klp);
+            }
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(MATCH, WRAP);
+            rlp.bottomMargin = p.px(6f);
+            card.addView(row, rlp);
+        }
+
+        dlg.setContentView(card);
+        Window w = dlg.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(0));
+            w.setLayout(targetW, WRAP);
+        }
+        dlg.show();
     }
 
-    private static void mountGlassCard(
-            LinearLayout host, final LinearLayout card, final int cardFill, final boolean dark, final float dp) {
-        final float rad = dp * 28f;
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(MATCH, WRAP);
-        lp.bottomMargin = Math.round(dp * 14f);
-        host.addView(card, lp);
-        card.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
-            @Override
-            public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
-                if (r - l == or - ol && b - t == ob - ot && v.getBackground() != null) {
-                    return;
+    private static void showLongEditActionPicker(
+            final BramsSettingsActivity act,
+            final SharedPreferences sp,
+            final LinkedHashMap<Character, Integer> current,
+            final char keyChar,
+            final Runnable onSaved) {
+        if (act == null || act.isFinishing()) return;
+        final AppleHigUi.HigPalette p = act.hig;
+        final Dialog dlg = new Dialog(act);
+        dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        dlg.setCanceledOnTouchOutside(true);
+
+        DisplayMetrics dm = act.getResources().getDisplayMetrics();
+        int targetW = GBramsUpdater.computePopupWidthPx(dm.widthPixels, p.dp, 1.0f);
+
+        LinearLayout card = new LinearLayout(act);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(p.px(18f), p.px(18f), p.px(18f), p.px(14f));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(p.dp * 20f);
+        bg.setColor(p.dark ? 0xFF1E1E22 : 0xFFFFFFFF);
+        bg.setStroke(Math.max(1, Math.round(p.dp * 0.7f)), p.separator);
+        card.setBackground(bg);
+
+        card.addView(AppleHigUi.label(
+                act, "Thao tác cho phím " + Character.toUpperCase(keyChar), 17f, p.label, 1));
+        int curAct = current.containsKey(Character.valueOf(keyChar))
+                ? current.get(Character.valueOf(keyChar)).intValue()
+                : 0;
+
+        for (int i = 0; i < ACTION_NAMES_VI.length; i++) {
+            final int actId = i;
+            boolean sel = (i == curAct);
+            TextView opt = AppleHigUi.label(
+                    act,
+                    i == 0 ? "Gỡ phím tắt khỏi phím này" : ACTION_NAMES_VI[i],
+                    14.5f,
+                    i == 0 ? AppleHigUi.IOS_RED : (sel ? p.blue : p.label),
+                    sel ? 1 : 0);
+            opt.setPadding(p.px(12f), p.px(10f), p.px(12f), p.px(10f));
+            GradientDrawable obg = new GradientDrawable();
+            obg.setCornerRadius(p.dp * 10f);
+            obg.setColor(sel ? ((p.blue & 0x00FFFFFF) | 0x22000000) : p.tertiary);
+            opt.setBackground(obg);
+            opt.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (actId == 0) {
+                        current.remove(Character.valueOf(keyChar));
+                    } else {
+                        current.put(Character.valueOf(keyChar), Integer.valueOf(actId));
+                    }
+                    if (sp != null) {
+                        sp.edit().putString(Prefs.LONG_EDIT_MAP, encodeLongEditMap(current)).apply();
+                    }
+                    dlg.dismiss();
+                    if (onSaved != null) onSaved.run();
                 }
-                if (!LiquidBridge.applyHonorPanel(v, rad, dark)) {
-                    GradientDrawable gd = new GradientDrawable();
-                    gd.setCornerRadius(rad);
-                    gd.setColor(cardFill);
-                    gd.setStroke(Math.max(1, Math.round(dp)), dark ? 0x33FFFFFF : 0x67FFFFFF);
-                    v.setBackground(gd);
-                }
-            }
-        });
-    }
-
-    private static void addDividerIfNeeded(Context ctx, LinearLayout card, boolean dark, float dp) {
-        if (card.getChildCount() == 0) return;
-        View div = new View(ctx);
-        div.setBackgroundColor(dark ? 0x1FFFFFFF : 0x1A000000);
-        card.addView(div, new LinearLayout.LayoutParams(MATCH, Math.max(1, Math.round(dp * 0.6f))));
-    }
-
-    private static void addToggle(
-            Context ctx, LinearLayout card, final SharedPreferences sp, final String key,
-            String title, String summary, int fg, int sub, int accent, boolean dark, float dp,
-            final ToggleHook hook) {
-        addDividerIfNeeded(ctx, card, dark, dp);
-        LinearLayout row = new LinearLayout(ctx);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        int vPad = Math.round(dp * 14f);
-        row.setPadding(0, vPad, 0, vPad);
-
-        LinearLayout textCol = new LinearLayout(ctx);
-        textCol.setOrientation(LinearLayout.VERTICAL);
-        textCol.addView(liqLabel(ctx, title, 16, fg, false));
-        if (summary != null) {
-            textCol.addView(liqLabel(ctx, summary, 13, sub, false));
-        }
-        textCol.setPadding(0, 0, Math.round(dp * 12f), 0);
-        row.addView(textCol, new LinearLayout.LayoutParams(0, WRAP, 1f));
-
-        final Switch sw = new Switch(ctx);
-        boolean initVal = sp != null ? sp.getBoolean(key, LiquidBridge.defBool(key)) : LiquidBridge.defBool(key);
-        sw.setChecked(initVal);
-        sw.setThumbTintList(new ColorStateList(
-                new int[][]{new int[]{R.attr.state_checked}, new int[0]},
-                new int[]{0xFFFFFFFF, dark ? 0xFFCFD3DC : 0xFFFFFFFF}));
-        sw.setTrackTintList(new ColorStateList(
-                new int[][]{new int[]{R.attr.state_checked}, new int[0]},
-                new int[]{accent, dark ? 0x59FFFFFF : 0x59000000}));
-        sw.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
-            @Override
-            public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
-                if (sp != null) sp.edit().putBoolean(key, isChecked).apply();
-                if (hook != null) hook.onChanged(isChecked);
-            }
-        });
-        row.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                sw.toggle();
-            }
-        });
-        row.addView(sw, new LinearLayout.LayoutParams(WRAP, WRAP));
-        card.addView(row, new LinearLayout.LayoutParams(MATCH, WRAP));
-    }
-
-    private static void addSlider(
-            Context ctx, LinearLayout card, final SharedPreferences sp, final String key,
-            String title, String summary, int fg, int sub, int fill, int accent, boolean dark, float dp) {
-        addDividerIfNeeded(ctx, card, dark, dp);
-        LinearLayout wrap = new LinearLayout(ctx);
-        wrap.setOrientation(LinearLayout.VERTICAL);
-        wrap.setPadding(0, Math.round(dp * 12f), 0, Math.round(dp * 6f));
-
-        LinearLayout topRow = new LinearLayout(ctx);
-        topRow.setOrientation(LinearLayout.HORIZONTAL);
-        topRow.setGravity(Gravity.CENTER_VERTICAL);
-        topRow.addView(liqLabel(ctx, title, 16, fg, false), new LinearLayout.LayoutParams(0, WRAP, 1f));
-
-        final TextView valPill = liqLabel(ctx, "", 13, fg, true);
-        GradientDrawable pillBg = new GradientDrawable();
-        pillBg.setCornerRadius(dp * 10f);
-        pillBg.setColor(fill);
-        valPill.setBackground(pillBg);
-        valPill.setMinWidth(Math.round(dp * 36f));
-        valPill.setGravity(Gravity.CENTER);
-        valPill.setPadding(Math.round(dp * 8f), Math.round(dp * 2f), Math.round(dp * 8f), Math.round(dp * 2f));
-        topRow.addView(valPill, new LinearLayout.LayoutParams(WRAP, WRAP));
-        wrap.addView(topRow, new LinearLayout.LayoutParams(MATCH, WRAP));
-
-        if (summary != null) {
-            wrap.addView(liqLabel(ctx, summary, 13, sub, false));
+            });
+            LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(MATCH, WRAP);
+            olp.topMargin = p.px(6f);
+            card.addView(opt, olp);
         }
 
-        SeekBar sb = new SeekBar(ctx);
-        sb.setTag(key);
-        wrap.setTag(sb);
-        sb.setMax(100);
-        int defV = defaultSliderValue(key);
-        int curV = sp != null ? sp.getInt(key, defV) : defV;
-        sb.setProgress(curV);
-        valPill.setText(String.valueOf(curV));
-        sb.setProgressTintList(ColorStateList.valueOf(accent));
-        sb.setThumbTintList(ColorStateList.valueOf(accent));
-        sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override
-            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                valPill.setText(String.valueOf(progress));
-                if (fromUser && sp != null) {
-                    sp.edit().putInt(key, progress).apply();
-                }
-            }
-            @Override public void onStartTrackingTouch(SeekBar seekBar) {}
-            @Override
-            public void onStopTrackingTouch(SeekBar seekBar) {
-                if (sp != null) sp.edit().putInt(key, seekBar.getProgress()).apply();
-            }
-        });
-        wrap.addView(sb, new LinearLayout.LayoutParams(MATCH, WRAP));
-        card.addView(wrap, new LinearLayout.LayoutParams(MATCH, WRAP));
-    }
-
-    private static LinearLayout addActionRow(
-            Context ctx, LinearLayout card, String title, String summary, String trailing,
-            int fg, int sub, boolean dark, float dp, View.OnClickListener listener) {
-        addDividerIfNeeded(ctx, card, dark, dp);
-        LinearLayout row = new LinearLayout(ctx);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        int vPad = Math.round(dp * 14f);
-        row.setPadding(0, vPad, 0, vPad);
-
-        LinearLayout textCol = new LinearLayout(ctx);
-        textCol.setOrientation(LinearLayout.VERTICAL);
-        textCol.addView(liqLabel(ctx, title, 16, fg, false));
-        if (summary != null) {
-            textCol.addView(liqLabel(ctx, summary, 13, sub, false));
+        dlg.setContentView(card);
+        Window w = dlg.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(0));
+            w.setLayout(targetW, WRAP);
         }
-        row.addView(textCol, new LinearLayout.LayoutParams(0, WRAP, 1f));
-
-        TextView rightTv = liqLabel(ctx, trailing, 22, sub, false);
-        rightTv.setPadding(Math.round(dp * 12f), 0, Math.round(dp * 4f), 0);
-        row.addView(rightTv, new LinearLayout.LayoutParams(WRAP, WRAP));
-        row.setTag(rightTv);
-
-        TypedValue tv = new TypedValue();
-        if (ctx.getTheme().resolveAttribute(R.attr.selectableItemBackground, tv, true)) {
-            row.setBackgroundResource(tv.resourceId);
-        }
-        if (listener != null) {
-            row.setOnClickListener(listener);
-        }
-        card.addView(row, new LinearLayout.LayoutParams(MATCH, WRAP));
-        return row;
+        dlg.show();
     }
 
     private static void attachLiquidRgbLightingCard(
-            final BramsSettingsActivity act, LinearLayout host,
-            final int fg, final int sub, final int fill, int cardFill, final int accent,
-            final boolean dark, final float dp) {
+            final BramsSettingsActivity act,
+            final AppleHigUi.HigPalette p,
+            LinearLayout host,
+            final Runnable syncPreview) {
         final Context ctx = act;
-        LinearLayout rgbCard = createGlassCard(ctx, dp);
+        final float dp = p.dp;
+        LinearLayout rgbCard = AppleHigUi.createInsetCard(p);
 
-        // Interactive Liquid Glass RGB Preview Strip
-        final LiquidGlassRgbPreviewView preview = new LiquidGlassRgbPreviewView(ctx, dark, dp);
-        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(MATCH, Math.round(dp * 108f));
-        plp.topMargin = Math.round(dp * 8f);
-        plp.bottomMargin = Math.round(dp * 6f);
-        rgbCard.addView(preview, plp);
+        LinearLayout modeBox = new LinearLayout(ctx);
+        modeBox.setOrientation(LinearLayout.VERTICAL);
+        modeBox.setPadding(p.px(16f), p.px(12f), p.px(14f), p.px(10f));
 
-        final TextView modeSummaryTv = liqLabel(ctx, "", 13, sub, false);
-        modeSummaryTv.setPadding(0, Math.round(dp * 2f), 0, Math.round(dp * 6f));
-        rgbCard.addView(modeSummaryTv, new LinearLayout.LayoutParams(MATCH, WRAP));
+        final TextView modeSummaryTv = AppleHigUi.label(ctx, "", 13f, p.secondaryLabel, 0);
+        modeSummaryTv.setPadding(0, 0, 0, p.px(6f));
+        modeBox.addView(modeSummaryTv, new LinearLayout.LayoutParams(MATCH, WRAP));
 
-        // Horizontal 13-mode RGB selector chips (marked gbrams_no_tab_swipe via HorizontalScrollView)
         HorizontalScrollView modeHsv = new HorizontalScrollView(ctx);
         modeHsv.setHorizontalScrollBarEnabled(false);
         modeHsv.setClipToPadding(false);
-        modeHsv.setPadding(0, Math.round(dp * 2f), 0, Math.round(dp * 10f));
 
         LinearLayout chipRow = new LinearLayout(ctx);
         chipRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -509,6 +672,7 @@ public final class LiquidThemesUi {
 
         final LinearLayout colorWrap = new LinearLayout(ctx);
         colorWrap.setOrientation(LinearLayout.VERTICAL);
+        colorWrap.setPadding(p.px(16f), p.px(6f), p.px(14f), p.px(10f));
         final LinearLayout speedWrap = new LinearLayout(ctx);
         speedWrap.setOrientation(LinearLayout.VERTICAL);
 
@@ -517,34 +681,27 @@ public final class LiquidThemesUi {
             public void run() {
                 String cur = BramsEffects.getRgbMode(ctx);
                 int selIdx = BramsEffects.rgbModeIndex(cur);
-                modeSummaryTv.setText("Hiệu ứng đang chọn: "
-                        + BramsEffects.RGB_LABELS_VI[selIdx]
-                        + " · Chạm phím kính phía trên để thử gợn sóng");
+                modeSummaryTv.setText("Hiệu ứng đang chọn: " + BramsEffects.RGB_LABELS_VI[selIdx]);
                 for (int i = 0; i < modeCount; i++) {
                     boolean chosen = (i == selIdx);
                     GradientDrawable bg = new GradientDrawable();
                     bg.setCornerRadius(dp * 14f);
-                    bg.setColor(chosen
-                            ? ((accent & 0x00FFFFFF) | (dark ? 0x42000000 : 0x24000000))
-                            : fill);
-                    if (chosen) {
-                        bg.setStroke(Math.max(1, Math.round(dp * 1.4f)), accent);
-                    }
+                    bg.setColor(chosen ? p.blue : p.tertiary);
                     modeChips[i].setBackground(bg);
-                    modeChips[i].setTextColor(chosen ? accent : fg);
+                    modeChips[i].setTextColor(chosen ? 0xFFFFFFFF : p.label);
                     modeChips[i].setTypeface(AppleHigUi.cachedTypeface(chosen ? 1 : 0));
                 }
                 colorWrap.setVisibility(BramsEffects.modeUsesColor(cur) ? View.VISIBLE : View.GONE);
                 speedWrap.setVisibility(BramsEffects.modeUsesSpeed(cur) ? View.VISIBLE : View.GONE);
-                preview.wakePreview();
+                if (syncPreview != null) syncPreview.run();
             }
         };
 
         for (int i = 0; i < modeCount; i++) {
             final String mId = BramsEffects.RGB_MODES[i];
-            TextView chip = liqLabel(ctx, BramsEffects.RGB_LABELS_VI[i], 13, fg, false);
+            TextView chip = AppleHigUi.label(ctx, BramsEffects.RGB_LABELS_VI[i], 13f, p.label, 0);
             chip.setSingleLine(true);
-            chip.setPadding(Math.round(dp * 12f), Math.round(dp * 7f), Math.round(dp * 12f), Math.round(dp * 7f));
+            chip.setPadding(p.px(12f), p.px(7f), p.px(12f), p.px(7f));
             chip.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
@@ -556,20 +713,19 @@ public final class LiquidThemesUi {
             });
             modeChips[i] = chip;
             LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(WRAP, WRAP);
-            if (i > 0) clp.leftMargin = Math.round(dp * 6f);
+            if (i > 0) clp.leftMargin = p.px(6f);
             chipRow.addView(chip, clp);
         }
         modeHsv.addView(chipRow);
-        rgbCard.addView(modeHsv, new LinearLayout.LayoutParams(MATCH, WRAP));
+        modeBox.addView(modeHsv, new LinearLayout.LayoutParams(MATCH, WRAP));
+        rgbCard.addView(modeBox, new LinearLayout.LayoutParams(MATCH, WRAP));
 
-        // RGB Color Swatches (Rainbow + 23 colors)
-        addDividerIfNeeded(ctx, colorWrap, dark, dp);
-        TextView colTitle = liqLabel(ctx, "Màu sắc LED RGB", 15, fg, false);
-        colTitle.setPadding(0, Math.round(dp * 10f), 0, Math.round(dp * 6f));
+        // RGB Color Swatches
+        TextView colTitle = AppleHigUi.label(ctx, "Màu sắc LED RGB", 14.5f, p.label, 0);
+        colTitle.setPadding(0, p.px(4f), 0, p.px(6f));
         colorWrap.addView(colTitle);
         HorizontalScrollView colHsv = new HorizontalScrollView(ctx);
         colHsv.setHorizontalScrollBarEnabled(false);
-        colHsv.setPadding(0, 0, 0, Math.round(dp * 10f));
         LinearLayout swRow = new LinearLayout(ctx);
         swRow.setOrientation(LinearLayout.HORIZONTAL);
         final int[] swatches = BramsEffects.RGB_SWATCHES;
@@ -583,10 +739,10 @@ public final class LiquidThemesUi {
                 }
             }
         };
-        int dotPx = Math.round(dp * 32f);
+        int dotPx = p.px(32f);
         for (int i = 0; i < swatches.length; i++) {
             final int val = swatches[i];
-            LiquidSwatchDot dot = new LiquidSwatchDot(ctx, val, accent, dp);
+            LiquidSwatchDot dot = new LiquidSwatchDot(ctx, val, p.blue, dp);
             dots[i] = dot;
             dot.setOnClickListener(new View.OnClickListener() {
                 @Override
@@ -595,11 +751,11 @@ public final class LiquidThemesUi {
                     BramsSound.playFx(ctx, BramsSound.FX_SWITCH);
                     act.onSearchToggleMutated();
                     refreshSwatches.run();
-                    preview.wakePreview();
+                    if (syncPreview != null) syncPreview.run();
                 }
             });
             LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dotPx, dotPx);
-            if (i > 0) dlp.leftMargin = Math.round(dp * 8f);
+            if (i > 0) dlp.leftMargin = p.px(8f);
             swRow.addView(dot, dlp);
         }
         refreshSwatches.run();
@@ -607,171 +763,89 @@ public final class LiquidThemesUi {
         colorWrap.addView(colHsv, new LinearLayout.LayoutParams(MATCH, WRAP));
         rgbCard.addView(colorWrap, new LinearLayout.LayoutParams(MATCH, WRAP));
 
-        // RGB Effect Speed Slider
-        addLiquidEffectSlider(ctx, speedWrap, "Tốc độ hiệu ứng RGB", BramsEffects.getRgbSpeed(ctx),
-                fg, fill, accent, dark, dp, new EffectSliderHook() {
-                    @Override public void onProgress(int val) {
-                        BramsEffects.previewRgbSpeed(val);
-                        preview.wakePreview();
+        AppleHigUi.addSliderRow(
+                p, speedWrap, AppleHigUi.IOS_CYAN, BramsLightsUi.PATH_GAUGE,
+                "Tốc độ hiệu ứng RGB", "%", 0, 100, BramsEffects.getRgbSpeed(ctx), null,
+                new AppleHigUi.SliderListener() {
+                    @Override
+                    public void onProgress(int value, boolean fromUser) {
+                        if (fromUser) {
+                            BramsEffects.previewRgbSpeed(value);
+                            if (syncPreview != null) syncPreview.run();
+                        }
                     }
-                    @Override public void onStop(int val) {
-                        BramsEffects.setRgbSpeed(ctx, val);
+
+                    @Override
+                    public void onStop(int value) {
+                        BramsEffects.setRgbSpeed(ctx, value);
                         act.onSearchToggleMutated();
-                        preview.wakePreview();
+                        if (syncPreview != null) syncPreview.run();
                     }
                 });
         rgbCard.addView(speedWrap, new LinearLayout.LayoutParams(MATCH, WRAP));
 
-        // Backlight Brightness Slider
-        addLiquidEffectSlider(ctx, rgbCard, "Độ sáng đèn nền & viền kính", BramsEffects.getBacklight(ctx),
-                fg, fill, accent, dark, dp, new EffectSliderHook() {
-                    @Override public void onProgress(int val) {
-                        BramsEffects.previewBacklight(val);
-                        preview.wakePreview();
+        AppleHigUi.addSliderRow(
+                p, rgbCard, AppleHigUi.IOS_YELLOW, BramsLightsUi.PATH_LIGHTBULB,
+                "Độ sáng đèn nền & viền kính", "%", 0, 100, BramsEffects.getBacklight(ctx), null,
+                new AppleHigUi.SliderListener() {
+                    @Override
+                    public void onProgress(int value, boolean fromUser) {
+                        if (fromUser) {
+                            BramsEffects.previewBacklight(value);
+                            if (syncPreview != null) syncPreview.run();
+                        }
                     }
-                    @Override public void onStop(int val) {
-                        BramsEffects.setBacklight(ctx, val);
+
+                    @Override
+                    public void onStop(int value) {
+                        BramsEffects.setBacklight(ctx, value);
                         act.onSearchToggleMutated();
-                        preview.wakePreview();
+                        if (syncPreview != null) syncPreview.run();
                     }
                 });
 
-        // Press Color & Edge Reflections quick toggles
-        addLiquidEffectToggle(ctx, rgbCard,
+        AppleHigUi.addSwitchRow(
+                p, rgbCard, AppleHigUi.IOS_PINK, BramsLightsUi.PATH_HAND_TAP,
                 "Đổi màu phím kính khi nhấn",
                 "Phát sáng mặt kính tại phím đang chạm",
                 BramsEffects.isPressColorOn(ctx),
-                fg, sub, accent, dark, dp,
-                new ToggleHook() {
+                new AppleHigUi.ToggleListener() {
                     @Override
-                    public void onChanged(boolean checked) {
+                    public void onToggle(boolean checked) {
                         BramsEffects.setPressColorOn(ctx, checked);
                         act.onSearchToggleMutated();
-                        preview.wakePreview();
+                        if (syncPreview != null) syncPreview.run();
                     }
                 });
 
-        addLiquidEffectToggle(ctx, rgbCard,
+        AppleHigUi.addSwitchRow(
+                p, rgbCard, AppleHigUi.IOS_PURPLE, AppleHigUi.ICON_SPARKLE,
                 "Hắt sáng cạnh phím kế bên",
                 "Truyền ánh sáng màu sang viền kính các phím lân cận khi gõ",
                 BramsEffects.isReflections(ctx),
-                fg, sub, accent, dark, dp,
-                new ToggleHook() {
+                new AppleHigUi.ToggleListener() {
                     @Override
-                    public void onChanged(boolean checked) {
+                    public void onToggle(boolean checked) {
                         BramsEffects.setReflections(ctx, checked);
                         act.onSearchToggleMutated();
-                        preview.wakePreview();
+                        if (syncPreview != null) syncPreview.run();
                     }
                 });
 
-        addActionRow(ctx, rgbCard,
+        AppleHigUi.addNavigationRow(
+                p, rgbCard, AppleHigUi.IOS_BLUE, BramsLightsUi.PATH_RAINBOW,
                 "Mở bảng Ánh sáng nâng cao",
                 "Tuỳ chỉnh nguồn màu nhấn, cường độ hắt sáng & 13 mô phỏng chi tiết",
-                "›", fg, sub, dark, dp,
-                new View.OnClickListener() {
+                null,
+                new Runnable() {
                     @Override
-                    public void onClick(View v) {
-                        BramsSound.playFx(ctx, BramsSound.FX_SWITCH);
+                    public void run() {
                         act.switchToTab(2);
                     }
                 });
 
         refreshRgbUi.run();
-        mountGlassCard(host, rgbCard, cardFill, dark, dp);
-    }
-
-    private interface EffectSliderHook {
-        void onProgress(int val);
-        void onStop(int val);
-    }
-
-    private static void addLiquidEffectSlider(
-            Context ctx, LinearLayout card, String title, int initVal,
-            int fg, int fill, int accent, boolean dark, float dp, final EffectSliderHook hook) {
-        addDividerIfNeeded(ctx, card, dark, dp);
-        LinearLayout wrap = new LinearLayout(ctx);
-        wrap.setOrientation(LinearLayout.VERTICAL);
-        wrap.setPadding(0, Math.round(dp * 11f), 0, Math.round(dp * 6f));
-
-        LinearLayout topRow = new LinearLayout(ctx);
-        topRow.setOrientation(LinearLayout.HORIZONTAL);
-        topRow.setGravity(Gravity.CENTER_VERTICAL);
-        topRow.addView(liqLabel(ctx, title, 15, fg, false), new LinearLayout.LayoutParams(0, WRAP, 1f));
-
-        final TextView valPill = liqLabel(ctx, initVal + "%", 13, fg, true);
-        GradientDrawable pillBg = new GradientDrawable();
-        pillBg.setCornerRadius(dp * 10f);
-        pillBg.setColor(fill);
-        valPill.setBackground(pillBg);
-        valPill.setMinWidth(Math.round(dp * 42f));
-        valPill.setGravity(Gravity.CENTER);
-        valPill.setPadding(Math.round(dp * 8f), Math.round(dp * 2f), Math.round(dp * 8f), Math.round(dp * 2f));
-        topRow.addView(valPill, new LinearLayout.LayoutParams(WRAP, WRAP));
-        wrap.addView(topRow, new LinearLayout.LayoutParams(MATCH, WRAP));
-
-        SeekBar sb = new SeekBar(ctx);
-        sb.setMax(100);
-        sb.setProgress(initVal);
-        sb.setProgressTintList(ColorStateList.valueOf(accent));
-        sb.setThumbTintList(ColorStateList.valueOf(accent));
-        sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override
-            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                valPill.setText(progress + "%");
-                if (fromUser && hook != null) hook.onProgress(progress);
-            }
-            @Override public void onStartTrackingTouch(SeekBar seekBar) {}
-            @Override
-            public void onStopTrackingTouch(SeekBar seekBar) {
-                if (hook != null) hook.onStop(seekBar.getProgress());
-            }
-        });
-        wrap.addView(sb, new LinearLayout.LayoutParams(MATCH, WRAP));
-        card.addView(wrap, new LinearLayout.LayoutParams(MATCH, WRAP));
-    }
-
-    private static void addLiquidEffectToggle(
-            Context ctx, LinearLayout card, String title, String summary, boolean initVal,
-            int fg, int sub, int accent, boolean dark, float dp, final ToggleHook hook) {
-        addDividerIfNeeded(ctx, card, dark, dp);
-        LinearLayout row = new LinearLayout(ctx);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        int vPad = Math.round(dp * 12f);
-        row.setPadding(0, vPad, 0, vPad);
-
-        LinearLayout textCol = new LinearLayout(ctx);
-        textCol.setOrientation(LinearLayout.VERTICAL);
-        textCol.addView(liqLabel(ctx, title, 15, fg, false));
-        if (summary != null) {
-            textCol.addView(liqLabel(ctx, summary, 12, sub, false));
-        }
-        textCol.setPadding(0, 0, Math.round(dp * 12f), 0);
-        row.addView(textCol, new LinearLayout.LayoutParams(0, WRAP, 1f));
-
-        final Switch sw = new Switch(ctx);
-        sw.setChecked(initVal);
-        sw.setThumbTintList(new ColorStateList(
-                new int[][]{new int[]{R.attr.state_checked}, new int[0]},
-                new int[]{0xFFFFFFFF, dark ? 0xFFCFD3DC : 0xFFFFFFFF}));
-        sw.setTrackTintList(new ColorStateList(
-                new int[][]{new int[]{R.attr.state_checked}, new int[0]},
-                new int[]{accent, dark ? 0x59FFFFFF : 0x59000000}));
-        sw.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
-            @Override
-            public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
-                if (hook != null) hook.onChanged(isChecked);
-            }
-        });
-        row.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                sw.toggle();
-            }
-        });
-        row.addView(sw, new LinearLayout.LayoutParams(WRAP, WRAP));
-        card.addView(row, new LinearLayout.LayoutParams(MATCH, WRAP));
+        AppleHigUi.mountInsetCard(p, host, rgbCard);
     }
 
     private static final class LiquidSwatchDot extends View {
@@ -829,13 +903,26 @@ public final class LiquidThemesUi {
         }
     }
 
-    /** Interactive translucent Liquid-glass mini keyboard previewing live RGB LED, press glow & ripples. */
+    /** Full 4/5-row interactive translucent Liquid-glass keyboard previewing live RGB LED, press glow & ripples. */
     public static final class LiquidGlassRgbPreviewView extends View implements Runnable {
-        private static final String[][] ROWS = {
+        private static final String[][] ROWS_4 = {
             {"Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P"},
             {"A", "S", "D", "F", "G", "H", "J", "K", "L"},
-            {"⇧", "Z", "X", "C", " ", "⌫", "⏎"}
+            {"⇧", "Z", "X", "C", "V", "B", "N", "M", "⌫"},
+            {"?123", ",", "🌐", "GBrams", ".", "⏎"}
         };
+        private static final String[][] ROWS_5 = {
+            {"1", "2", "3", "4", "5", "6", "7", "8", "9", "0"},
+            {"Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P"},
+            {"A", "S", "D", "F", "G", "H", "J", "K", "L"},
+            {"⇧", "Z", "X", "C", "V", "B", "N", "M", "⌫"},
+            {"?123", ",", "🌐", "GBrams", ".", "⏎"}
+        };
+
+        public static String[][] resolvePreviewRows(boolean numberRow) {
+            return numberRow ? ROWS_5 : ROWS_4;
+        }
+
         private final boolean dark;
         private final float dp;
         private final Paint fillP = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -913,6 +1000,20 @@ public final class LiquidThemesUi {
             }
         }
 
+        private static float keyWeight(int rowIdx, int rowCount, String lbl) {
+            int fromBottom = (rowCount - 1) - rowIdx;
+            if (fromBottom == 1) {
+                if ("⇧".equals(lbl) || "⌫".equals(lbl)) return 1.45f;
+                return 1.0f;
+            }
+            if (fromBottom == 0) {
+                if ("?123".equals(lbl) || "⏎".equals(lbl)) return 1.45f;
+                if ("GBrams".equals(lbl)) return 4.1f;
+                return 1.0f;
+            }
+            return 1.0f;
+        }
+
         @Override
         protected void onDraw(Canvas canvas) {
             float w = getWidth();
@@ -920,6 +1021,10 @@ public final class LiquidThemesUi {
             if (w <= 0f || h <= 0f) return;
             Context ctx = getContext();
             long now = SystemClock.uptimeMillis();
+
+            boolean numRow = GBramsEnginePrefs.getBool(ctx, GBramsEnginePrefs.KEY_NUMBER_ROW, false);
+            String[][] rows = resolvePreviewRows(numRow);
+            int rowCount = rows.length;
 
             String mode = BramsEffects.getRgbMode(ctx);
             int rgbCol = BramsEffects.getRgbColor(ctx);
@@ -931,39 +1036,41 @@ public final class LiquidThemesUi {
             rect.set(0f, 0f, w, h);
             fillP.setStyle(Paint.Style.FILL);
             fillP.setColor(dark ? 0x4810131A : 0x52FFFFFF);
-            canvas.drawRoundRect(rect, 16f * dp, 16f * dp, fillP);
+            canvas.drawRoundRect(rect, 12f * dp, 12f * dp, fillP);
             strokeP.setStyle(Paint.Style.STROKE);
             strokeP.setStrokeWidth(dp);
             strokeP.setColor(dark ? 0x30FFFFFF : 0x66FFFFFF);
-            canvas.drawRoundRect(rect, 16f * dp, 16f * dp, strokeP);
+            canvas.drawRoundRect(rect, 12f * dp, 12f * dp, strokeP);
 
-            float padX = 7f * dp;
-            float padY = 7f * dp;
+            float padX = 6f * dp;
+            float padY = 6f * dp;
             float innerW = w - padX * 2f;
             float innerH = h - padY * 2f;
-            float gap = 4f * dp;
-            float rowH = (innerH - gap * 2f) / 3f;
-            float kr = Math.min(8f * dp, rowH * 0.45f);
-            txtP.setTextSize(10.5f * dp);
+            float gapX = 3.6f * dp;
+            float gapY = 4.2f * dp;
+            float rowH = (innerH - gapY * (rowCount - 1)) / rowCount;
+            float kr = Math.min(6.5f * dp, rowH * 0.36f);
 
-            for (int r = 0; r < 3; r++) {
-                String[] rowKeys = ROWS[r];
-                float top = padY + r * (rowH + gap);
-                float inset = (r == 1) ? innerW * 0.045f : 0f;
+            for (int r = 0; r < rowCount; r++) {
+                String[] rowKeys = rows[r];
+                int fromBottom = (rowCount - 1) - r;
+                float top = padY + r * (rowH + gapY);
+                float inset = (fromBottom == 2) ? innerW * 0.045f : 0f;
                 float availW = innerW - inset * 2f;
-                float totalUnits = (r == 2) ? 9.4f : rowKeys.length;
-                float unitW = (availW - gap * (rowKeys.length - 1)) / totalUnits;
+                float totalUnits = 0f;
+                for (int c = 0; c < rowKeys.length; c++) {
+                    totalUnits += keyWeight(r, rowCount, rowKeys[c]);
+                }
+                float unitW = (availW - gapX * (rowKeys.length - 1)) / Math.max(1f, totalUnits);
                 float curX = padX + inset;
 
                 for (int c = 0; c < rowKeys.length; c++) {
                     String lbl = rowKeys[c];
-                    float mult = (r == 2) ? (" ".equals(lbl) ? 3.4f : 1.0f) : 1.0f;
-                    float kw = unitW * mult;
+                    float kw = unitW * keyWeight(r, rowCount, lbl);
                     rect.set(curX, top, curX + kw, top + rowH);
                     float cx = rect.centerX();
                     float cy = rect.centerY();
 
-                    // Base frosted Liquid glass keycap
                     fillP.setColor(dark ? 0x2EFFFFFF : 0x68FFFFFF);
                     canvas.drawRoundRect(rect, kr, kr, fillP);
 
@@ -979,7 +1086,7 @@ public final class LiquidThemesUi {
                         if (ring > 0f) react = Math.max(react, ring * (1f - prog));
                     } else if ("reactive".equals(mode) && tapAge >= 900f) {
                         int autoIdx = (int) ((now / 460L) % 10L);
-                        if (r == 0 && c == autoIdx) react = 1f - ((now % 460L) / 460f);
+                        if (r == (numRow ? 1 : 0) && c == autoIdx) react = 1f - ((now % 460L) / 460f);
                     }
 
                     int kCol = LiquidBridge.computeLiquidKeyRgbColor(
@@ -1009,14 +1116,13 @@ public final class LiquidThemesUi {
                     }
 
                     txtP.setColor(dark ? 0xF2FFFFFF : 0xDE15161C);
-                    if (!" ".equals(lbl)) {
-                        canvas.drawText(lbl, cx, cy + 3.6f * dp, txtP);
+                    if ("GBrams".equals(lbl) || "?123".equals(lbl)) {
+                        txtP.setTextSize(9.5f * dp);
                     } else {
-                        txtP.setTextSize(9f * dp);
-                        canvas.drawText("Liquid RGB", cx, cy + 3.2f * dp, txtP);
-                        txtP.setTextSize(10.5f * dp);
+                        txtP.setTextSize(11f * dp);
                     }
-                    curX += kw + gap;
+                    canvas.drawText(lbl, cx, cy + 3.6f * dp, txtP);
+                    curX += kw + gapX;
                 }
             }
         }

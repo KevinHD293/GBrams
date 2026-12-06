@@ -65,13 +65,13 @@ public final class GBramsTypingUi {
                 });
         AppleHigUi.addNavigationRow(
                 p, langCard, AppleHigUi.IOS_INDIGO, AppleHigUi.ICON_BOOK,
-                "Từ điển cá nhân",
-                null,
-                "Từ tắt",
+                "Từ điển cá nhân & Gõ tắt",
+                "Quản lý từ gõ tắt nhanh và từ vựng riêng",
+                "Gõ tắt",
                 new Runnable() {
                     @Override
                     public void run() {
-                        GBramsEnginePrefs.openGboardSubPage(ctx, GBramsEnginePrefs.HEADER_DICTIONARY);
+                        GBramsToolsUi.openUnifiedSubPageByRoute(act, "dict");
                     }
                 });
         AppleHigUi.mountInsetCard(p, host, langCard);
@@ -304,6 +304,19 @@ public final class GBramsTypingUi {
                     }
                 });
 
+        final TextView[] habitStatsValRef = new TextView[1];
+        habitStatsValRef[0] = AppleHigUi.addNavigationRow(
+                p, smartCard, AppleHigUi.IOS_INDIGO, AppleHigUi.ICON_BOOK,
+                "Thống kê thói quen đã học",
+                "Xem số lượng từ vựng, cụm ngữ cảnh và các từ đã ghi nhớ",
+                GBramsToolsUi.formatHabitSummaryBadge(ctx),
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        GBramsToolsUi.openHabitStatsSubPage(act);
+                    }
+                });
+
         final TextView[] clearHabitValRef = new TextView[1];
         clearHabitValRef[0] = AppleHigUi.addNavigationRow(
                 p, smartCard, AppleHigUi.IOS_RED, AppleHigUi.ICON_BOOK,
@@ -313,7 +326,14 @@ public final class GBramsTypingUi {
                 new Runnable() {
                     @Override
                     public void run() {
-                        showClearHabitConfirmDialog(act, clearHabitValRef[0]);
+                        showClearHabitConfirmDialog(act, clearHabitValRef[0], new Runnable() {
+                            @Override
+                            public void run() {
+                                if (habitStatsValRef[0] != null) {
+                                    habitStatsValRef[0].setText(GBramsToolsUi.formatHabitSummaryBadge(ctx));
+                                }
+                            }
+                        });
                     }
                 });
 
@@ -552,6 +572,10 @@ public final class GBramsTypingUi {
                 String summary = GBramsEnginePrefs.activeLanguageSummary(ctx);
                 langVal.setText(summary);
                 langVal.setVisibility(View.VISIBLE);
+                if (habitStatsValRef[0] != null) {
+                    habitStatsValRef[0].setText(GBramsToolsUi.formatHabitSummaryBadge(ctx));
+                    habitStatsValRef[0].setVisibility(View.VISIBLE);
+                }
                 populateSetupBannerIfNeeded(p, setupHost);
             }
         };
@@ -616,6 +640,11 @@ public final class GBramsTypingUi {
     }
 
     public static void showClearHabitConfirmDialog(final BramsSettingsActivity act, final TextView statusLabel) {
+        showClearHabitConfirmDialog(act, statusLabel, null);
+    }
+
+    public static void showClearHabitConfirmDialog(
+            final BramsSettingsActivity act, final TextView statusLabel, final Runnable afterCleared) {
         if (act == null || act.isFinishing()) return;
         final AppleHigUi.HigPalette p = act.hig != null ? act.hig : AppleHigUi.HigPalette.fromContext(act);
         final Dialog dlg = new Dialog(act);
@@ -678,6 +707,9 @@ public final class GBramsTypingUi {
                 GBramsSmartEngine.clearLearnedHabits(act);
                 if (statusLabel != null) {
                     statusLabel.setText("Đã xoá");
+                }
+                if (afterCleared != null) {
+                    afterCleared.run();
                 }
                 dlg.dismiss();
             }

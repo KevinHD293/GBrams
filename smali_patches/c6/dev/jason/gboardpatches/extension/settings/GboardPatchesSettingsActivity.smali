@@ -21868,6 +21868,16 @@
     .line 274
     invoke-super {p0, p1}, Landroid/app/Activity;->onCreate(Landroid/os/Bundle;)V
 
+    invoke-static {p0}, Lcom/bramsgboard/mod/BramsHook;->maybeRedirectPatchesSettings(Landroid/app/Activity;)Z
+
+    move-result v0
+
+    if-eqz v0, :cond_gbrams_patches_stay
+
+    return-void
+
+    :cond_gbrams_patches_stay
+
     .line 276
     :try_start_a
     invoke-direct {p0}, Ldev/jason/gboardpatches/extension/settings/GboardPatchesSettingsActivity;->scheduleRestartCrashRecoveryGuardRestore()V

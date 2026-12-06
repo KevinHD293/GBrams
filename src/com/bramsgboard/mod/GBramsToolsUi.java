@@ -1,0 +1,1332 @@
+package com.bramsgboard.mod;
+
+import android.app.Dialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
+import android.text.TextUtils;
+import android.util.DisplayMetrics;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.view.Window;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.widget.Toast;
+import com.liquidglass.kb.Prefs;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Unified Apple HIG sub-pages for GBrams 1.1.7:
+ * Consolidates Personal Dictionary & Text Shortcuts, Learned Habit Statistics,
+ * Clipboard, Voice Typing, Emoji & Expressions, Live Translate & Web Search,
+ * Toolbar Extensions, One-Handed / Split / Physical Keyboard, and Privacy
+ * into one consistent native Apple HIG interface (eliminating legacy Gboard screens).
+ */
+public final class GBramsToolsUi {
+    public static final String PREF_FILE_SHORTCUTS = "gboard_text_shortcuts";
+    public static final String PREF_FILE_PATCHES = "gboard_patches_settings";
+    public static final String PREF_FILE_INCOGNITO = "gboard_manual_incognito";
+
+    public static final String KEY_SC_ENABLED = "pref_text_shortcuts_enabled";
+    public static final String KEY_SC_MODE = "pref_text_shortcuts_mode";
+    public static final String KEY_SC_ENTRIES = "pref_text_shortcuts_entries";
+
+    public static final String[] SC_MODE_LABELS_VI = new String[]{
+        "Hiện gợi ý", "Tự bung khi Cách", "Cả hai"
+    };
+    public static final String[] ONE_HANDED_LABELS_VI = new String[]{
+        "Tắt", "Tay trái", "Tay phải"
+    };
+
+    public static final class ShortcutEntry {
+        public final String shortcut;
+        public final String phrase;
+
+        public ShortcutEntry(String shortcut, String phrase) {
+            this.shortcut = shortcut != null ? shortcut : "";
+            this.phrase = phrase != null ? phrase : "";
+        }
+    }
+
+    private GBramsToolsUi() {}
+
+    public static String routeForGboardHeader(int headerResId) {
+        if (headerResId == GBramsEnginePrefs.HEADER_THEME) return "themes";
+        if (headerResId == GBramsEnginePrefs.HEADER_LANGUAGE) return "lang";
+        if (headerResId == GBramsEnginePrefs.HEADER_DICTIONARY || headerResId == 0x7f140a76) return "dict";
+        if (headerResId == GBramsEnginePrefs.HEADER_CLIPBOARD) return "clipboard";
+        if (headerResId == GBramsEnginePrefs.HEADER_VOICE
+                || headerResId == 0x7f140a73
+                || headerResId == 0x7f140a7f) {
+            return "voice";
+        }
+        if (headerResId == GBramsEnginePrefs.HEADER_EXPRESSION) return "emoji";
+        if (headerResId == GBramsEnginePrefs.HEADER_TRANSLATE) return "translate";
+        if (headerResId == GBramsEnginePrefs.HEADER_PREFERENCES
+                || headerResId == 0x7f140a77
+                || headerResId == 0x7f140a7d) {
+            return "layout_adv";
+        }
+        if (headerResId == GBramsEnginePrefs.HEADER_PRIVACY
+                || headerResId == 0x7f140a69
+                || headerResId == 0x7f140a72) {
+            return "privacy";
+        }
+        return "typing";
+    }
+
+    public static void openUnifiedSubPageByRoute(final BramsSettingsActivity act, String route) {
+        if (act == null || route == null) return;
+        if ("themes".equals(route)) {
+            act.switchToTab(0);
+            return;
+        }
+        if ("sound".equals(route)) {
+            act.switchToTab(1);
+            return;
+        }
+        if ("lights".equals(route)) {
+            act.switchToTab(2);
+            return;
+        }
+        if ("typing".equals(route)) {
+            act.switchToTab(3);
+            return;
+        }
+        act.switchToTab(3);
+        if ("lang".equals(route)) {
+            act.openLanguageSettingsSubPage();
+        } else if ("habit_stats".equals(route)) {
+            openHabitStatsSubPage(act);
+        } else if ("dict".equals(route)) {
+            act.openSubPage("Bàn phím", "Từ điển & Gõ tắt", new BramsSettingsActivity.SubPageBuilder() {
+                @Override
+                public void populate(BramsSettingsActivity a, LinearLayout host) {
+                    populateDictionaryPage(a, host);
+                }
+            });
+        } else if ("clipboard".equals(route)) {
+            act.openSubPage("Bàn phím", "Bảng nhớ tạm", new BramsSettingsActivity.SubPageBuilder() {
+                @Override
+                public void populate(BramsSettingsActivity a, LinearLayout host) {
+                    populateClipboardPage(a, host);
+                }
+            });
+        } else if ("voice".equals(route)) {
+            act.openSubPage("Bàn phím", "Nhập liệu giọng nói", new BramsSettingsActivity.SubPageBuilder() {
+                @Override
+                public void populate(BramsSettingsActivity a, LinearLayout host) {
+                    populateVoicePage(a, host);
+                }
+            });
+        } else if ("emoji".equals(route)) {
+            act.openSubPage("Bàn phím", "Emoji, Nhãn dán & GIF", new BramsSettingsActivity.SubPageBuilder() {
+                @Override
+                public void populate(BramsSettingsActivity a, LinearLayout host) {
+                    populateEmojiPage(a, host);
+                }
+            });
+        } else if ("translate".equals(route)) {
+            act.openSubPage("Bàn phím", "Dịch & Tìm kiếm nhanh", new BramsSettingsActivity.SubPageBuilder() {
+                @Override
+                public void populate(BramsSettingsActivity a, LinearLayout host) {
+                    populateTranslatePage(a, host);
+                }
+            });
+        } else if ("toolbar_tools".equals(route)) {
+            act.openSubPage("Bàn phím", "Tiện ích mở rộng", new BramsSettingsActivity.SubPageBuilder() {
+                @Override
+                public void populate(BramsSettingsActivity a, LinearLayout host) {
+                    populateToolbarToolsPage(a, host);
+                }
+            });
+        } else if ("layout_adv".equals(route)) {
+            act.openSubPage("Bàn phím", "Một tay & Bàn phím rời", new BramsSettingsActivity.SubPageBuilder() {
+                @Override
+                public void populate(BramsSettingsActivity a, LinearLayout host) {
+                    populateAdvancedLayoutPage(a, host);
+                }
+            });
+        } else if ("privacy".equals(route)) {
+            act.openSubPage("Bàn phím", "Quyền riêng tư", new BramsSettingsActivity.SubPageBuilder() {
+                @Override
+                public void populate(BramsSettingsActivity a, LinearLayout host) {
+                    populatePrivacyPage(a, host);
+                }
+            });
+        }
+    }
+
+    public static void openHabitStatsSubPage(final BramsSettingsActivity act) {
+        if (act == null) return;
+        act.openSubPage("Bàn phím", "Thói quen đã học", new BramsSettingsActivity.SubPageBuilder() {
+            @Override
+            public void populate(BramsSettingsActivity a, LinearLayout host) {
+                populateHabitStatsPage(a, host);
+            }
+        });
+    }
+
+    public static String formatHabitSummaryBadge(Context ctx) {
+        GBramsSmartEngine.HabitStats st = GBramsSmartEngine.getLearnedHabitStats(ctx);
+        int words = st.totalWords() + st.emailCount;
+        if (words == 0 && st.contextPhraseCount == 0) {
+            return st.analyzedSentenceCount > 0 ? (st.analyzedSentenceCount + " câu") : "Chưa có dữ liệu";
+        }
+        if (st.contextPhraseCount > 0) {
+            return words + " từ · " + st.contextPhraseCount + " cụm";
+        }
+        return words + " từ";
+    }
+
+    // =========================================================================
+    // 1. THỐNG KÊ THÓI QUEN ĐÃ HỌC (Item 5)
+    // =========================================================================
+
+    public static void populateHabitStatsPage(final BramsSettingsActivity act, final LinearLayout host) {
+        final AppleHigUi.HigPalette p = act.hig;
+        final Context ctx = act;
+        host.removeAllViews();
+
+        final GBramsSmartEngine.HabitStats stats = GBramsSmartEngine.getLearnedHabitStats(ctx);
+        if (!GBramsSmartEngine.isReady()) {
+            host.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    if (!act.isFinishing() && GBramsSmartEngine.isReady() && host.isShown()) {
+                        populateHabitStatsPage(act, host);
+                    }
+                }
+            }, 220L);
+        }
+
+        AppleHigUi.addSectionHeader(p, host, "Tổng quan dữ liệu học cá nhân");
+        LinearLayout sumCard = AppleHigUi.createInsetCard(p);
+        addStatMetricRow(p, sumCard, AppleHigUi.IOS_RED, AppleHigUi.ICON_BOOK,
+                "Từ vựng Tiếng Việt", stats.viWordCount + " từ");
+        addStatMetricRow(p, sumCard, AppleHigUi.IOS_BLUE, AppleHigUi.ICON_GLOBE,
+                "Từ vựng Tiếng Anh", stats.enWordCount + " từ");
+        addStatMetricRow(p, sumCard, AppleHigUi.IOS_PURPLE, AppleHigUi.ICON_SPARKLE,
+                "Cụm từ ngữ cảnh (N-gram)", stats.contextPhraseCount + " cụm");
+        addStatMetricRow(p, sumCard, AppleHigUi.IOS_TEAL, AppleHigUi.ICON_CLIPBOARD,
+                "Email & định danh cá nhân", stats.emailCount + " mục");
+        addStatMetricRow(p, sumCard, AppleHigUi.IOS_GREEN, AppleHigUi.ICON_MAGIC,
+                "Số câu đã phân tích", stats.analyzedSentenceCount + " câu");
+        AppleHigUi.mountInsetCard(p, host, sumCard);
+        AppleHigUi.addSectionFooter(
+                p, host,
+                "Toàn bộ dữ liệu học thói quen được lưu cục bộ trên thiết bị, tự thích nghi theo tần suất sử dụng và không bao giờ gửi lên mạng.");
+
+        AppleHigUi.addSectionHeader(p, host, "Từ vựng đã ghi nhớ gần đây");
+        LinearLayout wordsCard = AppleHigUi.createInsetCard(p);
+        if (stats.topWords.isEmpty()) {
+            TextView empty = AppleHigUi.label(
+                    ctx,
+                    "Chưa có từ vựng nào được lưu. Khi bạn gõ văn bản hằng ngày hoặc nhấn Xoá để giữ nguyên từ riêng, các từ sẽ xuất hiện tại đây.",
+                    13.5f, p.secondaryLabel, 0);
+            empty.setLineSpacing(p.px(2f), 1.0f);
+            empty.setPadding(p.px(16f), p.px(14f), p.px(16f), p.px(14f));
+            wordsCard.addView(empty);
+        } else {
+            StringBuilder chipText = new StringBuilder();
+            int lim = Math.min(30, stats.topWords.size());
+            for (int i = 0; i < lim; i++) {
+                if (i > 0) chipText.append("   ·   ");
+                chipText.append(stats.topWords.get(i));
+            }
+            TextView listTv = AppleHigUi.label(ctx, chipText.toString(), 14.5f, p.label, 0);
+            listTv.setLineSpacing(p.px(5f), 1.0f);
+            listTv.setPadding(p.px(16f), p.px(14f), p.px(16f), p.px(14f));
+            wordsCard.addView(listTv);
+        }
+        AppleHigUi.mountInsetCard(p, host, wordsCard);
+
+        if (!stats.topPhrases.isEmpty()) {
+            AppleHigUi.addSectionHeader(p, host, "Cụm từ & Ngữ cảnh tiếp theo");
+            LinearLayout phraseCard = AppleHigUi.createInsetCard(p);
+            int pLim = Math.min(20, stats.topPhrases.size());
+            for (int i = 0; i < pLim; i++) {
+                if (i > 0) {
+                    AppleHigUi.addInsetSeparator(p, phraseCard, false);
+                }
+                TextView rowTv = AppleHigUi.label(ctx, stats.topPhrases.get(i), 14.5f, p.label, 0);
+                rowTv.setPadding(p.px(16f), p.px(11f), p.px(16f), p.px(11f));
+                phraseCard.addView(rowTv);
+            }
+            AppleHigUi.mountInsetCard(p, host, phraseCard);
+        }
+
+        AppleHigUi.addSectionHeader(p, host, "Quản lý dữ liệu");
+        LinearLayout actionCard = AppleHigUi.createInsetCard(p);
+        AppleHigUi.addNavigationRow(
+                p, actionCard, AppleHigUi.IOS_RED, AppleHigUi.ICON_BOOK,
+                "Xoá dữ liệu học thói quen",
+                "Đặt lại toàn bộ từ vựng và cụm ngữ cảnh đã học về 0",
+                "Đặt lại",
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        GBramsTypingUi.showClearHabitConfirmDialog(act, null, new Runnable() {
+                            @Override
+                            public void run() {
+                                populateHabitStatsPage(act, host);
+                                GBramsTypingUi.onActivityResume();
+                            }
+                        });
+                    }
+                });
+        AppleHigUi.mountInsetCard(p, host, actionCard);
+    }
+
+    private static void addStatMetricRow(
+            AppleHigUi.HigPalette p, LinearLayout card, int badgeCol, String icon, String title, String val) {
+        AppleHigUi.addInsetSeparator(p, card, true);
+        LinearLayout row = new LinearLayout(p.ctx);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(p.px(46f));
+        row.setPadding(p.px(16f), p.px(10f), p.px(16f), p.px(10f));
+
+        android.widget.FrameLayout badge = AppleHigUi.createSquircleBadge(p, badgeCol, icon);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(p.px(29f), p.px(29f));
+        blp.rightMargin = p.px(12f);
+        row.addView(badge, blp);
+
+        row.addView(AppleHigUi.label(p.ctx, title, 15.5f, p.label, 0),
+                new LinearLayout.LayoutParams(0, AppleHigUi.WRAP, 1f));
+        TextView vTv = AppleHigUi.label(p.ctx, val, 15f, p.blue, 1);
+        vTv.setSingleLine(true);
+        row.addView(vTv, new LinearLayout.LayoutParams(AppleHigUi.WRAP, AppleHigUi.WRAP));
+        card.addView(row, new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP));
+    }
+
+    // =========================================================================
+    // 2. TỪ ĐIỂN CÁ NHÂN & GÕ TẮT VĂN BẢN (100% Compatible JSON Store)
+    // =========================================================================
+
+    private static SharedPreferences openDevicePrefs(Context ctx, String name) {
+        if (ctx == null) return null;
+        Context app = ctx.getApplicationContext() != null ? ctx.getApplicationContext() : ctx;
+        if (Build.VERSION.SDK_INT >= 24) {
+            try {
+                Context dp = app.createDeviceProtectedStorageContext();
+                if (dp != null) app = dp;
+            } catch (Throwable ignore) {}
+        }
+        return app.getSharedPreferences(name, Context.MODE_PRIVATE);
+    }
+
+    private static void notifyTextShortcutsChanged() {
+        try {
+            Class<?> cls = Class.forName(
+                    "dev.jason.gboardpatches.extension.textshortcuts.GboardTextShortcutsSettings");
+            cls.getMethod("invalidateCache").invoke(null);
+        } catch (Throwable ignore) {}
+    }
+
+    public static boolean isValidShortcutKey(String s) {
+        if (s == null || s.isEmpty() || s.length() > 64) return false;
+        for (int i = 0; i < s.length(); i++) {
+            if (Character.isWhitespace(s.charAt(i))) return false;
+        }
+        return true;
+    }
+
+    public static boolean isValidShortcutPhrase(String p) {
+        return p != null && !p.trim().isEmpty() && p.length() <= 4000;
+    }
+
+    /** Pure-Java JSON parser for [{"s":"...","p":"..."}] (safe on both Android & host JVM tests). */
+    public static List<ShortcutEntry> parseShortcutsJson(String json) {
+        if (json == null || json.trim().isEmpty()) {
+            return Collections.emptyList();
+        }
+        ArrayList<ShortcutEntry> out = new ArrayList<ShortcutEntry>();
+        int idx = 0;
+        int n = json.length();
+        while (idx < n) {
+            int objStart = json.indexOf('{', idx);
+            if (objStart < 0) break;
+            int pos = objStart + 1;
+            String sVal = null;
+            String pVal = null;
+            while (pos < n) {
+                while (pos < n && Character.isWhitespace(json.charAt(pos))) pos++;
+                if (pos < n && json.charAt(pos) == '}') {
+                    pos++;
+                    break;
+                }
+                if (pos < n && json.charAt(pos) == ',') {
+                    pos++;
+                    continue;
+                }
+                if (pos >= n || json.charAt(pos) != '"') {
+                    pos++;
+                    continue;
+                }
+                int[] nextPos = new int[]{pos};
+                String key = readJsonString(json, nextPos);
+                pos = nextPos[0];
+                while (pos < n && (Character.isWhitespace(json.charAt(pos)) || json.charAt(pos) == ':')) pos++;
+                if (pos < n && json.charAt(pos) == '"') {
+                    nextPos[0] = pos;
+                    String val = readJsonString(json, nextPos);
+                    pos = nextPos[0];
+                    if ("s".equals(key)) sVal = val;
+                    else if ("p".equals(key)) pVal = val;
+                } else {
+                    while (pos < n && json.charAt(pos) != ',' && json.charAt(pos) != '}') pos++;
+                }
+            }
+            if (isValidShortcutKey(sVal) && isValidShortcutPhrase(pVal)) {
+                out.add(new ShortcutEntry(sVal, pVal));
+            }
+            idx = pos;
+        }
+        return out;
+    }
+
+    private static String readJsonString(String src, int[] ioPos) {
+        int i = ioPos[0];
+        int n = src.length();
+        if (i >= n || src.charAt(i) != '"') return "";
+        i++;
+        StringBuilder sb = new StringBuilder();
+        while (i < n) {
+            char c = src.charAt(i++);
+            if (c == '"') break;
+            if (c == '\\' && i < n) {
+                char esc = src.charAt(i++);
+                switch (esc) {
+                    case '"': sb.append('"'); break;
+                    case '\\': sb.append('\\'); break;
+                    case '/': sb.append('/'); break;
+                    case 'n': sb.append('\n'); break;
+                    case 'r': sb.append('\r'); break;
+                    case 't': sb.append('\t'); break;
+                    case 'b': sb.append('\b'); break;
+                    case 'f': sb.append('\f'); break;
+                    case 'u':
+                        if (i + 4 <= n) {
+                            try {
+                                sb.append((char) Integer.parseInt(src.substring(i, i + 4), 16));
+                                i += 4;
+                            } catch (NumberFormatException ignore) {}
+                        }
+                        break;
+                    default:
+                        sb.append(esc);
+                        break;
+                }
+            } else {
+                sb.append(c);
+            }
+        }
+        ioPos[0] = i;
+        return sb.toString();
+    }
+
+    public static String encodeShortcutsJson(List<ShortcutEntry> list) {
+        if (list == null || list.isEmpty()) return "[]";
+        StringBuilder sb = new StringBuilder("[");
+        boolean first = true;
+        for (int i = 0; i < list.size(); i++) {
+            ShortcutEntry e = list.get(i);
+            if (e == null || !isValidShortcutKey(e.shortcut) || !isValidShortcutPhrase(e.phrase)) {
+                continue;
+            }
+            if (!first) sb.append(',');
+            first = false;
+            sb.append("{\"s\":");
+            appendJsonEscaped(sb, e.shortcut);
+            sb.append(",\"p\":");
+            appendJsonEscaped(sb, e.phrase);
+            sb.append('}');
+        }
+        sb.append(']');
+        return sb.toString();
+    }
+
+    private static void appendJsonEscaped(StringBuilder sb, String s) {
+        sb.append('"');
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            switch (c) {
+                case '"': sb.append("\\\""); break;
+                case '\\': sb.append("\\\\"); break;
+                case '\n': sb.append("\\n"); break;
+                case '\r': sb.append("\\r"); break;
+                case '\t': sb.append("\\t"); break;
+                default:
+                    if (c < 0x20) {
+                        sb.append(String.format("\\u%04x", Integer.valueOf((int) c)));
+                    } else {
+                        sb.append(c);
+                    }
+                    break;
+            }
+        }
+        sb.append('"');
+    }
+
+    public static void populateDictionaryPage(final BramsSettingsActivity act, final LinearLayout host) {
+        final AppleHigUi.HigPalette p = act.hig;
+        final Context ctx = act;
+        final SharedPreferences scSp = openDevicePrefs(ctx, PREF_FILE_SHORTCUTS);
+
+        AppleHigUi.addSectionHeader(p, host, "Từ điển & Gõ tắt thông minh");
+        LinearLayout topCard = AppleHigUi.createInsetCard(p);
+
+        AppleHigUi.addSwitchRow(
+                p, topCard, AppleHigUi.IOS_INDIGO, AppleHigUi.ICON_BOOK,
+                "Bật Gõ tắt văn bản",
+                "Gõ cụm ký tự ngắn (VD: dc, sdt, stk) để bung thành câu đầy đủ",
+                scSp == null || scSp.getBoolean(KEY_SC_ENABLED, true),
+                new AppleHigUi.ToggleListener() {
+                    @Override
+                    public void onToggle(boolean checked) {
+                        if (scSp != null) scSp.edit().putBoolean(KEY_SC_ENABLED, checked).apply();
+                        notifyTextShortcutsChanged();
+                    }
+                });
+
+        AppleHigUi.addInsetSeparator(p, topCard, true);
+        LinearLayout modeBox = new LinearLayout(ctx);
+        modeBox.setOrientation(LinearLayout.VERTICAL);
+        modeBox.setPadding(p.px(16f), p.px(11f), p.px(14f), p.px(12f));
+        TextView mTitle = AppleHigUi.label(ctx, "Cách bung từ gõ tắt", 15f, p.label, 0);
+        mTitle.setPadding(0, 0, 0, p.px(8f));
+        modeBox.addView(mTitle);
+        int curMode = scSp != null ? Math.max(0, Math.min(2, scSp.getInt(KEY_SC_MODE, 0))) : 0;
+        LinearLayout modeSeg = AppleHigUi.createSegmentedControl(
+                p, SC_MODE_LABELS_VI, curMode,
+                new AppleHigUi.SegmentListener() {
+                    @Override
+                    public void onSelect(int index) {
+                        if (scSp != null) scSp.edit().putInt(KEY_SC_MODE, index).apply();
+                        notifyTextShortcutsChanged();
+                    }
+                });
+        modeBox.addView(modeSeg, new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP));
+        topCard.addView(modeBox, new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP));
+
+        AppleHigUi.addSwitchRow(
+                p, topCard, AppleHigUi.IOS_BLUE, AppleHigUi.ICON_SPARKLE,
+                "Đồng bộ từ điển cá nhân hoá",
+                "Kết hợp từ vựng riêng và từ tắt khi gợi ý trên thanh công cụ",
+                GBramsEnginePrefs.getBool(ctx, GBramsEnginePrefs.KEY_PERSONALIZED_DICTS, true),
+                new AppleHigUi.ToggleListener() {
+                    @Override
+                    public void onToggle(boolean checked) {
+                        GBramsEnginePrefs.putBool(ctx, GBramsEnginePrefs.KEY_PERSONALIZED_DICTS, checked);
+                        GBramsEnginePrefs.putBool(ctx, GBramsEnginePrefs.KEY_SHORTCUTS_DICT, checked);
+                    }
+                });
+
+        AppleHigUi.mountInsetCard(p, host, topCard);
+
+        AppleHigUi.addSectionHeader(p, host, "Danh sách từ gõ tắt");
+        final LinearLayout listCard = AppleHigUi.createInsetCard(p);
+        AppleHigUi.mountInsetCard(p, host, listCard);
+
+        final Runnable[] rebuildListRef = new Runnable[1];
+        rebuildListRef[0] = new Runnable() {
+            @Override
+            public void run() {
+                listCard.removeAllViews();
+                final List<ShortcutEntry> entries = parseShortcutsJson(
+                        scSp != null ? scSp.getString(KEY_SC_ENTRIES, "") : "");
+
+                AppleHigUi.addNavigationRow(
+                        p, listCard, AppleHigUi.IOS_GREEN, AppleHigUi.ICON_SPARKLE,
+                        "Thêm từ gõ tắt mới",
+                        "Tạo phím tắt nhanh cho địa chỉ, email, số tài khoản hoặc câu mẫu",
+                        "Thêm",
+                        new Runnable() {
+                            @Override
+                            public void run() {
+                                showShortcutEditorDialog(act, scSp, entries, null, rebuildListRef[0]);
+                            }
+                        });
+
+                for (int i = 0; i < entries.size(); i++) {
+                    final ShortcutEntry item = entries.get(i);
+                    AppleHigUi.addNavigationRow(
+                            p, listCard, AppleHigUi.IOS_INDIGO, AppleHigUi.ICON_BOOK,
+                            item.shortcut,
+                            item.phrase,
+                            "Sửa",
+                            new Runnable() {
+                                @Override
+                                public void run() {
+                                    showShortcutEditorDialog(act, scSp, entries, item, rebuildListRef[0]);
+                                }
+                            });
+                }
+            }
+        };
+        rebuildListRef[0].run();
+        AppleHigUi.addSectionFooter(
+                p, host,
+                "Ngoài danh sách trên, bộ gõ Tiếng Việt của GBrams đã hỗ trợ sẵn các chữ viết tắt phổ thông như vđề, gđình, Qtrọng, bthường, ngdùng.");
+    }
+
+    private static void showShortcutEditorDialog(
+            final BramsSettingsActivity act,
+            final SharedPreferences scSp,
+            final List<ShortcutEntry> currentList,
+            final ShortcutEntry editingOrNull,
+            final Runnable onChanged) {
+        if (act == null || act.isFinishing()) return;
+        final AppleHigUi.HigPalette p = act.hig;
+        final Dialog dlg = new Dialog(act);
+        dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        dlg.setCanceledOnTouchOutside(true);
+
+        DisplayMetrics dm = act.getResources().getDisplayMetrics();
+        int targetW = GBramsUpdater.computePopupWidthPx(dm.widthPixels, p.dp, 1.0f);
+
+        LinearLayout card = new LinearLayout(act);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(p.px(20f), p.px(18f), p.px(20f), p.px(16f));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(p.dp * 20f);
+        bg.setColor(p.dark ? 0xFF1E1E22 : 0xFFFFFFFF);
+        bg.setStroke(Math.max(1, Math.round(p.dp * 0.7f)), p.separator);
+        card.setBackground(bg);
+
+        card.addView(AppleHigUi.label(
+                act, editingOrNull == null ? "Thêm từ gõ tắt" : "Sửa từ gõ tắt", 17f, p.label, 1));
+
+        final EditText scEdit = buildHigInput(act, p, "Từ tắt không dấu cách (VD: dc, sdt)");
+        final EditText phEdit = buildHigInput(act, p, "Cụm từ đầy đủ sẽ thay thế");
+        phEdit.setSingleLine(false);
+        phEdit.setMaxLines(4);
+        if (editingOrNull != null) {
+            scEdit.setText(editingOrNull.shortcut);
+            phEdit.setText(editingOrNull.phrase);
+        }
+
+        LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP);
+        lp1.topMargin = p.px(12f);
+        card.addView(scEdit, lp1);
+
+        LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP);
+        lp2.topMargin = p.px(10f);
+        lp2.bottomMargin = p.px(14f);
+        card.addView(phEdit, lp2);
+
+        LinearLayout btnRow = new LinearLayout(act);
+        btnRow.setOrientation(LinearLayout.HORIZONTAL);
+
+        if (editingOrNull != null) {
+            TextView delBtn = buildDialogButton(act, p, "Xoá", AppleHigUi.IOS_RED, false);
+            delBtn.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    ArrayList<ShortcutEntry> next = new ArrayList<ShortcutEntry>();
+                    for (int i = 0; i < currentList.size(); i++) {
+                        ShortcutEntry e = currentList.get(i);
+                        if (!e.shortcut.equals(editingOrNull.shortcut)) next.add(e);
+                    }
+                    if (scSp != null) {
+                        scSp.edit().putString(KEY_SC_ENTRIES, encodeShortcutsJson(next)).apply();
+                    }
+                    notifyTextShortcutsChanged();
+                    dlg.dismiss();
+                    if (onChanged != null) onChanged.run();
+                }
+            });
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(0, AppleHigUi.WRAP, 1f);
+            dlp.rightMargin = p.px(8f);
+            btnRow.addView(delBtn, dlp);
+        }
+
+        TextView cancelBtn = buildDialogButton(act, p, "Huỷ", p.secondaryLabel, false);
+        cancelBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                dlg.dismiss();
+            }
+        });
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, AppleHigUi.WRAP, 1f);
+        clp.rightMargin = p.px(8f);
+        btnRow.addView(cancelBtn, clp);
+
+        TextView saveBtn = buildDialogButton(act, p, "Lưu", p.blue, true);
+        saveBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                String k = scEdit.getText() != null ? scEdit.getText().toString().trim() : "";
+                String ph = phEdit.getText() != null ? phEdit.getText().toString().trim() : "";
+                if (!isValidShortcutKey(k)) {
+                    Toast.makeText(act, "Từ tắt không được để trống hoặc chứa khoảng trắng", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                if (!isValidShortcutPhrase(ph)) {
+                    Toast.makeText(act, "Vui lòng nhập cụm từ đầy đủ", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                LinkedHashMap<String, String> map = new LinkedHashMap<String, String>();
+                for (int i = 0; i < currentList.size(); i++) {
+                    ShortcutEntry e = currentList.get(i);
+                    map.put(e.shortcut, e.phrase);
+                }
+                if (editingOrNull != null && !editingOrNull.shortcut.equals(k)) {
+                    map.remove(editingOrNull.shortcut);
+                }
+                map.put(k, ph);
+                ArrayList<ShortcutEntry> next = new ArrayList<ShortcutEntry>(map.size());
+                for (Map.Entry<String, String> en : map.entrySet()) {
+                    next.add(new ShortcutEntry(en.getKey(), en.getValue()));
+                }
+                if (scSp != null) {
+                    scSp.edit().putString(KEY_SC_ENTRIES, encodeShortcutsJson(next)).apply();
+                }
+                notifyTextShortcutsChanged();
+                GBramsSmartEngine.feedCommittedTextForLearning(GBramsSmartEngine.LANG_VI, ph + ".", true);
+                dlg.dismiss();
+                if (onChanged != null) onChanged.run();
+            }
+        });
+        btnRow.addView(saveBtn, new LinearLayout.LayoutParams(0, AppleHigUi.WRAP, 1f));
+        card.addView(btnRow, new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP));
+
+        dlg.setContentView(card);
+        Window w = dlg.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(0));
+            w.setLayout(targetW, AppleHigUi.WRAP);
+        }
+        dlg.show();
+    }
+
+    private static EditText buildHigInput(Context ctx, AppleHigUi.HigPalette p, String hint) {
+        EditText et = new EditText(ctx);
+        et.setHint(hint);
+        et.setHintTextColor(p.secondaryLabel);
+        et.setTextColor(p.label);
+        et.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+        et.setSingleLine(true);
+        et.setPadding(p.px(12f), p.px(10f), p.px(12f), p.px(10f));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(p.dp * 10f);
+        bg.setColor(p.tertiary);
+        et.setBackground(bg);
+        return et;
+    }
+
+    private static TextView buildDialogButton(
+            Context ctx, AppleHigUi.HigPalette p, String text, int color, boolean filled) {
+        TextView tv = AppleHigUi.label(ctx, text, 14.5f, filled ? 0xFFFFFFFF : color, 1);
+        tv.setGravity(Gravity.CENTER);
+        tv.setSingleLine(true);
+        tv.setEllipsize(TextUtils.TruncateAt.END);
+        tv.setPadding(p.px(10f), p.px(10f), p.px(10f), p.px(10f));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(p.dp * 10f);
+        bg.setColor(filled ? color : p.tertiary);
+        tv.setBackground(bg);
+        return tv;
+    }
+
+    // =========================================================================
+    // 3. BẢNG NHỚ TẠM (CLIPBOARD)
+    // =========================================================================
+
+    public static void populateClipboardPage(final BramsSettingsActivity act, final LinearLayout host) {
+        final AppleHigUi.HigPalette p = act.hig;
+        final Context ctx = act;
+        final SharedPreferences liqSp = Prefs.get(ctx);
+
+        AppleHigUi.addSectionHeader(p, host, "Khay nhớ tạm & Dán nhanh");
+        LinearLayout card = AppleHigUi.createInsetCard(p);
+
+        AppleHigUi.addSwitchRow(
+                p, card, AppleHigUi.IOS_ORANGE, AppleHigUi.ICON_CLIPBOARD,
+                "Lưu lịch sử bảng nhớ tạm",
+                "Giữ các đoạn văn bản sao chép gần đây trong khay nhớ bàn phím",
+                GBramsEnginePrefs.getBool(ctx, GBramsEnginePrefs.KEY_CLIPBOARD_OPT_IN, true),
+                new AppleHigUi.ToggleListener() {
+                    @Override
+                    public void onToggle(boolean checked) {
+                        GBramsEnginePrefs.putBool(ctx, GBramsEnginePrefs.KEY_CLIPBOARD_OPT_IN, checked);
+                    }
+                });
+
+        AppleHigUi.addSwitchRow(
+                p, card, AppleHigUi.IOS_BLUE, AppleHigUi.ICON_SPARKLE,
+                "Chip dán nhanh trên thanh gợi ý",
+                "Tự hiển thị mã xác thực, số điện thoại hoặc liên kết vừa sao chép",
+                GBramsEnginePrefs.getBool(ctx, GBramsEnginePrefs.KEY_INLINE_SUGGESTION, true),
+                new AppleHigUi.ToggleListener() {
+                    @Override
+                    public void onToggle(boolean checked) {
+                        GBramsEnginePrefs.putBool(ctx, GBramsEnginePrefs.KEY_INLINE_SUGGESTION, checked);
+                        if (liqSp != null) liqSp.edit().putBoolean(Prefs.SMART_CLIP, checked).apply();
+                    }
+                });
+
+        AppleHigUi.addSwitchRow(
+                p, card, AppleHigUi.IOS_TEAL, AppleHigUi.ICON_PALETTE,
+                "Lưu ảnh chụp màn hình gần đây",
+                "Cho phép dán nhanh ảnh vừa chụp màn hình vào khung trò chuyện",
+                GBramsEnginePrefs.getBool(ctx, GBramsEnginePrefs.KEY_CLIPBOARD_SCREENSHOT, false),
+                new AppleHigUi.ToggleListener() {
+                    @Override
+                    public void onToggle(boolean checked) {
+                        GBramsEnginePrefs.putBool(ctx, GBramsEnginePrefs.KEY_CLIPBOARD_SCREENSHOT, checked);
+                    }
+                });
+
+        AppleHigUi.mountInsetCard(p, host, card);
+
+        AppleHigUi.addSectionHeader(p, host, "Bộ nhớ tạm hiện tại");
+        LinearLayout clearCard = AppleHigUi.createInsetCard(p);
+        final TextView[] clipStateRef = new TextView[1];
+        clipStateRef[0] = AppleHigUi.addNavigationRow(
+                p, clearCard, AppleHigUi.IOS_RED, AppleHigUi.ICON_CLIPBOARD,
+                "Xoá nội dung đang sao chép",
+                "Làm trống bộ nhớ tạm hiện hành của hệ thống",
+                hasPrimaryClip(ctx) ? "Đang có dữ liệu" : "Đang trống",
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        clearSystemClipboard(ctx);
+                        if (clipStateRef[0] != null) clipStateRef[0].setText("Đang trống");
+                        Toast.makeText(ctx, "Đã xoá nội dung bộ nhớ tạm", Toast.LENGTH_SHORT).show();
+                    }
+                });
+        AppleHigUi.mountInsetCard(p, host, clearCard);
+    }
+
+    private static boolean hasPrimaryClip(Context ctx) {
+        try {
+            ClipboardManager cm = (ClipboardManager) ctx.getSystemService(Context.CLIPBOARD_SERVICE);
+            return cm != null && cm.hasPrimaryClip();
+        } catch (Throwable ignore) {
+            return false;
+        }
+    }
+
+    private static void clearSystemClipboard(Context ctx) {
+        try {
+            ClipboardManager cm = (ClipboardManager) ctx.getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm == null) return;
+            if (Build.VERSION.SDK_INT >= 28) {
+                cm.clearPrimaryClip();
+            } else {
+                cm.setPrimaryClip(ClipData.newPlainText("", ""));
+            }
+        } catch (Throwable ignore) {}
+    }
+
+    // =========================================================================
+    // 4. NHẬP LIỆU BẰNG GIỌNG NÓI (VOICE TYPING)
+    // =========================================================================
+
+    public static void populateVoicePage(final BramsSettingsActivity act, final LinearLayout host) {
+        final AppleHigUi.HigPalette p = act.hig;
+        final Context ctx = act;
+        final SharedPreferences liqSp = Prefs.get(ctx);
+
+        AppleHigUi.addSectionHeader(p, host, "Đọc văn bản bằng giọng nói");
+        LinearLayout card = AppleHigUi.createInsetCard(p);
+
+        AppleHigUi.addSwitchRow(
+                p, card, AppleHigUi.IOS_RED, AppleHigUi.ICON_MIC,
+                "Bật nhập liệu bằng giọng nói",
+                "Hiển thị nút Micro trên thanh gợi ý để chuyển giọng nói thành văn bản",
+                GBramsEnginePrefs.getBool(ctx, GBramsEnginePrefs.KEY_VOICE_INPUT, true),
+                new AppleHigUi.ToggleListener() {
+                    @Override
+                    public void onToggle(boolean checked) {
+                        GBramsEnginePrefs.putBool(ctx, GBramsEnginePrefs.KEY_VOICE_INPUT, checked);
+                    }
+                });
+
+        AppleHigUi.addSwitchRow(
+                p, card, AppleHigUi.IOS_BLUE, AppleHigUi.ICON_SPARKLE,
+                "Xử lý nhận diện nhanh trên thiết bị",
+                "Giảm độ trễ khi đọc Tiếng Việt và ngoại ngữ",
+                GBramsEnginePrefs.getBool(ctx, GBramsEnginePrefs.KEY_ONDEVICE_VOICE, true),
+                new AppleHigUi.ToggleListener() {
+                    @Override
+                    public void onToggle(boolean checked) {
+                        GBramsEnginePrefs.putBool(ctx, GBramsEnginePrefs.KEY_ONDEVICE_VOICE, checked);
+                    }
+                });
+
+        AppleHigUi.addSwitchRow(
+                p, card, AppleHigUi.IOS_GREEN, AppleHigUi.ICON_FONT,
+                "Tự động điền dấu câu khi đọc",
+                "Tự thêm dấu chấm, dấu phẩy theo nhịp nghỉ giọng nói",
+                GBramsEnginePrefs.getBool(ctx, GBramsEnginePrefs.KEY_VOICE_AUTO_PUNCT, true),
+                new AppleHigUi.ToggleListener() {
+                    @Override
+                    public void onToggle(boolean checked) {
+                        GBramsEnginePrefs.putBool(ctx, GBramsEnginePrefs.KEY_VOICE_AUTO_PUNCT, checked);
+                    }
+                });
+
+        AppleHigUi.addSwitchRow(
+                p, card, AppleHigUi.IOS_INDIGO, AppleHigUi.ICON_SPEAKER,
+                "Thu âm qua Micro Bluetooth",
+                "Cho phép dùng micro tai nghe không dây khi đang kết nối",
+                liqSp == null || !liqSp.getBoolean(Prefs.BT_MIC, false),
+                new AppleHigUi.ToggleListener() {
+                    @Override
+                    public void onToggle(boolean checked) {
+                        if (liqSp != null) liqSp.edit().putBoolean(Prefs.BT_MIC, !checked).apply();
+                    }
+                });
+
+        AppleHigUi.mountInsetCard(p, host, card);
+    }
+
+    // =========================================================================
+    // 5. EMOJI, NHÃN DÁN & GIF
+    // =========================================================================
+
+    public static void populateEmojiPage(final BramsSettingsActivity act, final LinearLayout host) {
+        final AppleHigUi.HigPalette p = act.hig;
+        final Context ctx = act;
+
+        AppleHigUi.addSectionHeader(p, host, "Biểu tượng cảm xúc & Nhãn dán");
+        LinearLayout card = AppleHigUi.createInsetCard(p);
+
+        AppleHigUi.addSwitchRow(
+                p, card, AppleHigUi.IOS_YELLOW, AppleHigUi.ICON_SMILE,
+                "Thanh chọn nhanh Emoji",
+                "Hiện hàng biểu tượng cảm xúc truy cập nhanh phía trên bàn phím",
+                GBramsEnginePrefs.getBool(ctx, GBramsEnginePrefs.KEY_FAST_ACCESS_BAR, false),
+                new AppleHigUi.ToggleListener() {
+                    @Override
+                    public void onToggle(boolean checked) {
+                        GBramsEnginePrefs.putBool(ctx, GBramsEnginePrefs.KEY_FAST_ACCESS_BAR, checked);
+                    }
+                });
+
+        AppleHigUi.addSwitchRow(
+                p, card, AppleHigUi.IOS_ORANGE, AppleHigUi.ICON_SPARKLE,
+                "Nút Emoji trên thanh công cụ",
+                "Giữ lối tắt mở nhanh bảng Emoji, GIF & Nhãn dán trên thanh gợi ý",
+                GBramsEnginePrefs.getBool(ctx, GBramsEnginePrefs.KEY_TOOLBAR_EMOJI_BTN, true),
+                new AppleHigUi.ToggleListener() {
+                    @Override
+                    public void onToggle(boolean checked) {
+                        GBramsEnginePrefs.putBool(ctx, GBramsEnginePrefs.KEY_TOOLBAR_EMOJI_BTN, checked);
+                    }
+                });
+
+        AppleHigUi.addSwitchRow(
+                p, card, AppleHigUi.IOS_PINK, AppleHigUi.ICON_MAGIC,
+                "Gợi ý Emoji khi đang gõ từ",
+                "Đề xuất biểu tượng cảm xúc phù hợp với từ vừa nhập",
+                GBramsEnginePrefs.getBool(ctx, GBramsEnginePrefs.KEY_EMOJI_SUGGESTION, true),
+                new AppleHigUi.ToggleListener() {
+                    @Override
+                    public void onToggle(boolean checked) {
+                        GBramsEnginePrefs.putBool(ctx, GBramsEnginePrefs.KEY_EMOJI_SUGGESTION, checked);
+                    }
+                });
+
+        AppleHigUi.addSwitchRow(
+                p, card, AppleHigUi.IOS_PURPLE, AppleHigUi.ICON_PALETTE,
+                "Gợi ý Nhãn dán khi đang gõ",
+                "Hiển thị nhãn dán biểu cảm liên quan trên thanh gợi ý",
+                GBramsEnginePrefs.getBool(ctx, GBramsEnginePrefs.KEY_STICKER_PREDICTION, false),
+                new AppleHigUi.ToggleListener() {
+                    @Override
+                    public void onToggle(boolean checked) {
+                        GBramsEnginePrefs.putBool(ctx, GBramsEnginePrefs.KEY_STICKER_PREDICTION, checked);
+                    }
+                });
+
+        AppleHigUi.addSwitchRow(
+                p, card, AppleHigUi.IOS_TEAL, AppleHigUi.ICON_KEYBOARD,
+                "Emoji gần đây trong bảng ký hiệu (?123)",
+                "Hiện các Emoji vừa dùng ở hàng phụ của trang ký hiệu",
+                GBramsEnginePrefs.getBool(ctx, GBramsEnginePrefs.KEY_RECENT_EMOJI_SYMBOL, true),
+                new AppleHigUi.ToggleListener() {
+                    @Override
+                    public void onToggle(boolean checked) {
+                        GBramsEnginePrefs.putBool(ctx, GBramsEnginePrefs.KEY_RECENT_EMOJI_SYMBOL, checked);
+                    }
+                });
+
+        AppleHigUi.mountInsetCard(p, host, card);
+    }
+
+    // =========================================================================
+    // 6. DỊCH TRỰC TIẾP & TÌM KIẾM WEB
+    // =========================================================================
+
+    public static void populateTranslatePage(final BramsSettingsActivity act, final LinearLayout host) {
+        final AppleHigUi.HigPalette p = act.hig;
+        final Context ctx = act;
+        final SharedPreferences patchSp = openDevicePrefs(ctx, PREF_FILE_PATCHES);
+
+        AppleHigUi.addSectionHeader(p, host, "Dịch thuật & Tra cứu trực tiếp");
+        LinearLayout card = AppleHigUi.createInsetCard(p);
+
+        AppleHigUi.addSwitchRow(
+                p, card, AppleHigUi.IOS_BLUE, AppleHigUi.ICON_TRANSLATE,
+                "Tự đề xuất Dịch khi sao chép ngoại ngữ",
+                "Hiển thị gợi ý dịch nhanh ngay trên thanh công cụ khi phát hiện văn bản ngoại ngữ",
+                GBramsEnginePrefs.getBool(ctx, GBramsEnginePrefs.KEY_AUTO_SHOW_TRANSLATE, false),
+                new AppleHigUi.ToggleListener() {
+                    @Override
+                    public void onToggle(boolean checked) {
+                        GBramsEnginePrefs.putBool(ctx, GBramsEnginePrefs.KEY_AUTO_SHOW_TRANSLATE, checked);
+                    }
+                });
+
+        AppleHigUi.addSwitchRow(
+                p, card, AppleHigUi.IOS_TEAL, AppleHigUi.ICON_GLOBE,
+                "Cửa sổ Tìm kiếm Web nổi",
+                "Cho phép mở khung tìm kiếm trực tiếp ngay trong bàn phím",
+                patchSp == null || patchSp.getBoolean("pref_floating_web_search_enabled", true),
+                new AppleHigUi.ToggleListener() {
+                    @Override
+                    public void onToggle(boolean checked) {
+                        if (patchSp != null) {
+                            patchSp.edit().putBoolean("pref_floating_web_search_enabled", checked).commit();
+                        }
+                    }
+                });
+
+        AppleHigUi.addNavigationRow(
+                p, card, AppleHigUi.IOS_INDIGO, AppleHigUi.ICON_KEYBOARD,
+                "Mở khung Gõ thử để dùng Dịch trực tiếp",
+                "Chạm biểu tượng Dịch trên thanh công cụ bàn phím để dịch hai chiều ngay khi gõ",
+                "Gõ thử",
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        act.closeSubPage();
+                        act.openTestDrawerForPreview();
+                    }
+                });
+
+        AppleHigUi.mountInsetCard(p, host, card);
+    }
+
+    // =========================================================================
+    // 7. THANH CÔNG CỤ & TIỆN ÍCH MỞ RỘNG (Replaces GboardPatchesSettingsActivity)
+    // =========================================================================
+
+    public static void populateToolbarToolsPage(final BramsSettingsActivity act, final LinearLayout host) {
+        final AppleHigUi.HigPalette p = act.hig;
+        final Context ctx = act;
+        final SharedPreferences patchSp = openDevicePrefs(ctx, PREF_FILE_PATCHES);
+        final SharedPreferences incogSp = openDevicePrefs(ctx, PREF_FILE_INCOGNITO);
+        final SharedPreferences liqSp = Prefs.get(ctx);
+
+        AppleHigUi.addSectionHeader(p, host, "Giao diện Thanh gợi ý");
+        LinearLayout barCard = AppleHigUi.createInsetCard(p);
+
+        AppleHigUi.addSwitchRow(
+                p, barCard, AppleHigUi.IOS_BLUE, AppleHigUi.ICON_SPARKLE,
+                "Chip gợi ý bo tròn",
+                "Hiển thị các ô từ gợi ý dạng viên thuốc bo tròn hiện đại",
+                patchSp != null && patchSp.getBoolean("pref_toolbar_round_chips_enabled", false),
+                new AppleHigUi.ToggleListener() {
+                    @Override
+                    public void onToggle(boolean checked) {
+                        if (patchSp != null) {
+                            patchSp.edit().putBoolean("pref_toolbar_round_chips_enabled", checked).commit();
+                        }
+                    }
+                });
+
+        AppleHigUi.addSwitchRow(
+                p, barCard, AppleHigUi.IOS_CYAN, AppleHigUi.ICON_WAVE,
+                "Chuyển động mượt khi đổi gợi ý",
+                "Làm mượt chuyển tiếp chữ trên thanh gợi ý khi đang gõ nhanh",
+                patchSp == null || patchSp.getBoolean("pref_toolbar_round_chips_smooth_suggestions", true),
+                new AppleHigUi.ToggleListener() {
+                    @Override
+                    public void onToggle(boolean checked) {
+                        if (patchSp != null) {
+                            patchSp.edit().putBoolean("pref_toolbar_round_chips_smooth_suggestions", checked).commit();
+                        }
+                    }
+                });
+
+        AppleHigUi.addSwitchRow(
+                p, barCard, AppleHigUi.IOS_GRAY, AppleHigUi.ICON_SLIDERS,
+                "Ẩn vạch ngăn giữa các từ gợi ý",
+                "Tạo thanh gợi ý liền mạch tối giản",
+                patchSp != null && patchSp.getBoolean("pref_toolbar_round_chips_hide_suggestion_dividers", false),
+                new AppleHigUi.ToggleListener() {
+                    @Override
+                    public void onToggle(boolean checked) {
+                        if (patchSp != null) {
+                            patchSp.edit().putBoolean("pref_toolbar_round_chips_hide_suggestion_dividers", checked).commit();
+                        }
+                    }
+                });
+
+        AppleHigUi.mountInsetCard(p, host, barCard);
+
+        AppleHigUi.addSectionHeader(p, host, "Tiện ích thao tác nhanh");
+        LinearLayout extCard = AppleHigUi.createInsetCard(p);
+
+        AppleHigUi.addSwitchRow(
+                p, extCard, AppleHigUi.IOS_PURPLE, AppleHigUi.ICON_PUZZLE,
+                "Chèn nhanh & Máy tính trên thanh gợi ý",
+                "Tự tính phép toán (VD: 125*8=) và chèn nhanh ngày giờ",
+                patchSp == null || patchSp.getBoolean("pref_quick_insert_enabled", true),
+                new AppleHigUi.ToggleListener() {
+                    @Override
+                    public void onToggle(boolean checked) {
+                        if (patchSp != null) {
+                            patchSp.edit().putBoolean("pref_quick_insert_enabled", checked).commit();
+                        }
+                    }
+                });
+
+        AppleHigUi.addSwitchRow(
+                p, extCard, AppleHigUi.IOS_ORANGE, AppleHigUi.ICON_HAND_TAP,
+                "Thao tác nhấn giữ nhanh trên bàn phím",
+                "Hỗ trợ thao tác chọn văn bản, sao chép và dán nhanh",
+                patchSp == null || patchSp.getBoolean("pref_long_press_quick_actions_enabled", true),
+                new AppleHigUi.ToggleListener() {
+                    @Override
+                    public void onToggle(boolean checked) {
+                        if (patchSp != null) {
+                            patchSp.edit().putBoolean("pref_long_press_quick_actions_enabled", checked).commit();
+                        }
+                    }
+                });
+
+        AppleHigUi.addSwitchRow(
+                p, extCard, AppleHigUi.IOS_GREEN, AppleHigUi.ICON_KEYBOARD,
+                "Phím Enter gửi tin nhắn trong WhatsApp",
+                "Đổi phím xuống dòng thành nút Gửi trực tiếp trong khung chat",
+                patchSp != null && patchSp.getBoolean("pref_long_press_quick_actions_whatsapp_enter_key", false),
+                new AppleHigUi.ToggleListener() {
+                    @Override
+                    public void onToggle(boolean checked) {
+                        if (patchSp != null) {
+                            patchSp.edit().putBoolean("pref_long_press_quick_actions_whatsapp_enter_key", checked).commit();
+                        }
+                    }
+                });
+
+        AppleHigUi.addSwitchRow(
+                p, extCard, AppleHigUi.IOS_TEAL, AppleHigUi.ICON_SPRING,
+                "Vuốt xuống bàn phím để ẩn nhanh",
+                "Vuốt nhẹ xuống để thu gọn bàn phím",
+                patchSp != null && patchSp.getBoolean("pref_swipe_down_dismiss_keyboard_enabled", false),
+                new AppleHigUi.ToggleListener() {
+                    @Override
+                    public void onToggle(boolean checked) {
+                        if (patchSp != null) {
+                            patchSp.edit().putBoolean("pref_swipe_down_dismiss_keyboard_enabled", checked).commit();
+                        }
+                        if (liqSp != null) {
+                            liqSp.edit().putBoolean(Prefs.SWIPE_DISMISS, checked).apply();
+                        }
+                    }
+                });
+
+        AppleHigUi.addSwitchRow(
+                p, extCard, AppleHigUi.IOS_INDIGO, AppleHigUi.ICON_LOCK,
+                "Nút Ẩn danh thủ công trên thanh công cụ",
+                "Bật/tắt nhanh chế độ gõ Ẩn danh không lưu lịch sử bất kỳ lúc nào",
+                incogSp != null && incogSp.getBoolean("pref_manual_incognito_feature_enabled", false),
+                new AppleHigUi.ToggleListener() {
+                    @Override
+                    public void onToggle(boolean checked) {
+                        if (incogSp != null) {
+                            incogSp.edit().putBoolean("pref_manual_incognito_feature_enabled", checked).commit();
+                        }
+                    }
+                });
+
+        AppleHigUi.addNavigationRow(
+                p, extCard, AppleHigUi.IOS_INDIGO, AppleHigUi.ICON_BOOK,
+                "Quản lý Từ gõ tắt văn bản",
+                "Thêm hoặc sửa các cụm gõ tắt tự động",
+                null,
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        openUnifiedSubPageByRoute(act, "dict");
+                    }
+                });
+
+        AppleHigUi.mountInsetCard(p, host, extCard);
+    }
+
+    // =========================================================================
+    // 8. CHẾ ĐỘ MỘT TAY, BÀN PHÍM TÁCH & VẬT LÝ
+    // =========================================================================
+
+    public static void populateAdvancedLayoutPage(final BramsSettingsActivity act, final LinearLayout host) {
+        final AppleHigUi.HigPalette p = act.hig;
+        final Context ctx = act;
+
+        AppleHigUi.addSectionHeader(p, host, "Chế độ gõ một tay");
+        LinearLayout ohCard = AppleHigUi.createInsetCard(p);
+        LinearLayout ohBox = new LinearLayout(ctx);
+        ohBox.setOrientation(LinearLayout.VERTICAL);
+        ohBox.setPadding(p.px(16f), p.px(12f), p.px(14f), p.px(12f));
+        ohBox.addView(AppleHigUi.label(ctx, "Thu gọn bàn phím về một bên", 15f, p.label, 0));
+        TextView ohSub = AppleHigUi.label(
+                ctx, "Giúp ngón cái vươn tới mọi phím dễ dàng trên màn hình lớn", 12.5f, p.secondaryLabel, 0);
+        ohSub.setPadding(0, p.px(2f), 0, p.px(8f));
+        ohBox.addView(ohSub);
+
+        int curOh = Math.max(0, Math.min(2, GBramsEnginePrefs.getStringInt(ctx, GBramsEnginePrefs.KEY_ONE_HANDED_MODE, 0)));
+        LinearLayout ohSeg = AppleHigUi.createSegmentedControl(
+                p, ONE_HANDED_LABELS_VI, curOh,
+                new AppleHigUi.SegmentListener() {
+                    @Override
+                    public void onSelect(int index) {
+                        GBramsEnginePrefs.putStringInt(ctx, GBramsEnginePrefs.KEY_ONE_HANDED_MODE, index);
+                        GBramsEnginePrefs.putStringInt(ctx, GBramsEnginePrefs.KEY_ONE_HANDED_FOLDABLE, index);
+                    }
+                });
+        ohBox.addView(ohSeg, new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP));
+        ohCard.addView(ohBox, new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP));
+        AppleHigUi.mountInsetCard(p, host, ohCard);
+
+        AppleHigUi.addSectionHeader(p, host, "Màn hình gập, Chia đôi & Bàn phím vật lý");
+        LinearLayout splitCard = AppleHigUi.createInsetCard(p);
+
+        AppleHigUi.addSwitchRow(
+                p, splitCard, AppleHigUi.IOS_TEAL, AppleHigUi.ICON_KEYBOARD,
+                "Nhân đôi phím giữa khi tách bàn phím",
+                "Giữ phím G/V ở cả hai nửa trái và phải trên màn hình gập / xoay ngang",
+                GBramsEnginePrefs.getBool(ctx, GBramsEnginePrefs.KEY_SPLIT_DUP_KEYS, false),
+                new AppleHigUi.ToggleListener() {
+                    @Override
+                    public void onToggle(boolean checked) {
+                        GBramsEnginePrefs.putBool(ctx, GBramsEnginePrefs.KEY_SPLIT_DUP_KEYS, checked);
+                    }
+                });
+
+        AppleHigUi.addSwitchRow(
+                p, splitCard, AppleHigUi.IOS_BLUE, AppleHigUi.ICON_SLIDERS,
+                "Bàn phím nổi khi chia đôi màn hình",
+                "Tự chuyển sang bàn phím nổi gọn nhẹ trong chế độ đa cửa sổ",
+                GBramsEnginePrefs.getBool(ctx, GBramsEnginePrefs.KEY_FLOAT_MULTI_WINDOW, false),
+                new AppleHigUi.ToggleListener() {
+                    @Override
+                    public void onToggle(boolean checked) {
+                        GBramsEnginePrefs.putBool(ctx, GBramsEnginePrefs.KEY_FLOAT_MULTI_WINDOW, checked);
+                    }
+                });
+
+        AppleHigUi.addSwitchRow(
+                p, splitCard, AppleHigUi.IOS_INDIGO, AppleHigUi.ICON_MAGIC,
+                "Gợi ý sửa lỗi cho bàn phím vật lý",
+                "Hiện thanh gợi ý nhỏ khi kết nối bàn phím cứng Bluetooth / USB",
+                GBramsEnginePrefs.getBool(ctx, GBramsEnginePrefs.KEY_PK_SUGGESTIONS, true),
+                new AppleHigUi.ToggleListener() {
+                    @Override
+                    public void onToggle(boolean checked) {
+                        GBramsEnginePrefs.putBool(ctx, GBramsEnginePrefs.KEY_PK_SUGGESTIONS, checked);
+                    }
+                });
+
+        AppleHigUi.mountInsetCard(p, host, splitCard);
+    }
+
+    // =========================================================================
+    // 9. QUYỀN RIÊNG TƯ & AN TOÀN DỮ LIỆU
+    // =========================================================================
+
+    public static void populatePrivacyPage(final BramsSettingsActivity act, final LinearLayout host) {
+        final AppleHigUi.HigPalette p = act.hig;
+        final Context ctx = act;
+        final SharedPreferences incogSp = openDevicePrefs(ctx, PREF_FILE_INCOGNITO);
+
+        AppleHigUi.addSectionHeader(p, host, "Bảo vệ dữ liệu cá nhân");
+        LinearLayout infoCard = AppleHigUi.createInsetCard(p);
+        TextView desc = AppleHigUi.label(
+                ctx,
+                "GBrams xử lý gõ phím, sửa lỗi chính tả và học thói quen 100% ngoại tuyến ngay trên thiết bị. Toàn bộ dịch vụ thu thập nhật ký ngầm và đồng bộ đám mây đã được vô hiệu hoá hoàn toàn. Trong các ô mật khẩu hoặc chế độ Ẩn danh, bàn phím tự động ngừng ghi nhớ từ vựng.",
+                13.5f, p.label, 0);
+        desc.setLineSpacing(p.px(3f), 1.0f);
+        desc.setPadding(p.px(16f), p.px(14f), p.px(16f), p.px(14f));
+        infoCard.addView(desc);
+        AppleHigUi.mountInsetCard(p, host, infoCard);
+
+        AppleHigUi.addSectionHeader(p, host, "Kiểm soát ghi nhớ");
+        LinearLayout ctrlCard = AppleHigUi.createInsetCard(p);
+
+        AppleHigUi.addSwitchRow(
+                p, ctrlCard, AppleHigUi.IOS_PURPLE, AppleHigUi.ICON_SPARKLE,
+                "Học từ & cụm từ theo thói quen",
+                "Lưu từ vựng riêng cục bộ để gợi ý sát ngữ cảnh hơn",
+                GBramsSmartEngine.isHabitLearningEnabled(ctx),
+                new AppleHigUi.ToggleListener() {
+                    @Override
+                    public void onToggle(boolean checked) {
+                        GBramsSmartEngine.setHabitLearningEnabled(ctx, checked);
+                    }
+                });
+
+        AppleHigUi.addSwitchRow(
+                p, ctrlCard, AppleHigUi.IOS_INDIGO, AppleHigUi.ICON_LOCK,
+                "Nút Ẩn danh thủ công trên thanh công cụ",
+                "Cho phép bật nhanh chế độ không lưu lịch sử gõ bất kỳ lúc nào",
+                incogSp != null && incogSp.getBoolean("pref_manual_incognito_feature_enabled", false),
+                new AppleHigUi.ToggleListener() {
+                    @Override
+                    public void onToggle(boolean checked) {
+                        if (incogSp != null) {
+                            incogSp.edit().putBoolean("pref_manual_incognito_feature_enabled", checked).commit();
+                        }
+                    }
+                });
+
+        final TextView[] statsValRef = new TextView[1];
+        statsValRef[0] = AppleHigUi.addNavigationRow(
+                p, ctrlCard, AppleHigUi.IOS_BLUE, AppleHigUi.ICON_BOOK,
+                "Thống kê thói quen đã học",
+                "Xem chi tiết các từ vựng và cụm ngữ cảnh đang lưu trên máy",
+                formatHabitSummaryBadge(ctx),
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        openHabitStatsSubPage(act);
+                    }
+                });
+
+        AppleHigUi.addNavigationRow(
+                p, ctrlCard, AppleHigUi.IOS_RED, AppleHigUi.ICON_BOOK,
+                "Xoá toàn bộ dữ liệu học thói quen",
+                "Đặt lại từ điển thói quen cá nhân về trạng thái ban đầu",
+                "Đặt lại",
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        GBramsTypingUi.showClearHabitConfirmDialog(act, null, new Runnable() {
+                            @Override
+                            public void run() {
+                                if (statsValRef[0] != null) {
+                                    statsValRef[0].setText(formatHabitSummaryBadge(ctx));
+                                }
+                            }
+                        });
+                    }
+                });
+
+        AppleHigUi.mountInsetCard(p, host, ctrlCard);
+    }
+}

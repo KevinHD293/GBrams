@@ -281,14 +281,16 @@ public class BramsSettingsActivity extends Activity {
 
         int startTab = resolveTabFromIntent(getIntent());
         switchToTabInternal(startTab, false, 0);
+        applyOpenRouteFromIntent(getIntent());
 
-        // Defer SoundPool warmup & GitHub OTA check past the first rendered frame so cold-open is 0-jank
+        // Defer SmartEngine warmup, SoundPool warmup & GitHub OTA check past the first rendered frame
         final Intent launchIntent = getIntent();
         if (!GBramsUpdater.handleInstallStatusIntent(this, launchIntent)) {
             screenRoot.postDelayed(new Runnable() {
                 @Override
                 public void run() {
                     if (!isFinishing()) {
+                        GBramsSmartEngine.ensureInitializedAsync(BramsSettingsActivity.this);
                         BramsSound.warmUp(BramsSettingsActivity.this);
                         GBramsUpdater.checkOnAppOpen(BramsSettingsActivity.this);
                     }
@@ -299,6 +301,7 @@ public class BramsSettingsActivity extends Activity {
                 @Override
                 public void run() {
                     if (!isFinishing()) {
+                        GBramsSmartEngine.ensureInitializedAsync(BramsSettingsActivity.this);
                         BramsSound.warmUp(BramsSettingsActivity.this);
                     }
                 }
@@ -1271,6 +1274,15 @@ public class BramsSettingsActivity extends Activity {
         return super.onKeyDown(keyCode, event);
     }
 
+    private void applyOpenRouteFromIntent(Intent intent) {
+        if (intent == null) return;
+        String route = intent.getStringExtra("gbrams_open_route");
+        if (route != null && !route.trim().isEmpty()) {
+            intent.removeExtra("gbrams_open_route");
+            GBramsToolsUi.openUnifiedSubPageByRoute(this, route.trim());
+        }
+    }
+
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
@@ -1279,6 +1291,7 @@ public class BramsSettingsActivity extends Activity {
         }
         setIntent(intent);
         switchToTab(resolveTabFromIntent(intent));
+        applyOpenRouteFromIntent(intent);
         GBramsUpdater.checkOnAppOpen(this);
     }
 

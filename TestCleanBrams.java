@@ -181,8 +181,8 @@ public final class TestCleanBrams {
                 + "and all v1.0.1 crash-fix & battery-saving invariants verified!");
 
         // 8. Verify v1.0.2 Apple HIG Design System, Unified 4-Tab Architecture & Zero-Overlap State Sync!
-        if (!"1.1.6".equals(AppleHigUi.GBRAMS_VERSION)) {
-            throw new AssertionError("Expected GBRAMS_VERSION 1.1.6, got " + AppleHigUi.GBRAMS_VERSION);
+        if (!"1.1.7".equals(AppleHigUi.GBRAMS_VERSION)) {
+            throw new AssertionError("Expected GBRAMS_VERSION 1.1.7, got " + AppleHigUi.GBRAMS_VERSION);
         }
         AppleHigUi.HigPalette lightHig = AppleHigUi.HigPalette.forColors(false, 1.0f);
         AppleHigUi.HigPalette darkHig = AppleHigUi.HigPalette.forColors(true, 1.0f);
@@ -211,18 +211,18 @@ public final class TestCleanBrams {
             throw new AssertionError("Tab routing failed (spring must fold into sound tab 1 without duplication)!");
         }
 
-        // SettingsActivity routing: root & theme-toolbar -> unified Apple HIG; sub-fragments -> single-pane subpage
+        // SettingsActivity routing (v1.1.7 100% Unified Apple HIG UI — ZERO legacy Gboard SUBPAGE screens!):
         if (!"REDIRECT_HOME".equals(BramsHook.classifySettingsRoute(false, "android.intent.action.MAIN", 0, false, null, null))) {
             throw new AssertionError("Root SettingsActivity launch must redirect to unified Apple HIG home!");
         }
         if (!"REDIRECT_THEMES".equals(BramsHook.classifySettingsRoute(false, null, 0x7f140a7e, false, null, null))) {
             throw new AssertionError("Toolbar Theme button (0x7f140a7e) must route to Apple HIG Themes tab!");
         }
-        if (!"SUBPAGE".equals(BramsHook.classifySettingsRoute(false, null, 0x7f140a74, true, null, null))
-                || !"SUBPAGE".equals(BramsHook.classifySettingsRoute(true, null, 0, false, null, null))
-                || !"SUBPAGE".equals(BramsHook.classifySettingsRoute(false, "android.view.inputmethod.action.IME_LANGUAGE_SETTINGS", 0, false, null, null))
-                || !"SUBPAGE".equals(BramsHook.classifySettingsRoute(false, null, 0, false, "settings_header_correction", null))) {
-            throw new AssertionError("Sub-fragment launches and restored instance states must stay in SUBPAGE mode!");
+        if (!"REDIRECT_LANG".equals(BramsHook.classifySettingsRoute(false, null, 0x7f140a74, true, null, null))
+                || !"REDIRECT_HOME".equals(BramsHook.classifySettingsRoute(true, null, 0, false, null, null))
+                || !"REDIRECT_LANG".equals(BramsHook.classifySettingsRoute(false, "android.view.inputmethod.action.IME_LANGUAGE_SETTINGS", 0, false, null, null))
+                || !"REDIRECT_TYPING".equals(BramsHook.classifySettingsRoute(false, null, 0, false, "settings_header_correction", null))) {
+            throw new AssertionError("All SettingsActivity launches must route to unified Apple HIG screens (zero SUBPAGE)!");
         }
 
         // Mutual-exclusion state deduplication: Switch key (Globe / Emoji / Hidden) & Press Color source
@@ -758,8 +758,8 @@ public final class TestCleanBrams {
         System.out.println("PASS TestCleanBrams v1.0.4: Brams Bare-Switch Entrance Animation, Android 13-16 SubPage Back Navigation, Vietnamese Function Search, and Verbatim Brams Spacebar Swipe & 2D Hold-Trackpad verified!");
 
         // 20. Verify v1.0.5+ Release — Version 1.0.9, Liquid Anti-Flicker Guards & Large-Font Update Popup Layout:
-        if (!"1.1.6".equals(AppleHigUi.GBRAMS_VERSION)) {
-            throw new AssertionError("Expected AppleHigUi.GBRAMS_VERSION == '1.1.6', got '" + AppleHigUi.GBRAMS_VERSION + "'");
+        if (!"1.1.7".equals(AppleHigUi.GBRAMS_VERSION)) {
+            throw new AssertionError("Expected AppleHigUi.GBRAMS_VERSION == '1.1.7', got '" + AppleHigUi.GBRAMS_VERSION + "'");
         }
 
         // 20a. Liquid anti-flicker guards:
@@ -1521,6 +1521,13 @@ public final class TestCleanBrams {
                 if ("too".equals(raw)) return "tô";
                 if ("tooi".equals(raw)) return "tôi";
                 if ("tooii".equals(raw)) return "tôii";
+                if ("vddeef".equals(raw)) return "vđề";
+                if ("gddinhf".equals(raw)) return "gđình";
+                if ("trongj".equals(raw)) return "trọng";
+                if ("thuongw".equals(raw)) return "thương";
+                if ("thuongwf".equals(raw)) return "thường";
+                if ("dungf".equals(raw)) return "dùng";
+                if ("treet".equals(raw)) return "trêt";
                 return raw;
             }
 
@@ -1616,8 +1623,12 @@ public final class TestCleanBrams {
             @Override public int getProbability(long dictPtr, int[] wordCodes) {
                 String w = GBramsSmartEngine.codePointsToString(wordCodes, wordCodes.length).toLowerCase(java.util.Locale.ROOT);
                 if (learnedUnigrams.contains(w)) return 250;
-                if (dictPtr == 101L && ("việt".equals(w) || "tôi".equals(w) || "ước".equals(w))) return 180;
-                if (dictPtr == 103L && ("the".equals(w) || "market".equals(w) || "wifi".equals(w))) return 180;
+                if (dictPtr == 101L && ("việt".equals(w) || "tôi".equals(w) || "ước".equals(w)
+                        || "trọng".equals(w) || "thường".equals(w) || "dùng".equals(w)
+                        || "quan".equals(w) || "vấn".equals(w) || "đề".equals(w))) return 180;
+                if (dictPtr == 103L && ("the".equals(w) || "market".equals(w) || "wifi".equals(w)
+                        || "strong".equals(w) || "street".equals(w) || "smart".equals(w)
+                        || "start".equals(w) || "sport".equals(w) || "project".equals(w))) return 180;
                 return -1;
             }
             @Override public float calcNormalizedScore(int[] before, int[] after, int score) {
@@ -1655,6 +1666,45 @@ public final class TestCleanBrams {
             @Override public boolean addUnigram(long historyPtr, int[] wordCodes, int probability, int timestampSec) {
                 learnedUnigrams.add(GBramsSmartEngine.codePointsToString(wordCodes, wordCodes.length).toLowerCase(java.util.Locale.ROOT));
                 return true;
+            }
+            @Override public int nextHistoryWord(long dictPtr, int token, int[] outCodePoints, boolean[] outIsBos) {
+                if (dictPtr != 201L) return 0;
+                java.util.ArrayList<String> items = new java.util.ArrayList<String>(learnedUnigrams);
+                java.util.Collections.sort(items);
+                if (!learnedNgramCalls.isEmpty()) {
+                    items.add(0, "\u000f");
+                }
+                if (token < 0 || token >= items.size()) return 0;
+                String w = items.get(token);
+                boolean bos = "\u000f".equals(w);
+                outIsBos[0] = bos;
+                if (!bos) {
+                    int[] cps = GBramsSmartEngine.stringToCodePoints(w);
+                    System.arraycopy(cps, 0, outCodePoints, 0, Math.min(cps.length, outCodePoints.length));
+                }
+                return (token + 1 <= items.size()) ? (token + 1) : 0;
+            }
+            @Override public void getWordProperty(
+                    long dictPtr, int[] wordCodes, boolean isBos,
+                    int[] outCodePoints, boolean[] outFlags, int[] outProbAndHist,
+                    java.util.ArrayList<int[]> outBigramTargets, java.util.ArrayList<int[]> outBigramAttrs,
+                    java.util.ArrayList<int[]> outShortcutTargets, java.util.ArrayList<Integer> outShortcutProbs) {
+                if (dictPtr != 201L) return;
+                String src = isBos ? "\u000f" : GBramsSmartEngine.codePointsToString(wordCodes, wordCodes.length);
+                outProbAndHist[0] = 180;
+                outProbAndHist[3] = 3;
+                java.util.Set<String> seenNext = new java.util.LinkedHashSet<String>();
+                for (java.util.List<String> call : learnedNgramCalls) {
+                    for (int i = 0; i + 1 < call.size(); i++) {
+                        if (src.equals(call.get(i))) {
+                            String nxt = call.get(i + 1);
+                            if (seenNext.add(nxt)) {
+                                outBigramTargets.add(GBramsSmartEngine.stringToCodePoints(nxt));
+                                outBigramAttrs.add(new int[]{190, 1000, 1, 2});
+                            }
+                        }
+                    }
+                }
             }
             @Override public boolean addNgrams(long historyPtr, long sessionPtr, long[] mainDictPtrs, int[][] wordSeqCodes, int maxNgram, int timestampSec) {
                 if (maxNgram != 2) {
@@ -2544,5 +2594,193 @@ public final class TestCleanBrams {
             }
         }
         System.out.println("PASS TestCleanBrams v1.1.6: Raised Keyboard Bottom Gap & IME Navigation Bar Theme Color Parity verified!");
+
+        // 32. Verify v1.1.7 Fixes (All 6 User-Requested Items):
+        // 32a. Item 1 — Composing text underline removal:
+        if (BramsHook.stripComposingUnderline(null) != null
+                || !"".equals(BramsHook.stripComposingUnderline("").toString())) {
+            throw new AssertionError("stripComposingUnderline must preserve null and empty CharSequence!");
+        }
+        CharSequence plainNoUl = BramsHook.stripComposingUnderline("Việt");
+        if (!(plainNoUl instanceof android.text.Spannable)
+                || !"Việt".equals(plainNoUl.toString())
+                || ((android.text.Spanned) plainNoUl).getSpans(0, plainNoUl.length(), android.text.style.UnderlineSpan.class).length != 0) {
+            throw new AssertionError("stripComposingUnderline must wrap plain String in Spannable with 0 UnderlineSpans!");
+        }
+        android.text.SpannableString withUl = new android.text.SpannableString("Qtrọng");
+        withUl.setSpan(new android.text.style.UnderlineSpan(), 0, withUl.length(), 0x100);
+        withUl.setSpan(new android.text.style.BackgroundColorSpan(0x22007AFF), 0, withUl.length(), 0x100);
+        CharSequence cleanedUl = BramsHook.stripComposingUnderline(withUl);
+        if (!(cleanedUl instanceof android.text.Spannable)
+                || !"Qtrọng".equals(cleanedUl.toString())
+                || ((android.text.Spanned) cleanedUl).getSpans(0, cleanedUl.length(), android.text.style.UnderlineSpan.class).length != 0
+                || ((android.text.Spanned) cleanedUl).getSpans(0, cleanedUl.length(), android.text.style.BackgroundColorSpan.class).length != 1) {
+            throw new AssertionError("stripComposingUnderline must strip UnderlineSpan while keeping other spans!");
+        }
+
+        // 32b. Item 2 — Custom keycap picker row overflow / vertical text-starvation fix:
+        int maxValNarrow = AppleHigUi.computeNavValueMaxWidthPx(720, 3.0f);
+        int maxValStandard = AppleHigUi.computeNavValueMaxWidthPx(1080, 3.0f);
+        int maxValWide = AppleHigUi.computeNavValueMaxWidthPx(1440, 3.5f);
+        if (maxValNarrow < Math.round(76f * 3.0f) || maxValNarrow > Math.round(720 * 0.42f)
+                || maxValStandard <= 0 || maxValStandard > Math.round(1080 * 0.40f)
+                || maxValWide <= 0 || maxValWide > Math.round(168f * 3.5f)) {
+            throw new AssertionError("computeNavValueMaxWidthPx must clamp right-value width safely across narrow/standard/wide screens!");
+        }
+        java.util.Map<String, String> fourSlots = BramsCustomKeysUi.parseAppliedMap(
+                "shift=kcc_xm_tree;symbols=kcc_xm_star;enter=kcc_flag_vn;backspace=kcc_gpu_fan_rgb");
+        String sumFour = BramsCustomKeysUi.formatSummary(fourSlots);
+        if (!"Shift: Cây thông · ?123: Ngôi sao đỉnh thông +2".equals(sumFour)) {
+            throw new AssertionError("4-slot custom keycap summary must cap at 2 items + '+2', got: " + sumFour);
+        }
+
+        // 32c. Item 3 — 100% Unified Apple HIG UI (zero legacy Gboard screens, complete Gboard feature coverage):
+        int[] allGboardHeaders = new int[]{
+            GBramsEnginePrefs.HEADER_LANGUAGE,
+            GBramsEnginePrefs.HEADER_PREFERENCES,
+            GBramsEnginePrefs.HEADER_CORRECTION,
+            GBramsEnginePrefs.HEADER_VOICE,
+            GBramsEnginePrefs.HEADER_CLIPBOARD,
+            GBramsEnginePrefs.HEADER_DICTIONARY,
+            GBramsEnginePrefs.HEADER_EXPRESSION,
+            GBramsEnginePrefs.HEADER_TRANSLATE,
+            GBramsEnginePrefs.HEADER_PRIVACY,
+            GBramsEnginePrefs.HEADER_THEME,
+            0
+        };
+        for (int hdr : allGboardHeaders) {
+            String rt = BramsHook.classifySettingsRoute(false, null, hdr, true, null, null);
+            if ("SUBPAGE".equals(rt) || rt == null || !rt.startsWith("REDIRECT_")) {
+                throw new AssertionError("Legacy Gboard SUBPAGE leak for header 0x" + Integer.toHexString(hdr) + ": " + rt);
+            }
+        }
+        if (!"dict".equals(GBramsToolsUi.routeForGboardHeader(GBramsEnginePrefs.HEADER_DICTIONARY))
+                || !"clipboard".equals(GBramsToolsUi.routeForGboardHeader(GBramsEnginePrefs.HEADER_CLIPBOARD))
+                || !"voice".equals(GBramsToolsUi.routeForGboardHeader(GBramsEnginePrefs.HEADER_VOICE))
+                || !"emoji".equals(GBramsToolsUi.routeForGboardHeader(GBramsEnginePrefs.HEADER_EXPRESSION))
+                || !"translate".equals(GBramsToolsUi.routeForGboardHeader(GBramsEnginePrefs.HEADER_TRANSLATE))
+                || !"layout_adv".equals(GBramsToolsUi.routeForGboardHeader(GBramsEnginePrefs.HEADER_PREFERENCES))
+                || !"privacy".equals(GBramsToolsUi.routeForGboardHeader(GBramsEnginePrefs.HEADER_PRIVACY))
+                || !"lang".equals(GBramsToolsUi.routeForGboardHeader(GBramsEnginePrefs.HEADER_LANGUAGE))) {
+            throw new AssertionError("GBramsToolsUi.routeForGboardHeader failed complete Gboard header mapping!");
+        }
+        java.util.List<GBramsToolsUi.ShortcutEntry> scParsed = GBramsToolsUi.parseShortcutsJson(
+                "[{\"s\":\"dc\",\"p\":\"địa chỉ nhà\"},{\"s\":\"sdt\",\"p\":\"0901234567\"}]");
+        if (scParsed.size() != 2
+                || !"dc".equals(scParsed.get(0).shortcut)
+                || !"địa chỉ nhà".equals(scParsed.get(0).phrase)) {
+            throw new AssertionError("GBramsToolsUi.parseShortcutsJson failed compatible GboardTextShortcuts JSON decode!");
+        }
+        String scEncoded = GBramsToolsUi.encodeShortcutsJson(scParsed);
+        java.util.List<GBramsToolsUi.ShortcutEntry> scRoundTrip = GBramsToolsUi.parseShortcutsJson(scEncoded);
+        if (scRoundTrip.size() != 2 || !"0901234567".equals(scRoundTrip.get(1).phrase)) {
+            throw new AssertionError("GBramsToolsUi.encodeShortcutsJson round-trip failed: " + scEncoded);
+        }
+        if (GBramsSmartEngine.CATALOG_LANG_TAGS.length < 40
+                || GBramsSmartEngine.CATALOG_LANG_TAGS.length != GBramsSmartEngine.CATALOG_LANG_NAMES_VI.length
+                || GBramsSmartEngine.CATALOG_LANG_TAGS.length != GBramsSmartEngine.CATALOG_LANG_SUBTITLES_VI.length) {
+            throw new AssertionError("Expanded unified language catalog must include >=40 aligned languages!");
+        }
+        java.util.List<GBramsSearch.SearchItem> cat117 = GBramsSearch.buildCatalog(null);
+        if (GBramsSearch.search(cat117, "thong ke thoi quen").isEmpty()
+                || GBramsSearch.search(cat117, "go tat tu dien").isEmpty()
+                || GBramsSearch.search(cat117, "bang nho tam").isEmpty()
+                || GBramsSearch.search(cat117, "mot tay").isEmpty()) {
+            throw new AssertionError("GBramsSearch catalog missing v1.1.7 unified pages or habit stats!");
+        }
+
+        // 32d. Item 4 — Full Keyboard Live Preview (4 rows without number row, 5 rows with number row):
+        com.brams.orig.P1.b1 fullLayout4 = BramsThemesUi.buildFullPreviewLayoutPure(false, true, true, 0);
+        com.brams.orig.P1.b1 fullLayout5 = BramsThemesUi.buildFullPreviewLayoutPure(true, true, true, 1);
+        if (fullLayout4 == null || fullLayout4.a == null || fullLayout4.a.size() != 4
+                || fullLayout5 == null || fullLayout5.a == null || fullLayout5.a.size() != 5) {
+            throw new AssertionError("Full live keyboard preview must build 4-row QWERTY (or 5-row with number row)!");
+        }
+        String[][] liqRows4 = LiquidThemesUi.LiquidGlassRgbPreviewView.resolvePreviewRows(false);
+        String[][] liqRows5 = LiquidThemesUi.LiquidGlassRgbPreviewView.resolvePreviewRows(true);
+        if (liqRows4.length != 4 || liqRows5.length != 5) {
+            throw new AssertionError("LiquidGlassRgbPreviewView must display full 4/5-row keyboard!");
+        }
+
+        // 32e. Item 5 — Learned Habit Statistics & Reset to Zero:
+        learnedUnigrams.clear();
+        learnedNgramCalls.clear();
+        GBramsSmartEngine.installMockReadyEngineForTest(mockBackend);
+        GBramsSmartEngine.feedCommittedTextForLearning(
+                GBramsSmartEngine.LANG_VI, "Hôm nay công việc rất quan trọng và liên hệ user@example.com.", true);
+        GBramsSmartEngine.HabitStats statsBefore = GBramsSmartEngine.getLearnedHabitStats(null);
+        if (statsBefore.viWordCount < 5
+                || statsBefore.emailCount < 1
+                || statsBefore.contextPhraseCount < 3
+                || statsBefore.analyzedSentenceCount < 1
+                || statsBefore.topWords.isEmpty()
+                || statsBefore.topPhrases.isEmpty()) {
+            throw new AssertionError("getLearnedHabitStats failed to aggregate learned words/phrases/emails: words="
+                    + statsBefore.viWordCount + " phrases=" + statsBefore.contextPhraseCount + " emails=" + statsBefore.emailCount);
+        }
+        learnedUnigrams.clear();
+        learnedNgramCalls.clear();
+        GBramsSmartEngine.clearLearnedHabits(null);
+        GBramsSmartEngine.HabitStats statsAfter = GBramsSmartEngine.getLearnedHabitStats(null);
+        if (statsAfter.totalWords() != 0 || statsAfter.contextPhraseCount != 0 || statsAfter.analyzedSentenceCount != 0) {
+            throw new AssertionError("clearLearnedHabits must reset HabitStats to 0!");
+        }
+
+        // 32f. Item 6 — Consonant-prefix abbreviation typing ("Qtrọng", "qtrọng", "bthường", "ngdùng") + English protection:
+        GBramsSmartEngine.installMockReadyEngineForTest(mockBackend);
+        GBramsSmartEngine.setViInputMethod(null, GBramsSmartEngine.METHOD_TELEX);
+        GBramsSmartEngine.setSmartSpellCheckEnabled(null, true);
+        GBramsSmartEngine.setAutoCorrectMode(null, GBramsSmartEngine.MODE_AGGRESSIVE);
+
+        String[][] abbrevCases = new String[][]{
+            {"Qtrongj", "Qtrọng", "Qtrọng"},
+            {"qtrongj", "qtrọng", "qtrọng"},
+            {"bthuongwf", "bthường", "bthường"},
+            {"ngdungf", "ngdùng", "ngdùng"},
+            {"vddeef", "vđề", "vđề"},
+            {"gddinhf", "gđình", "gđình"},
+            // Double-key undo must remain literal:
+            {"Qtrongjj", "Qtrongj", "Qtrongj"},
+            // English consonant-cluster & bilingual words must remain 100% protected:
+            {"strong", "strong", "strong"},
+            {"street", "street", "street"},
+            {"smart", "smart", "smart"},
+            {"start", "start", "start"},
+            {"sport", "sport", "sport"},
+            {"project", "project", "project"},
+            {"market", "mảket", "market"}
+        };
+        for (String[] tc : abbrevCases) {
+            GBramsSmartEngine.resetComposingState();
+            String rawIn = tc[0];
+            String expComp = tc[1];
+            String expCommit = tc[2];
+            GBramsSmartEngine.KeyProcessResult lastRes = null;
+            for (int ci = 0; ci < rawIn.length(); ci++) {
+                lastRes = GBramsSmartEngine.processComposingKey(
+                        GBramsSmartEngine.LANG_VI, rawIn.charAt(ci), 0, 0, "");
+            }
+            if (lastRes == null || !expComp.equals(lastRes.composedText)) {
+                throw new AssertionError("Abbreviation composing mismatch for '" + rawIn + "': expected '"
+                        + expComp + "' got '" + (lastRes != null ? lastRes.composedText : "null") + "'");
+            }
+            GBramsSmartEngine.CommitDecision dec = GBramsSmartEngine.commitActiveComposingOnSeparator(
+                    " ", false, "", false);
+            if (!expCommit.equals(dec.committedWord)) {
+                throw new AssertionError("Abbreviation Spacebar commit mismatch for '" + rawIn + "': expected '"
+                        + expCommit + "' got '" + dec.committedWord + "'");
+            }
+        }
+        // Also verify Backspace on "Qtrọng" cleanly steps back to "Qtrong":
+        GBramsSmartEngine.resetComposingState();
+        for (int ci = 0; ci < "Qtrongj".length(); ci++) {
+            GBramsSmartEngine.processComposingKey(GBramsSmartEngine.LANG_VI, "Qtrongj".charAt(ci), 0, 0, "");
+        }
+        String afterBsAbbrev = GBramsSmartEngine.processComposingBackspace();
+        if (!"Qtrong".equals(afterBsAbbrev)) {
+            throw new AssertionError("Backspace after 'Qtrọng' expected 'Qtrong', got '" + afterBsAbbrev + "'");
+        }
+        GBramsSmartEngine.resetBackendForTest();
+        System.out.println("PASS TestCleanBrams v1.1.7: No Composing Underline, Custom Keycap Overflow Fix, 100% Unified Apple HIG UI, Full Live Keyboard Preview, Habit Learning Statistics, and 'Qtrọng' Abbreviation Support verified!");
     }
 }

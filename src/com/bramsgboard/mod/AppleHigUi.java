@@ -12,6 +12,8 @@ import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
+import android.text.TextUtils;
+import android.util.DisplayMetrics;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -28,7 +30,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * hairline separators, 29dp squircle icon badges, animated UISwitch, UISegmentedControl, and UITabBar.
  */
 public final class AppleHigUi {
-    public static final String GBRAMS_VERSION = "1.1.6";
+    public static final String GBRAMS_VERSION = "1.1.7";
     public static final int MATCH = -1;
     public static final int WRAP = -2;
 
@@ -376,6 +378,17 @@ public final class AppleHigUi {
         return sw;
     }
 
+    public static int computeNavValueMaxWidthPx(int screenWidthPx, float dp) {
+        float effDp = dp > 0.25f ? dp : 3.0f;
+        int minPx = Math.round(78f * effDp);
+        int maxPx = Math.round(156f * effDp);
+        if (screenWidthPx <= 0) {
+            return Math.round(124f * effDp);
+        }
+        int byRatio = Math.round(screenWidthPx * 0.36f);
+        return Math.max(minPx, Math.min(maxPx, byRatio));
+    }
+
     public static TextView addNavigationRow(
             final HigPalette p, LinearLayout card, int badgeColor, String svgPath,
             String title, String subtitle, String rightValue, final Runnable onClick) {
@@ -399,6 +412,7 @@ public final class AppleHigUi {
 
         LinearLayout textCol = new LinearLayout(p.ctx);
         textCol.setOrientation(LinearLayout.VERTICAL);
+        textCol.setMinimumWidth(p.px(116f));
         textCol.addView(label(p.ctx, title, 16f, p.label, 0));
         if (subtitle != null && !subtitle.isEmpty()) {
             TextView sub = label(p.ctx, subtitle, 12.5f, p.secondaryLabel, 0);
@@ -407,8 +421,17 @@ public final class AppleHigUi {
         }
         row.addView(textCol, new LinearLayout.LayoutParams(0, WRAP, 1f));
 
-        TextView valTv = label(p.ctx, rightValue != null ? rightValue : "", 15f, p.secondaryLabel, 0);
+        int screenW = 0;
+        try {
+            Resources res = p.ctx != null ? p.ctx.getResources() : null;
+            DisplayMetrics dm = res != null ? res.getDisplayMetrics() : null;
+            if (dm != null) screenW = dm.widthPixels;
+        } catch (Throwable ignore) {}
+
+        TextView valTv = label(p.ctx, rightValue != null ? rightValue : "", 14.5f, p.secondaryLabel, 0);
         valTv.setSingleLine(true);
+        valTv.setEllipsize(TextUtils.TruncateAt.END);
+        valTv.setMaxWidth(computeNavValueMaxWidthPx(screenW, p.dp));
         valTv.setPadding(p.px(6f), 0, p.px(4f), 0);
         if (rightValue == null || rightValue.isEmpty()) {
             valTv.setVisibility(View.GONE);

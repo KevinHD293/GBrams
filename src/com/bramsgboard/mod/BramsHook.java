@@ -8,6 +8,10 @@ import android.graphics.Canvas;
 import android.graphics.drawable.Drawable;
 import android.inputmethodservice.InputMethodService;
 import android.os.Bundle;
+import android.text.Spannable;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.style.UnderlineSpan;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
@@ -131,6 +135,40 @@ public final class BramsHook {
             try {
                 r.run();
             } catch (Throwable ignore) {}
+        }
+    }
+
+    /**
+     * Removes any UnderlineSpan from composing text and wraps plain Strings in a span-clean
+     * SpannableString (instanceof Spannable == true across Binder IPC) so Android's
+     * BaseInputConnection.replaceText never attaches composing underline spans while typing.
+     */
+    public static CharSequence stripComposingUnderline(CharSequence text) {
+        if (text == null || text.length() == 0) {
+            return text;
+        }
+        try {
+            if (text instanceof Spanned) {
+                Spanned sp = (Spanned) text;
+                UnderlineSpan[] spans = sp.getSpans(0, text.length(), UnderlineSpan.class);
+                if (spans == null || spans.length == 0) {
+                    if (text instanceof Spannable) {
+                        return text;
+                    }
+                    return new SpannableString(text);
+                }
+                SpannableString clean = new SpannableString(text);
+                UnderlineSpan[] copied = clean.getSpans(0, clean.length(), UnderlineSpan.class);
+                if (copied != null) {
+                    for (int i = 0; i < copied.length; i++) {
+                        clean.removeSpan(copied[i]);
+                    }
+                }
+                return clean;
+            }
+            return new SpannableString(text);
+        } catch (Throwable ignore) {
+            return text;
         }
     }
 
@@ -546,29 +584,80 @@ public final class BramsHook {
         }
     }
 
-    /** Pure route classifier for Gboard's SettingsActivity. */
+    /** Pure route classifier for Gboard's SettingsActivity (100% Unified Apple HIG UI — zero SUBPAGE leaks). */
     public static String classifySettingsRoute(
             boolean hasSavedState, String action, int enterPrefHeader,
             boolean isSubpageExtra, String fragArgsKey, String showFragment) {
-        if (hasSavedState || isSubpageExtra) {
-            return "SUBPAGE";
-        }
         if ("android.view.inputmethod.action.IME_LANGUAGE_SETTINGS".equals(action)) {
-            return "SUBPAGE";
-        }
-        if (fragArgsKey != null && !fragArgsKey.isEmpty()) {
-            return "SUBPAGE";
-        }
-        if (showFragment != null && !showFragment.isEmpty()) {
-            return "SUBPAGE";
+            return "REDIRECT_LANG";
         }
         if (enterPrefHeader == GBramsEnginePrefs.HEADER_THEME) {
             return "REDIRECT_THEMES";
         }
-        if (enterPrefHeader != 0) {
-            return "SUBPAGE";
+        if (enterPrefHeader == GBramsEnginePrefs.HEADER_LANGUAGE) {
+            return "REDIRECT_LANG";
+        }
+        if (enterPrefHeader == GBramsEnginePrefs.HEADER_DICTIONARY || enterPrefHeader == 0x7f140a76) {
+            return "REDIRECT_DICT";
+        }
+        if (enterPrefHeader == GBramsEnginePrefs.HEADER_CLIPBOARD) {
+            return "REDIRECT_CLIPBOARD";
+        }
+        if (enterPrefHeader == GBramsEnginePrefs.HEADER_VOICE
+                || enterPrefHeader == 0x7f140a73
+                || enterPrefHeader == 0x7f140a7f) {
+            return "REDIRECT_VOICE";
+        }
+        if (enterPrefHeader == GBramsEnginePrefs.HEADER_EXPRESSION) {
+            return "REDIRECT_EMOJI";
+        }
+        if (enterPrefHeader == GBramsEnginePrefs.HEADER_TRANSLATE) {
+            return "REDIRECT_TRANSLATE";
+        }
+        if (enterPrefHeader == GBramsEnginePrefs.HEADER_PREFERENCES
+                || enterPrefHeader == 0x7f140a77
+                || enterPrefHeader == 0x7f140a7d) {
+            return "REDIRECT_LAYOUT_ADV";
+        }
+        if (enterPrefHeader == GBramsEnginePrefs.HEADER_PRIVACY
+                || enterPrefHeader == 0x7f140a69
+                || enterPrefHeader == 0x7f140a72) {
+            return "REDIRECT_PRIVACY";
+        }
+        if (enterPrefHeader == GBramsEnginePrefs.HEADER_CORRECTION || enterPrefHeader == 0x7f140a71) {
+            return "REDIRECT_TYPING";
+        }
+        String hint = ((fragArgsKey != null ? fragArgsKey : "") + " " + (showFragment != null ? showFragment : ""))
+                .toLowerCase(java.util.Locale.ROOT);
+        if (!hint.trim().isEmpty()) {
+            if (hint.contains("language")) return "REDIRECT_LANG";
+            if (hint.contains("dict") || hint.contains("shortcut")) return "REDIRECT_DICT";
+            if (hint.contains("clipboard")) return "REDIRECT_CLIPBOARD";
+            if (hint.contains("voice") || hint.contains("speech")) return "REDIRECT_VOICE";
+            if (hint.contains("express") || hint.contains("emoji") || hint.contains("sticker")) return "REDIRECT_EMOJI";
+            if (hint.contains("translate")) return "REDIRECT_TRANSLATE";
+            if (hint.contains("privacy") || hint.contains("about")) return "REDIRECT_PRIVACY";
+            if (hint.contains("theme")) return "REDIRECT_THEMES";
+            if (hint.contains("preference") || hint.contains("physical") || hint.contains("onehanded")) {
+                return "REDIRECT_LAYOUT_ADV";
+            }
+            if (hint.contains("correction") || hint.contains("gesture")) return "REDIRECT_TYPING";
         }
         return "REDIRECT_HOME";
+    }
+
+    private static String routeExtraForClassified(String classified) {
+        if ("REDIRECT_THEMES".equals(classified)) return "themes";
+        if ("REDIRECT_LANG".equals(classified)) return "lang";
+        if ("REDIRECT_DICT".equals(classified)) return "dict";
+        if ("REDIRECT_CLIPBOARD".equals(classified)) return "clipboard";
+        if ("REDIRECT_VOICE".equals(classified)) return "voice";
+        if ("REDIRECT_EMOJI".equals(classified)) return "emoji";
+        if ("REDIRECT_TRANSLATE".equals(classified)) return "translate";
+        if ("REDIRECT_LAYOUT_ADV".equals(classified)) return "layout_adv";
+        if ("REDIRECT_PRIVACY".equals(classified)) return "privacy";
+        if ("REDIRECT_TYPING".equals(classified)) return "typing";
+        return null;
     }
 
     public static boolean onLauncherCreate(Activity activity) {
@@ -578,6 +667,9 @@ public final class BramsHook {
             Intent dst = new Intent(activity, BramsSettingsActivity.class);
             if (src != null && src.hasExtra("section")) {
                 dst.putExtra("section", src.getStringExtra("section"));
+            }
+            if (src != null && src.hasExtra("gbrams_open_route")) {
+                dst.putExtra("gbrams_open_route", src.getStringExtra("gbrams_open_route"));
             }
             dst.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
             activity.startActivity(dst);
@@ -602,12 +694,13 @@ public final class BramsHook {
 
             String route = classifySettingsRoute(
                     savedInstanceState != null, action, enterHeader, isSub, fragArgs, showFrag);
-            if ("SUBPAGE".equals(route)) {
-                return false;
-            }
             Intent dst = new Intent(activity, BramsSettingsActivity.class);
-            if ("REDIRECT_THEMES".equals(route)) {
+            String targetRoute = routeExtraForClassified(route);
+            if ("themes".equals(targetRoute)) {
                 dst.putExtra("section", "themes");
+            } else if (targetRoute != null) {
+                dst.putExtra("section", "typing");
+                dst.putExtra("gbrams_open_route", targetRoute);
             } else if (src != null && src.hasExtra("section")) {
                 dst.putExtra("section", src.getStringExtra("section"));
             }
@@ -618,6 +711,41 @@ public final class BramsHook {
             return true;
         } catch (Throwable t) {
             android.util.Log.e("GBrams", "maybeRedirectSettings error", t);
+            return false;
+        }
+    }
+
+    /** Redirects legacy GboardPatchesSettingsActivity launches into unified BramsSettingsActivity. */
+    public static boolean maybeRedirectPatchesSettings(Activity activity) {
+        if (activity == null) return false;
+        try {
+            String targetRoute = "toolbar_tools";
+            try {
+                Class<?> rt = Class.forName(
+                        "dev.jason.gboardpatches.extension.textshortcuts.GboardTextShortcutsRuntime");
+                Object quickAdd = rt.getMethod("consumePendingQuickAddDialog").invoke(null);
+                if (Boolean.TRUE.equals(quickAdd)) {
+                    targetRoute = "dict";
+                }
+            } catch (Throwable ignore) {}
+            Intent src = activity.getIntent();
+            if (src != null) {
+                String navPath = src.getStringExtra(
+                        "dev.jason.gboardpatches.extension.extra.PATCHES_NAVIGATION_PATH");
+                if (navPath != null && navPath.toLowerCase(java.util.Locale.ROOT).contains("shortcut")) {
+                    targetRoute = "dict";
+                }
+            }
+            Intent dst = new Intent(activity, BramsSettingsActivity.class);
+            dst.putExtra("section", "typing");
+            dst.putExtra("gbrams_open_route", targetRoute);
+            dst.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            activity.startActivity(dst);
+            activity.overridePendingTransition(0, 0);
+            activity.finish();
+            return true;
+        } catch (Throwable t) {
+            android.util.Log.e("GBrams", "maybeRedirectPatchesSettings error", t);
             return false;
         }
     }

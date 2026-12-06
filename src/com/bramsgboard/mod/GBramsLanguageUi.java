@@ -353,13 +353,13 @@ public final class GBramsLanguageUi {
 
         AppleHigUi.addNavigationRow(
                 p, catalogCard, AppleHigUi.IOS_INDIGO, AppleHigUi.ICON_GLOBE,
-                "Danh mục 500+ ngôn ngữ & bố cục khác",
-                "Mở kho ngôn ngữ đầy đủ của hệ thống (Dvorak, Colemak, Ả Rập, Do Thái…)",
-                null,
+                "Thêm ngôn ngữ khác theo mã quốc tế",
+                "Nhập mã ngôn ngữ chuẩn (VD: eo, la, is, ka, mn, uz, af…) để bật trực tiếp",
+                "Thêm mã",
                 new Runnable() {
                     @Override
                     public void run() {
-                        GBramsEnginePrefs.openGboardSubPage(ctx, GBramsEnginePrefs.HEADER_LANGUAGE);
+                        showCustomLanguageCodeDialog(act, rebuildAllRef[0]);
                     }
                 });
 
@@ -659,5 +659,110 @@ public final class GBramsLanguageUi {
 
         sResumeRefresh = new WeakReference<Runnable>(rebuildAllRef[0]);
         rebuildAllRef[0].run();
+    }
+
+    private static void showCustomLanguageCodeDialog(
+            final BramsSettingsActivity act, final Runnable onAdded) {
+        if (act == null || act.isFinishing()) return;
+        final AppleHigUi.HigPalette p = act.hig;
+        final Dialog dlg = new Dialog(act);
+        dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        dlg.setCanceledOnTouchOutside(true);
+
+        DisplayMetrics dm = act.getResources().getDisplayMetrics();
+        int targetW = GBramsUpdater.computePopupWidthPx(dm.widthPixels, p.dp, 1.0f);
+
+        LinearLayout card = new LinearLayout(act);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(p.px(20f), p.px(18f), p.px(20f), p.px(16f));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(p.dp * 20f);
+        bg.setColor(p.dark ? 0xFF1E1E22 : 0xFFFFFFFF);
+        bg.setStroke(Math.max(1, Math.round(p.dp * 0.7f)), p.separator);
+        card.setBackground(bg);
+
+        card.addView(AppleHigUi.label(act, "Thêm ngôn ngữ theo mã quốc tế", 17f, p.label, 1));
+        TextView sub = AppleHigUi.label(
+                act,
+                "Nhập mã ngôn ngữ chuẩn BCP-47 (ví dụ: eo, la, is, ka, mn, uz, af, sw):",
+                13f, p.secondaryLabel, 0);
+        sub.setPadding(0, p.px(4f), 0, p.px(10f));
+        card.addView(sub);
+
+        final EditText input = new EditText(act);
+        input.setHint("Mã ngôn ngữ (VD: is, ka, eo)");
+        input.setHintTextColor(p.secondaryLabel);
+        input.setTextColor(p.label);
+        input.setTextSize(14.5f);
+        input.setSingleLine(true);
+        input.setPadding(p.px(12f), p.px(10f), p.px(12f), p.px(10f));
+        GradientDrawable ibg = new GradientDrawable();
+        ibg.setCornerRadius(p.dp * 10f);
+        ibg.setColor(p.tertiary);
+        input.setBackground(ibg);
+        card.addView(input, new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP));
+
+        LinearLayout btnRow = new LinearLayout(act);
+        btnRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams brLp = new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP);
+        brLp.topMargin = p.px(14f);
+
+        TextView cancelBtn = AppleHigUi.label(act, "Huỷ", 14.5f, p.secondaryLabel, 1);
+        cancelBtn.setGravity(Gravity.CENTER);
+        cancelBtn.setPadding(p.px(10f), p.px(10f), p.px(10f), p.px(10f));
+        GradientDrawable cbg = new GradientDrawable();
+        cbg.setCornerRadius(p.dp * 10f);
+        cbg.setColor(p.tertiary);
+        cancelBtn.setBackground(cbg);
+        cancelBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                dlg.dismiss();
+            }
+        });
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, AppleHigUi.WRAP, 1f);
+        clp.rightMargin = p.px(8f);
+        btnRow.addView(cancelBtn, clp);
+
+        TextView addBtn = AppleHigUi.label(act, "Bật ngôn ngữ", 14.5f, 0xFFFFFFFF, 1);
+        addBtn.setGravity(Gravity.CENTER);
+        addBtn.setPadding(p.px(10f), p.px(10f), p.px(10f), p.px(10f));
+        GradientDrawable abg = new GradientDrawable();
+        abg.setCornerRadius(p.dp * 10f);
+        abg.setColor(p.blue);
+        addBtn.setBackground(abg);
+        addBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                String raw = input.getText() != null ? input.getText().toString().trim() : "";
+                String canon = GBramsSmartEngine.canonicalizeLangTag(raw);
+                if (canon.length() < 2 || canon.length() > 12 || canon.indexOf(' ') >= 0) {
+                    Toast.makeText(act, "Mã ngôn ngữ không hợp lệ", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                List<String> cur = GBramsSmartEngine.getEnabledLanguages(act);
+                if (!cur.contains(canon)) {
+                    List<String> next = GBramsSmartEngine.toggleLanguageSelection(cur, canon);
+                    if (next != null) {
+                        GBramsSmartEngine.setEnabledLanguages(act, next, canon);
+                    }
+                } else {
+                    GBramsSmartEngine.selectActiveLanguageTag(act, canon);
+                }
+                dlg.dismiss();
+                if (onAdded != null) onAdded.run();
+                GBramsTypingUi.onActivityResume();
+            }
+        });
+        btnRow.addView(addBtn, new LinearLayout.LayoutParams(0, AppleHigUi.WRAP, 1f));
+        card.addView(btnRow, brLp);
+
+        dlg.setContentView(card);
+        Window w = dlg.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(0));
+            w.setLayout(targetW, AppleHigUi.WRAP);
+        }
+        dlg.show();
     }
 }

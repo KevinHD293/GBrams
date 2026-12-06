@@ -329,15 +329,27 @@ public final class BramsCustomKeysUi {
             return "Tất cả về gốc";
         }
         StringBuilder sb = new StringBuilder();
+        int shown = 0;
+        int total = 0;
         for (int i = 0; i < SLOTS.length; i++) {
             String slot = SLOTS[i];
             String kcc = map.get(slot);
             if (kcc != null && findKeycapIndex(kcc) >= 0) {
-                if (sb.length() > 0) sb.append(" · ");
-                sb.append(slotLabel(slot)).append(": ").append(keycapName(kcc));
+                total++;
+                if (shown < 2) {
+                    if (shown > 0) sb.append(" · ");
+                    sb.append(slotLabel(slot)).append(": ").append(keycapName(kcc));
+                    shown++;
+                }
             }
         }
-        return sb.length() > 0 ? sb.toString() : "Tất cả về gốc";
+        if (total == 0) {
+            return "Tất cả về gốc";
+        }
+        if (total > shown) {
+            sb.append(" +").append(total - shown);
+        }
+        return sb.toString();
     }
 
     public static String currentSummary(Context ctx) {
@@ -579,7 +591,9 @@ public final class BramsCustomKeysUi {
                     pill.setBackground(bg);
 
                     String titleTxt = SLOT_LABELS[i] + (hasCap ? " •" : "");
-                    TextView tv = AppleHigUi.label(ctx, titleTxt, 13.5f, isSel ? 0xFFFFFFFF : hig.label, 2);
+                    TextView tv = AppleHigUi.label(ctx, titleTxt, 13f, isSel ? 0xFFFFFFFF : hig.label, 2);
+                    tv.setSingleLine(true);
+                    tv.setEllipsize(TextUtils.TruncateAt.END);
                     tv.setGravity(Gravity.CENTER);
                     pill.addView(tv);
 
@@ -893,6 +907,8 @@ public final class BramsCustomKeysUi {
         float dp = hig.dp;
         int col = destructive ? AppleHigUi.IOS_RED : hig.blue;
         TextView tv = AppleHigUi.label(ctx, text, 13f, col, 1);
+        tv.setSingleLine(true);
+        tv.setEllipsize(TextUtils.TruncateAt.END);
         tv.setGravity(Gravity.CENTER);
         tv.setPadding(Math.round(10f * dp), Math.round(9f * dp), Math.round(10f * dp), Math.round(9f * dp));
         GradientDrawable bg = new GradientDrawable();

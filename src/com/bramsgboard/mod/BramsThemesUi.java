@@ -27,9 +27,14 @@ import android.widget.TextView;
 import com.brams.orig.L1.q0;
 import com.brams.orig.P1.O0;
 import com.brams.orig.P1.U0;
+import com.brams.orig.P1.b1;
 import com.brams.orig.P1.g1;
+import com.brams.orig.P1.h0;
 import com.brams.orig.P1.x0;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
 import java.util.Locale;
 
 /**
@@ -117,21 +122,40 @@ public final class BramsThemesUi {
         sticky.addView(switcherWrap, new LinearLayout.LayoutParams(MATCH, WRAP));
 
         if (isLiquid) {
-            View sep = new View(act);
-            sep.setBackgroundColor(p.separator);
-            sticky.addView(sep, new LinearLayout.LayoutParams(MATCH, Math.max(1, Math.round(p.dp * 0.55f))));
             act.setLiquidBackdropActive(true);
-            LiquidThemesUi.populateLiquidTab(act, host);
-            return new Runnable() {
-                @Override
-                public void run() {
-                    act.setLiquidBackdropActive(true);
-                }
-            };
+            return LiquidThemesUi.populateLiquidTab(act, host, sticky);
         } else {
             act.setLiquidBackdropActive(false);
             return populateThemesHost(act, p, act.sp, host, sticky);
         }
+    }
+
+    public static b1 buildFullPreviewLayoutPure(
+            boolean numberRow, boolean showComma, boolean showPeriod, int switchKeyMode) {
+        g1.a.getClass();
+        List<String> langs = (switchKeyMode == 0)
+                ? Arrays.asList("vi", "en")
+                : Collections.singletonList("vi");
+        List<String> emojiPopup = (switchKeyMode == 1)
+                ? Collections.<String>emptyList()
+                : null;
+        b1 base = g1.s(numberRow, h0.h, "qwerty", langs, emojiPopup);
+        if (base == null) {
+            return g1.B(numberRow, false);
+        }
+        b1 filtered = g1.F(base, showComma, showPeriod);
+        return filtered != null ? filtered : base;
+    }
+
+    public static b1 buildFullPreviewLayout(Context ctx) {
+        if (ctx == null) {
+            return buildFullPreviewLayoutPure(false, true, true, 0);
+        }
+        boolean numRow = GBramsEnginePrefs.getBool(ctx, GBramsEnginePrefs.KEY_NUMBER_ROW, false);
+        boolean showComma = GBramsEnginePrefs.getBool(ctx, GBramsEnginePrefs.KEY_COMMA, true);
+        boolean showPeriod = GBramsEnginePrefs.getBool(ctx, GBramsEnginePrefs.KEY_PERIOD, true);
+        int swMode = GBramsEnginePrefs.getSwitchKeyMode(ctx);
+        return buildFullPreviewLayoutPure(numRow, showComma, showPeriod, swMode);
     }
 
     static BramsCanvasView createInteractivePreviewCard(
@@ -161,10 +185,9 @@ public final class BramsThemesUi {
         previewClip.setClipToOutline(true);
 
         final BramsCanvasView livePreview = new BramsCanvasView(ctx);
-        g1.a.getClass();
-        livePreview.setLayout(g1.B(false, false));
+        livePreview.setLayout(buildFullPreviewLayout(ctx));
         livePreview.setPreviewToolbar(false);
-        livePreview.setHeightPercent(pinnedDock ? 76 : 82);
+        livePreview.setHeightPercent(pinnedDock ? 72 : 78);
         livePreview.setSpaceLabel("GBrams");
         BramsThemes.applySettingsToBramsView(ctx, livePreview, themeId, modeStr, false);
         attachInteractivePreviewTouch(ctx, livePreview);
@@ -221,6 +244,7 @@ public final class BramsThemesUi {
         final Runnable syncLivePreview = new Runnable() {
             @Override
             public void run() {
+                livePreview.setLayout(buildFullPreviewLayout(ctx));
                 BramsThemes.applySettingsToBramsView(ctx, livePreview, selectedTheme[0], selectedMode[0], true);
                 livePreview.invalidate();
                 if (metaRef[0] != null) {
@@ -681,6 +705,7 @@ public final class BramsThemesUi {
         final Runnable onChanged = new Runnable() {
             @Override
             public void run() {
+                preview.setLayout(buildFullPreviewLayout(ctx));
                 BramsThemes.applySettingsToBramsView(ctx, preview, curTheme, curMode, false);
                 preview.invalidate();
                 if (metaRef[0] != null) {

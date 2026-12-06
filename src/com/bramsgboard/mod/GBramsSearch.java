@@ -610,9 +610,9 @@ public final class GBramsSearch {
 
         list.add(new SearchItem(
                 "dictionary", AppleHigUi.IOS_INDIGO, AppleHigUi.ICON_BOOK,
-                "Từ điển cá nhân & Từ tắt",
+                "Từ điển cá nhân & Gõ tắt",
                 "Bàn phím › Ngôn ngữ & Từ điển",
-                "personal dictionary tu dien go tat shortcut viet tat",
+                "personal dictionary tu dien go tat shortcut viet tat them tu tat",
                 null, null, gboardHeaderNav(GBramsEnginePrefs.HEADER_DICTIONARY)));
 
         list.add(new SearchItem(
@@ -775,6 +775,24 @@ public final class GBramsSearch {
                 null, toTab3));
 
         list.add(new SearchItem(
+                "habit_stats", AppleHigUi.IOS_INDIGO, AppleHigUi.ICON_BOOK,
+                "Thống kê thói quen đã học",
+                "Bàn phím › Gõ thông minh & Sửa lỗi",
+                "thong ke thoi quen da hoc tu vung da hoc cum tu ngu canh ngram lich su go",
+                null,
+                new ValueProvider() {
+                    @Override public String currentValue(Context c) {
+                        return c != null ? GBramsToolsUi.formatHabitSummaryBadge(c) : "";
+                    }
+                },
+                new NavAction() {
+                    @Override public void open(BramsSettingsActivity act) {
+                        act.exitSearchAndSwitchTab(3);
+                        GBramsToolsUi.openHabitStatsSubPage(act);
+                    }
+                }));
+
+        list.add(new SearchItem(
                 "clear_habit_data", AppleHigUi.IOS_RED, AppleHigUi.ICON_BOOK,
                 "Xoá dữ liệu học thói quen",
                 "Bàn phím › Gõ thông minh & Cử chỉ",
@@ -819,10 +837,11 @@ public final class GBramsSearch {
                 "extensions", AppleHigUi.IOS_PURPLE, AppleHigUi.ICON_PUZZLE,
                 "Tiện ích mở rộng nâng cao",
                 "Bàn phím › Công cụ & Tiện ích",
-                "gboard patches may tinh nhanh calculator go tat mo rong thanh cong cu",
+                "tien ich mo rong may tinh nhanh calculator go tat mo rong thanh cong cu an danh chip bo tron whatsapp enter",
                 null, null,
                 new NavAction() {
                     @Override public void open(BramsSettingsActivity act) {
+                        act.exitSearchMode();
                         GBramsEnginePrefs.openAdvancedExtensions(act);
                     }
                 }));
@@ -1042,6 +1061,7 @@ public final class GBramsSearch {
         return new NavAction() {
             @Override
             public void open(BramsSettingsActivity act) {
+                act.exitSearchAndSwitchTab(3);
                 GBramsEnginePrefs.openGboardSubPage(act, headerResId);
             }
         };

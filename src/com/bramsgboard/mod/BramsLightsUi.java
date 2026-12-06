@@ -71,7 +71,8 @@ public final class BramsLightsUi {
             liqWrap.setOrientation(LinearLayout.VERTICAL);
             liqWrap.setPadding(p.px(16f), p.px(4f), p.px(16f), p.px(8f));
             liquidPreview = new LiquidThemesUi.LiquidGlassRgbPreviewView(act, p.dark, p.dp);
-            liqWrap.addView(liquidPreview, new LinearLayout.LayoutParams(MATCH, p.px(108f)));
+            int liqH = p.px(GBramsEnginePrefs.getBool(act, GBramsEnginePrefs.KEY_NUMBER_ROW, false) ? 190f : 168f);
+            liqWrap.addView(liquidPreview, new LinearLayout.LayoutParams(MATCH, liqH));
             TextView meta = AppleHigUi.label(act, "", 12f, p.secondaryLabel, 0);
             meta.setPadding(p.px(4f), p.px(5f), p.px(4f), 0);
             previewMetaRef[0] = meta;
@@ -93,6 +94,7 @@ public final class BramsLightsUi {
                     return;
                 }
                 if (livePreview == null) return;
+                livePreview.setLayout(BramsThemesUi.buildFullPreviewLayout(act));
                 BramsThemes.applySettingsToBramsView(
                         act, livePreview, BramsThemes.getThemeId(act), BramsThemes.getThemeMode(act), false);
                 livePreview.wakeUp();

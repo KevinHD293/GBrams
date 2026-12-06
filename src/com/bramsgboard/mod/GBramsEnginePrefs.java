@@ -70,6 +70,25 @@ public final class GBramsEnginePrefs {
     public static final String KEY_SHOW_LAUNCHER_ICON = "show_launcher_icon";
     public static final String KEY_SYSTEM_FONT = "use_system_font";
     public static final String KEY_GBOARD_SOUND = "enable_sound_on_keypress";
+    public static final String KEY_ONE_HANDED_MODE = "one_handed_mode";
+    public static final String KEY_ONE_HANDED_FOLDABLE = "keyboard_mode_foldable_one_handed_mode";
+    public static final String KEY_VOICE_INPUT = "enable_voice_input";
+    public static final String KEY_ONDEVICE_VOICE = "enable_ondevice_voice";
+    public static final String KEY_VOICE_AUTO_PUNCT = "enable_enhanced_voice_typing_auto_punctuation";
+    public static final String KEY_CLIPBOARD_OPT_IN = "clipboard_opt_in";
+    public static final String KEY_CLIPBOARD_SCREENSHOT = "enable_screenshot_in_clipboard";
+    public static final String KEY_INLINE_SUGGESTION = "pref_key_enable_inline_suggestion";
+    public static final String KEY_FAST_ACCESS_BAR = "enable_fast_access_bar";
+    public static final String KEY_TOOLBAR_EMOJI_BTN = "show_emoji_button_on_toolbar";
+    public static final String KEY_EMOJI_SUGGESTION = "pref_key_enable_emoji_suggestion";
+    public static final String KEY_STICKER_PREDICTION = "enable_sticker_predictions_while_typing";
+    public static final String KEY_RECENT_EMOJI_SYMBOL = "pref_show_recent_emoji_in_symbol_keyboard";
+    public static final String KEY_AUTO_SHOW_TRANSLATE = "enable_auto_show_translate";
+    public static final String KEY_PERSONALIZED_DICTS = "pref_key_use_personalized_dicts";
+    public static final String KEY_SHORTCUTS_DICT = "enable_shortcuts_dictionary";
+    public static final String KEY_SPLIT_DUP_KEYS = "split_with_duplicate_keys";
+    public static final String KEY_FLOAT_MULTI_WINDOW = "float_keyboard_in_multi_window";
+    public static final String KEY_PK_SUGGESTIONS = "show_floating_auto_correction_suggestions_on_pk";
 
     // Gboard SettingsActivity sub-page resource IDs (ENTER_PREF_HEADER)
     public static final int HEADER_LANGUAGE = 0x7f140a74;
@@ -535,28 +554,36 @@ public final class GBramsEnginePrefs {
 
     public static void openGboardSubPage(Context ctx, int headerResId) {
         if (ctx == null) return;
+        String route = GBramsToolsUi.routeForGboardHeader(headerResId);
+        if (ctx instanceof BramsSettingsActivity) {
+            GBramsToolsUi.openUnifiedSubPageByRoute((BramsSettingsActivity) ctx, route);
+            return;
+        }
         try {
-            Intent it = new Intent();
-            it.setClassName(ctx.getPackageName(), GBOARD_SETTINGS_CLS);
-            it.putExtra("ENTER_PREF_HEADER", headerResId);
-            it.putExtra("gbrams_subpage", true);
-            it.putExtra("exit_activity_when_back", true);
-            ctx.startActivity(it);
-            if (ctx instanceof Activity) {
-                ((Activity) ctx).overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
+            Intent it = new Intent(ctx, BramsSettingsActivity.class);
+            if ("themes".equals(route)) {
+                it.putExtra("section", "themes");
+            } else {
+                it.putExtra("section", "typing");
+                it.putExtra("gbrams_open_route", route);
             }
+            it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            ctx.startActivity(it);
         } catch (Throwable ignore) {}
     }
 
     public static void openAdvancedExtensions(Context ctx) {
         if (ctx == null) return;
+        if (ctx instanceof BramsSettingsActivity) {
+            GBramsToolsUi.openUnifiedSubPageByRoute((BramsSettingsActivity) ctx, "toolbar_tools");
+            return;
+        }
         try {
-            Intent it = new Intent();
-            it.setClassName(ctx.getPackageName(), PATCHES_SETTINGS_CLS);
+            Intent it = new Intent(ctx, BramsSettingsActivity.class);
+            it.putExtra("section", "typing");
+            it.putExtra("gbrams_open_route", "toolbar_tools");
+            it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
             ctx.startActivity(it);
-            if (ctx instanceof Activity) {
-                ((Activity) ctx).overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
-            }
         } catch (Throwable ignore) {}
     }
 }
