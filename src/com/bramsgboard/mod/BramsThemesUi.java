@@ -776,8 +776,8 @@ public final class BramsThemesUi {
         return new AppleHigUi.SliderListener() {
             @Override
             public void onProgress(int value, boolean fromUser) {
-                if (fromUser && sp != null) {
-                    sp.edit().putInt(key, value).apply();
+                if (fromUser) {
+                    BramsThemes.previewIntPref(key, value);
                     onChanged.run();
                 }
             }

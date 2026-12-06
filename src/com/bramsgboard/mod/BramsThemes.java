@@ -547,11 +547,44 @@ public final class BramsThemes {
     /** Full background suspension when neither the keyboard nor Settings UI is active. */
     public static void suspendForBackground() {
         onKeyboardDeactivated();
+        trimUiThumbCache();
+    }
+
+    /** Releases Settings-only theme thumbnail bitmaps (~10 MB) & custom keycap preview caches when UI is hidden. */
+    public static void trimUiThumbCache() {
         synchronized (sThumbQueue) {
             sThumbQueue.clear();
             sThumbQueue.notifyAll();
         }
+        synchronized (sThumbCache) {
+            sThumbCache.clear();
+            sThumbBytes = 0;
+        }
+        synchronized (BRAMS_RENDER_LOCK) {
+            sSharedThumbView = null;
+        }
         BramsCustomKeysUi.trimCaches();
+    }
+
+    public static int getCachedThumbBytes() {
+        synchronized (sThumbCache) {
+            return sThumbBytes;
+        }
+    }
+
+    public static void previewIntPref(String key, int value) {
+        if (PREF_TOP_RADIUS.equals(key)) {
+            sTopRadiusDp = Math.max(0, Math.min(28, value));
+        } else if (PREF_GAP_H.equals(key)) {
+            sGapHDp = Math.max(2, Math.min(12, value));
+        } else if (PREF_GAP_V.equals(key)) {
+            sGapVDp = Math.max(3, Math.min(14, value));
+        } else if (PREF_LEGEND_SCALE.equals(key)) {
+            sLegendScalePct = Math.max(75, Math.min(130, value));
+        } else {
+            return;
+        }
+        onAppearancePrefsChanged();
     }
 
     /** Immediately stops background redraws/timers and frees transient bitmaps when keyboard hides. */
@@ -1794,6 +1827,7 @@ public final class BramsThemes {
                 if (!shouldRunBramsRenderer(sAppearanceEngine)) return;
                 if ((r - l) != (or - ol) || (b - t) != (ob - ot)) {
                     sCachedHdrStamp = 0;
+                    sCachedTopHdrStamp = 0;
                     sCachedSyncGen = -1;
                     iv.invalidate();
                 }
@@ -1988,19 +2022,23 @@ public final class BramsThemes {
         }
 
         if (topHdrHolder instanceof ViewGroup && topHdrHolder.getVisibility() == View.VISIBLE) {
-            int topStamp = computeHeaderStamp((ViewGroup) topHdrHolder, 0);
-            if (pal != sCachedTopHdrPal || topStamp != sCachedTopHdrStamp || topStamp == 0) {
-                styleHeaderTree((ViewGroup) topHdrHolder, pal, dp, 0);
-                sCachedTopHdrPal = pal;
-                sCachedTopHdrStamp = computeHeaderStamp((ViewGroup) topHdrHolder, 0);
+            if (!shouldSkipHeaderStampWalk(fastHit, pal == sCachedTopHdrPal, sCachedTopHdrStamp, topHdrHolder.isLayoutRequested())) {
+                int topStamp = computeHeaderStamp((ViewGroup) topHdrHolder, 0);
+                if (pal != sCachedTopHdrPal || topStamp != sCachedTopHdrStamp || topStamp == 0) {
+                    styleHeaderTree((ViewGroup) topHdrHolder, pal, dp, 0);
+                    sCachedTopHdrPal = pal;
+                    sCachedTopHdrStamp = computeHeaderStamp((ViewGroup) topHdrHolder, 0);
+                }
             }
         }
         if (hdrHolder instanceof ViewGroup && hdrHolder.getVisibility() == View.VISIBLE) {
-            int hdrStamp = computeHeaderStamp((ViewGroup) hdrHolder, 0);
-            if (pal != sCachedHdrPal || hdrStamp != sCachedHdrStamp || hdrStamp == 0) {
-                styleHeaderTree((ViewGroup) hdrHolder, pal, dp, 0);
-                sCachedHdrPal = pal;
-                sCachedHdrStamp = (hdrStamp != 0) ? hdrStamp : computeHeaderStamp((ViewGroup) hdrHolder, 0);
+            if (!shouldSkipHeaderStampWalk(fastHit, pal == sCachedHdrPal, sCachedHdrStamp, hdrHolder.isLayoutRequested())) {
+                int hdrStamp = computeHeaderStamp((ViewGroup) hdrHolder, 0);
+                if (pal != sCachedHdrPal || hdrStamp != sCachedHdrStamp || hdrStamp == 0) {
+                    styleHeaderTree((ViewGroup) hdrHolder, pal, dp, 0);
+                    sCachedHdrPal = pal;
+                    sCachedHdrStamp = (hdrStamp != 0) ? hdrStamp : computeHeaderStamp((ViewGroup) hdrHolder, 0);
+                }
             }
         }
 
@@ -2078,6 +2116,11 @@ public final class BramsThemes {
         canvas.restoreToCount(save);
 
         syncImeNavigationBar(iv, pal);
+    }
+
+    public static boolean shouldSkipHeaderStampWalk(
+            boolean fastBodyHit, boolean samePalette, int cachedStamp, boolean headerLayoutRequested) {
+        return fastBodyHit && samePalette && cachedStamp != 0 && !headerLayoutRequested;
     }
 
     public static boolean canSkipSoftKeyTreeSync(
@@ -2356,12 +2399,13 @@ public final class BramsThemes {
                 String mainText = rawMainStr.trim();
                 String hintText = findSecondaryHintText(skv, mainTv);
                 ImageView iconIv = findFirstVisibleIcon(skv);
+                boolean hasPrimaryIcon = BramsPrefs.hasVisiblePrimaryIcon(skv);
 
                 String kind = BramsPrefs.classifyKeyKind(skv);
                 CharSequence cdCs = skv.getContentDescription();
                 String cd = cdCs != null ? cdCs.toString().toLowerCase(Locale.ROOT) : "";
                 String idName = BramsPrefs.resourceEntryNameLower(skv);
-                String specialRole = BramsPrefs.detectSpecialKeyRole(skv, idName, cd, mainText, iconIv != null);
+                String specialRole = BramsPrefs.detectSpecialKeyRole(skv, idName, cd, mainText, hasPrimaryIcon);
 
                 x0 action;
                 String bramsLabel = mainText;
@@ -3144,6 +3188,9 @@ public final class BramsThemes {
             if (liveIv != null) {
                 liveIv.invalidate();
             }
+        } else if (BramsPrefs.inHeader(skv)) {
+            sCachedHdrStamp = 0;
+            sCachedTopHdrStamp = 0;
         }
     }
 

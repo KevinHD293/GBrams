@@ -123,7 +123,7 @@ public final class BramsSoundUi {
                 new AppleHigUi.SliderListener() {
                     @Override
                     public void onProgress(int value, boolean fromUser) {
-                        if (fromUser) sp.edit().putInt(BramsSound.PREF_VOLUME, value).apply();
+                        if (fromUser) BramsSound.previewVolumePct(value);
                     }
                     @Override
                     public void onStop(int value) {
@@ -174,11 +174,11 @@ public final class BramsSoundUi {
                 new AppleHigUi.SliderListener() {
                     @Override
                     public void onProgress(int value, boolean fromUser) {
-                        if (fromUser) sp.edit().putInt(BramsEffects.PREF_KEY_SPRING, value).apply();
+                        if (fromUser) BramsEffects.previewKeySpring(value);
                     }
                     @Override
                     public void onStop(int value) {
-                        sp.edit().putInt(BramsEffects.PREF_KEY_SPRING, value).apply();
+                        BramsEffects.setKeySpring(act, value);
                         springPreview.triggerBounce(act);
                     }
                 });
@@ -224,9 +224,7 @@ public final class BramsSoundUi {
                 "Cường độ rung", "%", 0, 100, GBramsEnginePrefs.getVibrationDurationMs(act), "Mặc định (25%)",
                 new AppleHigUi.SliderListener() {
                     @Override
-                    public void onProgress(int value, boolean fromUser) {
-                        if (fromUser) GBramsEnginePrefs.setVibrationDurationMs(act, value);
-                    }
+                    public void onProgress(int value, boolean fromUser) {}
                     @Override
                     public void onStop(int value) {
                         GBramsEnginePrefs.setVibrationDurationMs(act, value);

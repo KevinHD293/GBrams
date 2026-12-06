@@ -319,27 +319,49 @@ public final class BramsPrefs {
         return null;
     }
 
+    public static int selectPrimaryIconFromArrays(List<?> icons, int[] locs, int primaryIconLocId) {
+        if (icons == null || icons.isEmpty()) return 0;
+        if (locs != null) {
+            int lim = Math.min(locs.length, icons.size());
+            for (int i = 0; i < lim; i++) {
+                if (locs[i] == primaryIconLocId) {
+                    Object item = icons.get(i);
+                    return (item instanceof Integer) ? ((Integer) item).intValue() : 0;
+                }
+            }
+            return 0;
+        }
+        Object first = icons.get(0);
+        return (first instanceof Integer) ? ((Integer) first).intValue() : 0;
+    }
+
+    public static boolean hasVisiblePrimaryIcon(View v) {
+        if (v == null) return false;
+        View pIcon = v.findViewById(ID_PRIMARY_ICON);
+        return (pIcon instanceof ImageView)
+                && pIcon.getVisibility() == View.VISIBLE
+                && ((ImageView) pIcon).getDrawable() != null;
+    }
+
+    public static boolean isPunctuationMainKey(String primaryText, boolean hasPrimaryIcon) {
+        if (hasPrimaryIcon || primaryText == null) return false;
+        String t = primaryText.trim();
+        return ",".equals(t) || ".".equals(t) || "\u060C".equals(t);
+    }
+
     private static int extractPrimaryIconResId(Object skd) {
         if (skd == null || sSoftKeyIconsField == null) return 0;
         try {
             Object iconsObj = sSoftKeyIconsField.get(skd);
             if (!(iconsObj instanceof List)) return 0;
-            List<?> icons = (List<?>) iconsObj;
-            if (icons.isEmpty()) return 0;
+            int[] locs = null;
             if (sSoftKeyIconLocsField != null) {
                 Object locsObj = sSoftKeyIconLocsField.get(skd);
                 if (locsObj instanceof int[]) {
-                    int[] locs = (int[]) locsObj;
-                    int lim = Math.min(locs.length, icons.size());
-                    for (int i = 0; i < lim; i++) {
-                        if (locs[i] == ID_PRIMARY_ICON && icons.get(i) instanceof Integer) {
-                            return ((Integer) icons.get(i)).intValue();
-                        }
-                    }
+                    locs = (int[]) locsObj;
                 }
             }
-            Object first = icons.get(0);
-            return (first instanceof Integer) ? ((Integer) first).intValue() : 0;
+            return selectPrimaryIconFromArrays((List<?>) iconsObj, locs, ID_PRIMARY_ICON);
         } catch (Throwable ignore) {
             return 0;
         }
@@ -379,6 +401,15 @@ public final class BramsPrefs {
             if (pay.contains("language") || pay.contains("globe")) {
                 return "language";
             }
+        }
+        // Strict punctuation/character guard: a key whose primary PRESS types ',' / '.' or a standard keycode
+        // is NEVER an Emoji or Globe key, even if it carries a secondary corner smiley icon (0x7f0b03c3)!
+        if ((pressKeycode > 0 && pressKeycode != 317)
+                || ",".equals(pay)
+                || ".".equals(pay)
+                || "\u060C".equals(pay)
+                || isPunctuationMainKey(txt, hasVisibleIcon)) {
+            return null;
         }
         if (iconResId == 0x7f080572 || iconResId == 0x7f0804a1) {
             return "emoji";
@@ -521,15 +552,21 @@ public final class BramsPrefs {
         }
         String cd = cdCs != null ? cdCs.toString().toLowerCase(Locale.ROOT) : "";
         String id = resourceEntryNameLower(v);
-        boolean hasPrimaryIcon = false;
-        View pIcon = v.findViewById(ID_PRIMARY_ICON);
-        if (pIcon instanceof ImageView && pIcon.getVisibility() == View.VISIBLE && ((ImageView) pIcon).getDrawable() != null) {
-            hasPrimaryIcon = true;
+        boolean hasPrimaryIcon = hasVisiblePrimaryIcon(v);
+        String primaryLblStr = "";
+        if (!hasPrimaryIcon) {
+            View pLbl = v.findViewById(ID_PRIMARY_LABEL);
+            if (pLbl instanceof TextView && pLbl.getVisibility() == View.VISIBLE) {
+                CharSequence lcs = ((TextView) pLbl).getText();
+                if (lcs != null) primaryLblStr = lcs.toString().trim();
+            }
         }
-        String specialRole = detectSpecialKeyRole(v, id, cd, "", hasPrimaryIcon);
+        String specialRole = detectSpecialKeyRole(v, id, cd, primaryLblStr, hasPrimaryIcon);
         String kind;
         if ("emoji".equals(specialRole) || "language".equals(specialRole)) {
             kind = "layout";
+        } else if (isPunctuationMainKey(primaryLblStr, hasPrimaryIcon)) {
+            kind = "key";
         } else if (id.contains("space") || "space".equals(cd) || cd.contains("phím cách") || cd.contains("spacebar")) {
             kind = "space";
         } else if (id.contains("del") || cd.contains("delete") || cd.contains("backspace") || cd.contains("xóa")) {

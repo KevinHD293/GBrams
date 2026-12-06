@@ -189,16 +189,37 @@ public final class LiquidBridge {
         return typingRecentlyOrDown && alreadyInitialized;
     }
 
-    /** Immediately strips stock inner keycap backgrounds when Gboard re-binds an already-glassed SoftKeyView. */
+    /** Immediately strips stock inner keycap backgrounds & cleans stray comma sub-labels on Emoji/Globe keys in Liquid mode. */
     public static void onLiquidSoftKeyBound(View skv) {
         if (skv == null) return;
         try {
+            if (skv instanceof ViewGroup) {
+                boolean hasPrimIcon = com.bramsgboard.mod.BramsPrefs.hasVisiblePrimaryIcon(skv);
+                CharSequence cdCs = skv.getContentDescription();
+                String cd = cdCs != null ? cdCs.toString().toLowerCase(java.util.Locale.ROOT) : "";
+                String idName = com.bramsgboard.mod.BramsPrefs.resourceEntryNameLower(skv);
+                String role = com.bramsgboard.mod.BramsPrefs.detectSpecialKeyRole(skv, idName, cd, "", hasPrimIcon);
+                syncSecondarySubLabelOnSpecialKey((ViewGroup) skv, "emoji".equals(role) || "language".equals(role));
+            }
             if (!Prefs.b(skv.getContext(), Prefs.GLASS_ON)) return;
             Drawable bg = skv.getBackground();
             if (isLiquidOwnedDrawable(bg)) {
                 GlassStyle.keyRefreshed(skv);
             }
         } catch (Throwable ignore) {}
+    }
+
+    private static void syncSecondarySubLabelOnSpecialKey(ViewGroup vg, boolean suppressSubText) {
+        for (int i = 0, n = vg.getChildCount(); i < n; i++) {
+            View c = vg.getChildAt(i);
+            if (c == null) continue;
+            if (c instanceof android.widget.TextView && c.getId() != com.bramsgboard.mod.BramsPrefs.ID_PRIMARY_LABEL) {
+                float want = suppressSubText ? 0f : 1f;
+                if (c.getAlpha() != want) c.setAlpha(want);
+            } else if (c instanceof ViewGroup) {
+                syncSecondarySubLabelOnSpecialKey((ViewGroup) c, suppressSubText);
+            }
+        }
     }
 
     private static void clearStyledTree(View v, int depth) {

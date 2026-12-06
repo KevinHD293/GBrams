@@ -1262,6 +1262,7 @@ public class BramsSettingsActivity extends Activity {
         }
         BramsSoundUi.onActivityResume();
         GBramsTypingUi.onActivityResume();
+        GBramsLanguageUi.onActivityResume();
     }
 
     @Override
@@ -1532,7 +1533,7 @@ public class BramsSettingsActivity extends Activity {
     public void onTrimMemory(int level) {
         super.onTrimMemory(level);
         if (level >= TRIM_MEMORY_UI_HIDDEN) {
-            BramsCustomKeysUi.trimCaches();
+            BramsThemes.trimUiThumbCache();
         }
     }
 

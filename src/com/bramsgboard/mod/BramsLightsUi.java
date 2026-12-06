@@ -94,7 +94,7 @@ public final class BramsLightsUi {
                     @Override
                     public void onProgress(int value, boolean fromUser) {
                         if (fromUser) {
-                            BramsEffects.setBacklight(act, value);
+                            BramsEffects.previewBacklight(value);
                             syncLivePreview.run();
                             for (RgbMiniBoardView mb : miniBoards) if (mb != null) mb.invalidate();
                         }
@@ -113,7 +113,7 @@ public final class BramsLightsUi {
                     @Override
                     public void onProgress(int value, boolean fromUser) {
                         if (fromUser) {
-                            BramsEffects.setPaintedOpacity(act, value);
+                            BramsEffects.previewPaintedOpacity(value);
                             syncLivePreview.run();
                         }
                     }
@@ -260,7 +260,7 @@ public final class BramsLightsUi {
                     @Override
                     public void onProgress(int value, boolean fromUser) {
                         if (fromUser) {
-                            BramsEffects.setRgbSpeed(act, value);
+                            BramsEffects.previewRgbSpeed(value);
                             syncLivePreview.run();
                         }
                     }
@@ -304,7 +304,7 @@ public final class BramsLightsUi {
                     @Override
                     public void onProgress(int value, boolean fromUser) {
                         if (fromUser) {
-                            BramsEffects.setReflectionIntensity(act, value);
+                            BramsEffects.previewReflectionIntensity(value);
                             syncLivePreview.run();
                         }
                     }

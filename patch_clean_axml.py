@@ -41,6 +41,8 @@ DISABLED_PATCH_FEATURES = {
     "dev.jason.gboardpatches.feature.emoji_size",
     "dev.jason.gboardpatches.feature.keypress_haptics",
     "dev.jason.gboardpatches.feature.samsung_spacebar_gestures",
+    "dev.jason.gboardpatches.feature.developer_options",
+    "dev.jason.gboardpatches.feature.ai_writing_tools",
 }
 
 DISABLED_BACKGROUND_COMPONENTS = {
@@ -574,8 +576,16 @@ def patch_preferences_xml(data: bytes) -> bytes:
         0x7F140AB1,  # use_system_font (dead in Gboard; unified in GBrams Khung & Ký tự)
         0x7F1409D4,  # keyboard_font_size_setting (overridden by Brams P1.a1 renderer)
         0x7F140932,  # enable_battery_saver_theme (overridden by Brams Dark/OLED mode)
+        0x7F140A8F,  # show_suggestion_strip (duplicate of GBrams Tab 4 Thanh gợi ý & Công cụ)
+        0x7F14094B,  # enable_free_cursor_by_long_press_space (dead: TriggerFreeCursorMotionEventHandler is NOP'd; Brams 350ms 2D trackpad owns hold)
+        0x7F14093E,  # enable_double_space_period (duplicate of GBrams Tab 4 Nhấn đúp cách)
+        0x7F14096C,  # enable_secondary_digits (duplicate of GBrams Tab 4 Nhấn giữ phím để nhập số)
+        0x7F14096D,  # enable_secondary_symbols (duplicate of GBrams Tab 4 Nhấn giữ phím để nhập ký hiệu)
+        0x7F14094A,  # pref_enable_flick_symbols (moved into GBrams Tab 4 Vuốt phím để nhập ký hiệu nhanh)
+        0x7F1409FF,  # keyboard_slide_sensitivity_ratio (dead: ScrubMoveMotionEventHandler is disabled; Brams ruler owns scrub)
         0x7F140975,  # enable_sound_on_keypress (conflicts with Brams 0ms SoundPool)
         0x7F140A95,  # sound_volume (depends on 0x7f140975; replaced by Brams Sound tab)
+        0x7F140AA5,  # system_haptic_settings (redundant system link; Haptics unified in GBrams Tab 2)
         0x7F140978,  # enable_vibrate_on_keypress (unified in GBrams Tab 2)
         0x7F140AB4,  # vibration_duration (depends on 0x7f140978; unified in GBrams Tab 2)
         0x7F140961,  # enable_popup_on_keypress (unified in GBrams Tab 2)

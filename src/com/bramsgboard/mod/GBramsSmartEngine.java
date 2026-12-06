@@ -20,6 +20,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Pattern;
 
 /**
@@ -49,6 +50,24 @@ public final class GBramsSmartEngine {
         "Tiếng Việt", "Tiếng Anh (QWERTY)"
     };
 
+    public static final String[] CATALOG_LANG_TAGS = new String[]{
+        "vi-VN", "en-US", "zh-CN", "zh-TW", "ja-JP", "ko-KR",
+        "fr-FR", "de-DE", "es-ES", "ru-RU", "th-TH", "id-ID",
+        "pt-BR", "it-IT", "ar", "hi-IN"
+    };
+    public static final String[] CATALOG_LANG_NAMES_VI = new String[]{
+        "Tiếng Việt", "Tiếng Anh", "Tiếng Trung (Giản thể)", "Tiếng Trung (Phồn thể)",
+        "Tiếng Nhật", "Tiếng Hàn", "Tiếng Pháp", "Tiếng Đức",
+        "Tiếng Tây Ban Nha", "Tiếng Nga", "Tiếng Thái", "Tiếng Indonesia",
+        "Tiếng Bồ Đào Nha", "Tiếng Ý", "Tiếng Ả Rập", "Tiếng Hindi"
+    };
+    public static final String[] CATALOG_LANG_SUBTITLES_VI = new String[]{
+        "Telex · Telex đơn giản · VNI", "QWERTY quốc tế", "Pinyin (简体中文)", "Chú âm / Bính âm (繁體中文)",
+        "Kana / QWERTY (日本語)", "2-Bulsik (한국어)", "AZERTY / QWERTY (Français)", "QWERTZ (Deutsch)",
+        "QWERTY (Español)", "ЙЦУКЕН (Русский)", "Kedmanee (ไทย)", "QWERTY (Bahasa Indonesia)",
+        "QWERTY (Português)", "QWERTY (Italiano)", "العربية", "हिन्दी"
+    };
+
     public static final int MODE_OFF = 0;
     public static final int MODE_MODEST = 1;
     public static final int MODE_AGGRESSIVE = 2;
@@ -57,6 +76,8 @@ public final class GBramsSmartEngine {
         "Tắt", "Vừa phải", "Linh hoạt"
     };
 
+    public static final String PREF_ENABLED_LANGS = "brams_enabled_langs_v1";
+    public static final String PREF_ACTIVE_LANG_TAG = "brams_active_lang_tag";
     public static final String PREF_ACTIVE_TYPING_LANG = "brams_active_typing_lang";
     public static final String PREF_VI_INPUT_METHOD = "brams_vi_input_method";
     public static final String PREF_VI_MARK_ANYWHERE = "brams_vi_mark_anywhere";
@@ -310,6 +331,8 @@ public final class GBramsSmartEngine {
     private static volatile boolean sInitRunning;
 
     // Cached preferences
+    private static volatile List<String> sCachedEnabledLangs;
+    private static volatile String sCachedActiveLangTag;
     private static volatile Integer sCachedTypingLang;
     private static volatile String sLastSubtypeLangFamily;
     private static volatile Integer sCachedViMethod;
@@ -661,21 +684,334 @@ public final class GBramsSmartEngine {
                 isViQuickSuffix(ctx));
     }
 
-    public static String activeLanguageSummary(Context ctx) {
-        if (getActiveTypingLang(ctx) == LANG_EN) {
-            return "Tiếng Anh (QWERTY)";
+    public static String canonicalizeLangTag(String raw) {
+        if (raw == null) return "";
+        String t = raw.trim().replace('_', '-');
+        if (t.isEmpty()) return "";
+        String low = t.toLowerCase(Locale.ROOT);
+        if ("vi".equals(low) || low.startsWith("vi-")) return "vi-VN";
+        if ("en".equals(low) || "en-us".equals(low) || "zz".equals(low)) return "en-US";
+        if ("zh".equals(low) || "zh-cn".equals(low) || low.startsWith("zh-hans")) return "zh-CN";
+        if ("zh-tw".equals(low) || "zh-hk".equals(low) || low.startsWith("zh-hant")) return "zh-TW";
+        if ("ja".equals(low) || low.startsWith("ja-")) return "ja-JP";
+        if ("ko".equals(low) || low.startsWith("ko-")) return "ko-KR";
+        if ("fr".equals(low) || low.startsWith("fr-")) return "fr-FR";
+        if ("de".equals(low) || low.startsWith("de-")) return "de-DE";
+        if ("es".equals(low) || low.startsWith("es-")) return "es-ES";
+        if ("ru".equals(low) || low.startsWith("ru-")) return "ru-RU";
+        if ("th".equals(low) || low.startsWith("th-")) return "th-TH";
+        if ("id".equals(low) || "in".equals(low) || low.startsWith("id-") || low.startsWith("in-")) return "id-ID";
+        if ("pt".equals(low) || low.startsWith("pt-")) return "pt-BR";
+        if ("it".equals(low) || low.startsWith("it-")) return "it-IT";
+        if ("ar".equals(low) || low.startsWith("ar-")) return "ar";
+        if ("hi".equals(low) || low.startsWith("hi-")) return "hi-IN";
+        return t;
+    }
+
+    public static int findCatalogLangIndex(String tag) {
+        String canon = canonicalizeLangTag(tag);
+        if (canon.isEmpty()) return -1;
+        for (int i = 0; i < CATALOG_LANG_TAGS.length; i++) {
+            if (CATALOG_LANG_TAGS[i].equalsIgnoreCase(canon)) {
+                return i;
+            }
         }
-        return "Tiếng Việt (" + getViInputMethodLabel(ctx) + ")";
+        return -1;
+    }
+
+    public static String displayNameForLangTag(String tag, String fallbackName) {
+        int idx = findCatalogLangIndex(tag);
+        if (idx >= 0) return CATALOG_LANG_NAMES_VI[idx];
+        if (fallbackName != null && !fallbackName.trim().isEmpty()) return fallbackName.trim();
+        try {
+            Locale loc = Locale.forLanguageTag(tag != null ? tag.replace('_', '-') : "");
+            String dn = loc.getDisplayLanguage(new Locale("vi", "VN"));
+            if (dn != null && !dn.isEmpty() && !dn.equalsIgnoreCase(tag)) {
+                return Character.toUpperCase(dn.charAt(0)) + dn.substring(1);
+            }
+        } catch (Throwable ignore) {}
+        return tag != null ? tag : "";
+    }
+
+    public static List<String> parseEnabledLanguageTags(String raw) {
+        ArrayList<String> out = new ArrayList<String>(4);
+        if (raw != null && !raw.trim().isEmpty()) {
+            String[] parts = raw.split("[;,]");
+            for (int i = 0; i < parts.length; i++) {
+                String canon = canonicalizeLangTag(parts[i]);
+                if (!canon.isEmpty() && !out.contains(canon)) {
+                    out.add(canon);
+                }
+            }
+        }
+        if (out.isEmpty()) {
+            out.add("vi-VN");
+            out.add("en-US");
+        }
+        return Collections.unmodifiableList(out);
+    }
+
+    public static String serializeEnabledLanguageTags(List<String> tags) {
+        List<String> norm = (tags == null || tags.isEmpty())
+                ? parseEnabledLanguageTags(null)
+                : tags;
+        StringBuilder sb = new StringBuilder();
+        ArrayList<String> seen = new ArrayList<String>(norm.size());
+        for (int i = 0; i < norm.size(); i++) {
+            String c = canonicalizeLangTag(norm.get(i));
+            if (!c.isEmpty() && !seen.contains(c)) {
+                seen.add(c);
+                if (sb.length() > 0) sb.append(';');
+                sb.append(c);
+            }
+        }
+        return sb.length() > 0 ? sb.toString() : "vi-VN;en-US";
+    }
+
+    /** Returns updated immutable list, or null when refusing to disable the last remaining language. */
+    public static List<String> toggleLanguageSelection(List<String> current, String rawTag) {
+        String canon = canonicalizeLangTag(rawTag);
+        if (canon.isEmpty()) return current;
+        List<String> base = (current == null || current.isEmpty())
+                ? parseEnabledLanguageTags(null)
+                : current;
+        ArrayList<String> next = new ArrayList<String>(base);
+        if (next.contains(canon)) {
+            if (next.size() <= 1) {
+                return null;
+            }
+            next.remove(canon);
+        } else {
+            next.add(canon);
+        }
+        return Collections.unmodifiableList(next);
+    }
+
+    public static boolean canCycleEnabledLanguages(List<String> enabledTags) {
+        return enabledTags != null && enabledTags.size() >= 2;
+    }
+
+    public static List<String> getEnabledLanguages(Context ctx) {
+        List<String> cached = sCachedEnabledLangs;
+        if (cached != null && !cached.isEmpty()) {
+            return cached;
+        }
+        if (ctx == null) {
+            return parseEnabledLanguageTags(null);
+        }
+        SharedPreferences sp = BramsPrefs.get(ctx);
+        String raw = sp != null ? sp.getString(PREF_ENABLED_LANGS, null) : null;
+        List<String> parsed;
+        if (raw != null && !raw.trim().isEmpty()) {
+            parsed = parseEnabledLanguageTags(raw);
+        } else {
+            List<String[]> gboardLive = GBramsEnginePrefs.getEnabledGboardLanguages(ctx);
+            if (gboardLive != null && gboardLive.size() >= 2) {
+                ArrayList<String> init = new ArrayList<String>(gboardLive.size());
+                for (int i = 0; i < gboardLive.size(); i++) {
+                    String c = canonicalizeLangTag(gboardLive.get(i)[0]);
+                    if (!c.isEmpty() && !init.contains(c)) init.add(c);
+                }
+                parsed = init.isEmpty() ? parseEnabledLanguageTags(null) : Collections.unmodifiableList(init);
+            } else {
+                parsed = parseEnabledLanguageTags(null);
+            }
+        }
+        sCachedEnabledLangs = parsed;
+        return parsed;
+    }
+
+    /** Imports any extra languages added via Gboard's full 500+ language picker when user hasn't explicitly locked 1 language. */
+    public static List<String> syncFromGboardSubtypesIfAdded(Context ctx) {
+        List<String> cur = getEnabledLanguages(ctx);
+        if (ctx == null) return cur;
+        SharedPreferences sp = BramsPrefs.get(ctx);
+        boolean hasExplicitPref = sp != null && sp.contains(PREF_ENABLED_LANGS);
+        List<String[]> live = GBramsEnginePrefs.getEnabledGboardLanguages(ctx);
+        if (live == null || live.isEmpty()) return cur;
+        if (hasExplicitPref && cur.size() == 1 && live.size() <= 1) {
+            return cur;
+        }
+        ArrayList<String> merged = new ArrayList<String>(cur);
+        boolean added = false;
+        for (int i = 0; i < live.size(); i++) {
+            String c = canonicalizeLangTag(live.get(i)[0]);
+            if (!c.isEmpty() && !merged.contains(c)) {
+                if (!hasExplicitPref || live.size() > cur.size()) {
+                    merged.add(c);
+                    added = true;
+                }
+            }
+        }
+        if (added) {
+            List<String> imm = Collections.unmodifiableList(merged);
+            sCachedEnabledLangs = imm;
+            if (sp != null) {
+                sp.edit().putString(PREF_ENABLED_LANGS, serializeEnabledLanguageTags(imm)).apply();
+            }
+            return imm;
+        }
+        return cur;
+    }
+
+    public static boolean isSingleLanguageLocked(Context ctx) {
+        return !canCycleEnabledLanguages(getEnabledLanguages(ctx));
+    }
+
+    public static String getActiveLanguageTag(Context ctx) {
+        List<String> enabled = getEnabledLanguages(ctx);
+        String liveGboard = GBramsEnginePrefs.getCurrentGboardLanguageTag(ctx);
+        if (liveGboard != null && !liveGboard.isEmpty()) {
+            String canonLive = canonicalizeLangTag(liveGboard);
+            if (enabled.contains(canonLive)
+                    && !(("vi-VN".equals(canonLive) || "en-US".equals(canonLive))
+                            && GBramsEnginePrefs.countEnabledGboardSubtypes(ctx) <= 1)) {
+                sCachedActiveLangTag = canonLive;
+                return canonLive;
+            }
+        }
+        String cached = sCachedActiveLangTag;
+        if (cached != null && enabled.contains(cached)) {
+            return cached;
+        }
+        if (ctx != null) {
+            SharedPreferences sp = BramsPrefs.get(ctx);
+            String saved = sp != null ? canonicalizeLangTag(sp.getString(PREF_ACTIVE_LANG_TAG, null)) : "";
+            if (!saved.isEmpty() && enabled.contains(saved)) {
+                sCachedActiveLangTag = saved;
+                return saved;
+            }
+        }
+        String byTyping = (getActiveTypingLang(ctx) == LANG_EN && enabled.contains("en-US"))
+                ? "en-US"
+                : (enabled.contains("vi-VN") ? "vi-VN" : enabled.get(0));
+        sCachedActiveLangTag = byTyping;
+        return byTyping;
+    }
+
+    public static void setEnabledLanguages(Context ctx, List<String> tags, String preferredActiveTag) {
+        List<String> clean = parseEnabledLanguageTags(serializeEnabledLanguageTags(tags));
+        sCachedEnabledLangs = clean;
+        String active = preferredActiveTag != null ? canonicalizeLangTag(preferredActiveTag) : getActiveLanguageTag(ctx);
+        if (active.isEmpty() || !clean.contains(active)) {
+            active = clean.get(0);
+        }
+        sCachedActiveLangTag = active;
+        if ("vi-VN".equals(active)) {
+            setActiveTypingLang(ctx, LANG_VI);
+        } else if ("en-US".equals(active)) {
+            setActiveTypingLang(ctx, LANG_EN);
+        } else {
+            resetComposingState();
+        }
+        if (ctx != null) {
+            SharedPreferences sp = BramsPrefs.get(ctx);
+            if (sp != null) {
+                sp.edit()
+                        .putString(PREF_ENABLED_LANGS, serializeEnabledLanguageTags(clean))
+                        .putString(PREF_ACTIVE_LANG_TAG, active)
+                        .apply();
+            }
+            GBramsEnginePrefs.syncGboardEnabledLanguages(ctx, clean, active);
+            BramsThemes.onAppearancePrefsChanged();
+        }
+    }
+
+    public static void selectActiveLanguageTag(Context ctx, String rawTag) {
+        String canon = canonicalizeLangTag(rawTag);
+        if (canon.isEmpty()) return;
+        List<String> enabled = getEnabledLanguages(ctx);
+        if (!enabled.contains(canon)) {
+            ArrayList<String> next = new ArrayList<String>(enabled);
+            next.add(canon);
+            setEnabledLanguages(ctx, next, canon);
+            return;
+        }
+        sCachedActiveLangTag = canon;
+        if ("vi-VN".equals(canon)) {
+            setActiveTypingLang(ctx, LANG_VI);
+        } else if ("en-US".equals(canon)) {
+            setActiveTypingLang(ctx, LANG_EN);
+        } else {
+            resetComposingState();
+        }
+        if (ctx != null) {
+            SharedPreferences sp = BramsPrefs.get(ctx);
+            if (sp != null) {
+                sp.edit().putString(PREF_ACTIVE_LANG_TAG, canon).apply();
+            }
+            GBramsEnginePrefs.syncGboardEnabledLanguages(ctx, enabled, canon);
+            BramsThemes.onAppearancePrefsChanged();
+        }
+    }
+
+    public static void ensureGboardLanguagesSynced(Context ctx) {
+        if (ctx == null) return;
+        SharedPreferences sp = BramsPrefs.get(ctx);
+        if (sp != null && sp.contains(PREF_ENABLED_LANGS)) {
+            List<String> enabled = getEnabledLanguages(ctx);
+            GBramsEnginePrefs.syncGboardEnabledLanguages(ctx, enabled, getActiveLanguageTag(ctx));
+        }
+    }
+
+    public static String formatLanguageSummary(List<String> enabledTags, int activeTypingLang, String viMethodLabel) {
+        List<String> list = (enabledTags == null || enabledTags.isEmpty())
+                ? parseEnabledLanguageTags(null)
+                : enabledTags;
+        if (list.size() == 1) {
+            String only = canonicalizeLangTag(list.get(0));
+            if ("vi-VN".equals(only)) {
+                return "Tiếng Việt (" + (viMethodLabel != null ? viMethodLabel : "Telex") + ")";
+            }
+            if ("en-US".equals(only)) {
+                return "Tiếng Anh (QWERTY)";
+            }
+            return displayNameForLangTag(only, null);
+        }
+        String first = displayNameForLangTag(list.get(0), null);
+        String second = displayNameForLangTag(list.get(1), null);
+        if (list.size() == 2) {
+            return first + " · " + second;
+        }
+        return first + " · " + second + " +" + (list.size() - 2);
+    }
+
+    public static String activeLanguageSummary(Context ctx) {
+        List<String> enabled = getEnabledLanguages(ctx);
+        return formatLanguageSummary(enabled, getActiveTypingLang(ctx), getViInputMethodLabel(ctx));
     }
 
     public static String resolveDisplaySpacebarLabel(Context ctx, String gboardLabel) {
-        if (gboardLabel != null && !gboardLabel.isEmpty()) {
-            for (int i = 0; i < gboardLabel.length(); i++) {
-                char ch = gboardLabel.charAt(i);
-                if (ch >= 0x0370 && !(ch >= 0x1E00 && ch <= 0x1EFF) && !(ch >= 0x2000 && ch <= 0x206F)) {
-                    // Preserve non-Latin script names (CJK, Hangul, Cyrillic, Thai, Arabic)
-                    return gboardLabel;
+        if (gboardLabel != null) {
+            String trimmed = gboardLabel.trim();
+            if (!trimmed.isEmpty()) {
+                for (int i = 0; i < trimmed.length(); i++) {
+                    char ch = trimmed.charAt(i);
+                    if (ch >= 0x0370 && !(ch >= 0x1E00 && ch <= 0x1EFF) && !(ch >= 0x2000 && ch <= 0x206F)) {
+                        // Preserve non-Latin script names (CJK, Hangul, Cyrillic, Thai, Arabic, Devanagari)
+                        return trimmed;
+                    }
                 }
+                String norm = GBramsSearch.normalizeText(trimmed);
+                boolean isViOrEnLabel = norm.startsWith("tieng viet")
+                        || norm.startsWith("vietnamese")
+                        || norm.startsWith("english")
+                        || norm.startsWith("tieng anh")
+                        || "qwerty".equals(norm)
+                        || "telex".equals(norm)
+                        || "vni".equals(norm);
+                if (!isViOrEnLabel) {
+                    // Preserve third-language Latin names (Français, Deutsch, Español, Italiano, Português, Indonesia...)
+                    return trimmed;
+                }
+            }
+        }
+        if (ctx != null) {
+            List<String> enabled = getEnabledLanguages(ctx);
+            if (enabled.size() == 1) {
+                String only = enabled.get(0);
+                if ("en-US".equals(only)) return "English";
+                if (!"vi-VN".equals(only)) return displayNameForLangTag(only, null);
             }
         }
         if (getActiveTypingLang(ctx) == LANG_EN) {
@@ -686,11 +1022,11 @@ public final class GBramsSmartEngine {
     }
 
     /**
-     * Resolves active GBramsSmartEngine language across ALL Vietnamese & Latin keyboard subtypes:
+     * Resolves active GBramsSmartEngine language across Vietnamese & English keyboard subtypes:
      *   - Supports every Vietnamese subtype ("vi-VN/qwerty", "vi-VN/telex", "vi-VN/vietnamese", "vi/qwertz", etc.)
-     *   - Syncs when Gboard transitions between a vi* subtype and a non-vi Latin subtype
-     *   - Preserves instant 1-tap toggle (VI <-> EN) when only a single Gboard subtype is enabled
-     *   - Returns -1 for password/number/email/noDecoding fields and non-Latin scripts (CJK/Hangul/Cyrillic/Arabic)
+     *   - Supports English subtypes ("en-US", "en-GB", "en", "zz")
+     *   - Delegates all other languages (French, German, Spanish, Russian, Japanese, Korean, Chinese, Thai, Arabic, etc.)
+     *     cleanly to Gboard's native decoder (-1) so their native dictionaries & layouts work 100% untouched!
      */
     public static int resolveEffectiveLang(
             Context ctx, String subtypeLocale, String subtypeVariant, int inputType, String privateImeOptions) {
@@ -699,13 +1035,26 @@ public final class GBramsSmartEngine {
         }
         String family = classifySubtypeFamily(subtypeLocale, subtypeVariant);
         if (family == null) {
+            sLastSubtypeLangFamily = "other";
             return -1;
+        }
+        if (ctx != null) {
+            List<String> enabled = getEnabledLanguages(ctx);
+            if (enabled.size() == 1) {
+                String only = enabled.get(0);
+                if ("vi-VN".equals(only)) return LANG_VI;
+                if ("en-US".equals(only)) return LANG_EN;
+                return -1;
+            }
         }
         String prevFamily = sLastSubtypeLangFamily;
         if (prevFamily == null) {
             sLastSubtypeLangFamily = family;
             if ("vi".equals(family) && ctx == null && sCachedTypingLang == null) {
                 return LANG_VI;
+            }
+            if ("en".equals(family) && ctx == null && sCachedTypingLang == null) {
+                return LANG_EN;
             }
         } else if (!prevFamily.equals(family)) {
             sLastSubtypeLangFamily = family;
@@ -735,26 +1084,7 @@ public final class GBramsSmartEngine {
         if (!latinVariant) {
             return null;
         }
-        if (lowLang.isEmpty()
-                || lowLang.startsWith("en")
-                || lowLang.startsWith("zz")
-                || lowLang.startsWith("fr")
-                || lowLang.startsWith("de")
-                || lowLang.startsWith("es")
-                || lowLang.startsWith("it")
-                || lowLang.startsWith("pt")
-                || lowLang.startsWith("id")
-                || lowLang.startsWith("ms")
-                || lowLang.startsWith("tl")
-                || lowLang.startsWith("nl")
-                || lowLang.startsWith("pl")
-                || lowLang.startsWith("sv")
-                || lowLang.startsWith("da")
-                || lowLang.startsWith("no")
-                || lowLang.startsWith("fi")
-                || lowLang.startsWith("cs")
-                || lowLang.startsWith("ro")
-                || lowLang.startsWith("tr")) {
+        if (lowLang.isEmpty() || lowLang.startsWith("en") || lowLang.startsWith("zz")) {
             return "en";
         }
         return null;
@@ -2625,8 +2955,20 @@ public final class GBramsSmartEngine {
         }
     }
 
+    public static final long HISTORY_FLUSH_COALESCE_MS = 15_000L;
+    private static final AtomicBoolean sFlushInFlight = new AtomicBoolean(false);
+    private static volatile long sLastHistoryFlushUptimeMs = 0L;
+
+    public static boolean shouldFlushHistoryImmediately(
+            boolean forceNow, boolean historyDirty, long nowUptimeMs, long lastFlushUptimeMs) {
+        if (!historyDirty) return false;
+        if (forceNow || lastFlushUptimeMs <= 0L) return true;
+        return (nowUptimeMs - lastFlushUptimeMs) >= HISTORY_FLUSH_COALESCE_MS;
+    }
+
     public static void onImeDeactivate(Context ctx, int activeLang, boolean canLearn) {
-        boolean needFlush = false;
+        boolean needFlushNow = false;
+        long nowMs = safeUptimeMillis();
         synchronized (ENGINE_LOCK) {
             sPendingRevert = null;
             resetComposingStateLocked();
@@ -2634,18 +2976,37 @@ public final class GBramsSmartEngine {
                 learnSentenceLocked(activeLang, sSentenceBuf.toString());
             }
             sSentenceBuf.setLength(0);
-            needFlush = sHistoryDirty && sReady;
+            needFlushNow = sReady && shouldFlushHistoryImmediately(false, sHistoryDirty, nowMs, sLastHistoryFlushUptimeMs);
         }
-        if (needFlush) {
-            Thread flusher = new Thread(new Runnable() {
-                @Override
-                public void run() {
+        if (needFlushNow) {
+            scheduleHistoryFlushAsync();
+        }
+    }
+
+    public static void flushPendingHistoryAsync() {
+        boolean dirty;
+        synchronized (ENGINE_LOCK) {
+            dirty = sHistoryDirty && sReady;
+        }
+        if (dirty) {
+            scheduleHistoryFlushAsync();
+        }
+    }
+
+    private static void scheduleHistoryFlushAsync() {
+        if (!sFlushInFlight.compareAndSet(false, true)) return;
+        Thread flusher = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
                     flushDirtyHistoryToDisk();
+                } finally {
+                    sFlushInFlight.set(false);
                 }
-            }, "gbrams-smart-flush");
-            flusher.setDaemon(true);
-            flusher.start();
-        }
+            }
+        }, "gbrams-smart-flush");
+        flusher.setDaemon(true);
+        flusher.start();
     }
 
     private static void flushDirtyHistoryToDisk() {
@@ -2660,6 +3021,7 @@ public final class GBramsSmartEngine {
                 sBackend.flushDict(sEnHistoryPtr, sEnHistPath, gc);
             }
             sHistoryDirty = false;
+            sLastHistoryFlushUptimeMs = safeUptimeMillis();
         }
     }
 
@@ -3114,6 +3476,8 @@ public final class GBramsSmartEngine {
         synchronized (ENGINE_LOCK) {
             sReady = false;
             sBackend = PROD_BACKEND;
+            sCachedEnabledLangs = null;
+            sCachedActiveLangTag = null;
             sCachedTypingLang = null;
             sLastSubtypeLangFamily = null;
             sCachedViMethod = null;

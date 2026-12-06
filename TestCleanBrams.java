@@ -181,8 +181,8 @@ public final class TestCleanBrams {
                 + "and all v1.0.1 crash-fix & battery-saving invariants verified!");
 
         // 8. Verify v1.0.2 Apple HIG Design System, Unified 4-Tab Architecture & Zero-Overlap State Sync!
-        if (!"1.1.3".equals(AppleHigUi.GBRAMS_VERSION)) {
-            throw new AssertionError("Expected GBRAMS_VERSION 1.1.3, got " + AppleHigUi.GBRAMS_VERSION);
+        if (!"1.1.4".equals(AppleHigUi.GBRAMS_VERSION)) {
+            throw new AssertionError("Expected GBRAMS_VERSION 1.1.4, got " + AppleHigUi.GBRAMS_VERSION);
         }
         AppleHigUi.HigPalette lightHig = AppleHigUi.HigPalette.forColors(false, 1.0f);
         AppleHigUi.HigPalette darkHig = AppleHigUi.HigPalette.forColors(true, 1.0f);
@@ -758,8 +758,8 @@ public final class TestCleanBrams {
         System.out.println("PASS TestCleanBrams v1.0.4: Brams Bare-Switch Entrance Animation, Android 13-16 SubPage Back Navigation, Vietnamese Function Search, and Verbatim Brams Spacebar Swipe & 2D Hold-Trackpad verified!");
 
         // 20. Verify v1.0.5+ Release — Version 1.0.9, Liquid Anti-Flicker Guards & Large-Font Update Popup Layout:
-        if (!"1.1.3".equals(AppleHigUi.GBRAMS_VERSION)) {
-            throw new AssertionError("Expected AppleHigUi.GBRAMS_VERSION == '1.1.3', got '" + AppleHigUi.GBRAMS_VERSION + "'");
+        if (!"1.1.4".equals(AppleHigUi.GBRAMS_VERSION)) {
+            throw new AssertionError("Expected AppleHigUi.GBRAMS_VERSION == '1.1.4', got '" + AppleHigUi.GBRAMS_VERSION + "'");
         }
 
         // 20a. Liquid anti-flicker guards:
@@ -2220,5 +2220,154 @@ public final class TestCleanBrams {
 
         System.out.println("PASS TestCleanBrams v1.1.2: Native VietIme Composer, Subtype Routing, Smart Auto-Correction, Habit Learning & Language UI verified!");
         System.out.println("PASS TestCleanBrams v1.1.3: FileProvider OTA Installer, Android 14-16 BAL Guard, Resume State Machine & Cache Pruning verified!");
+
+        // 29. Verify v1.1.4 Fixes:
+        // 29a. Emoji vs Comma key strict separation (secondary corner smiley 0x7f0b03c3 on ',' key must NEVER turn ',' into Emoji!):
+        if (BramsPrefs.selectPrimaryIconFromArrays(
+                java.util.Arrays.asList(Integer.valueOf(0x7f080572)),
+                new int[]{0x7f0b03c3},
+                BramsPrefs.ID_PRIMARY_ICON) != 0
+                || BramsPrefs.selectPrimaryIconFromArrays(
+                java.util.Arrays.asList(Integer.valueOf(0x7f0804a1), Integer.valueOf(0x7f080572)),
+                new int[]{0x7f0b03c3, BramsPrefs.ID_PRIMARY_ICON},
+                BramsPrefs.ID_PRIMARY_ICON) != 0x7f080572) {
+            throw new AssertionError("BramsPrefs.selectPrimaryIconFromArrays leaked secondary corner icon into primary icon!");
+        }
+        if (BramsPrefs.resolveSpecialKeyRoleWithIcon(
+                44, ",", 0x7f080572, "key_pos_bottom_symbol_1", "dấu phẩy, nhấn giữ để mở biểu tượng cảm xúc", ",", true) != null
+                || BramsPrefs.resolveSpecialKeyRoleWithIcon(
+                0, ",", 0x7f0804a1, "key_pos_bottom_symbol_1", "comma, emoji", ",", true) != null
+                || BramsPrefs.resolveSpecialKeyRoleWithIcon(
+                0, ",", 0, "key_pos_bottom_symbol_1", "dấu phẩy, biểu tượng cảm xúc", "", true) != null
+                || BramsPrefs.resolveSpecialKeyRoleWithIcon(
+                46, ".", 0, "key_pos_bottom_symbol_2", "dấu chấm", ".", false) != null
+                || !BramsPrefs.isPunctuationMainKey(",", false)
+                || !BramsPrefs.isPunctuationMainKey(".", false)
+                || BramsPrefs.isPunctuationMainKey(",", true)
+                || !"emoji".equals(BramsPrefs.resolveSpecialKeyRoleWithIcon(
+                -10058,
+                "com.google.android.apps.inputmethod.libs.expression.extension.IEmojiOrGifExtension",
+                0x7f080572,
+                "key_pos_switch_to_smiley",
+                "biểu tượng cảm xúc",
+                ",",
+                true))) {
+            throw new AssertionError("Emoji vs Comma key separation failed!");
+        }
+
+        // 29b. Flexible Single-Language (1) or Multi-Language (2..N) Keyboard Mode:
+        if (GBramsSmartEngine.CATALOG_LANG_TAGS.length < 12
+                || GBramsSmartEngine.CATALOG_LANG_TAGS.length != GBramsSmartEngine.CATALOG_LANG_NAMES_VI.length
+                || GBramsSmartEngine.CATALOG_LANG_TAGS.length != GBramsSmartEngine.CATALOG_LANG_SUBTITLES_VI.length) {
+            throw new AssertionError("Multi-language catalog arrays out of sync!");
+        }
+        java.util.List<String> defLangs = GBramsSmartEngine.parseEnabledLanguageTags(null);
+        if (defLangs.size() != 2 || !"vi-VN".equals(defLangs.get(0)) || !"en-US".equals(defLangs.get(1))) {
+            throw new AssertionError("Default enabled languages must be [vi-VN, en-US], got " + defLangs);
+        }
+        java.util.List<String> onlyVi = GBramsSmartEngine.toggleLanguageSelection(defLangs, "en-US");
+        if (onlyVi == null || onlyVi.size() != 1 || !"vi-VN".equals(onlyVi.get(0))) {
+            throw new AssertionError("Disabling English must allow 1-language [vi-VN] mode, got " + onlyVi);
+        }
+        if (GBramsSmartEngine.toggleLanguageSelection(onlyVi, "vi-VN") != null) {
+            throw new AssertionError("Must refuse disabling the last remaining language (min 1 language required)!");
+        }
+        if (GBramsSmartEngine.canCycleEnabledLanguages(onlyVi)
+                || !GBramsSmartEngine.canCycleEnabledLanguages(defLangs)) {
+            throw new AssertionError("canCycleEnabledLanguages must be false for 1 language and true for 2+ languages!");
+        }
+        java.util.List<String> multi4 = GBramsSmartEngine.parseEnabledLanguageTags("vi;en_US;ja-JP;ko-KR;vi-VN");
+        if (multi4.size() != 4
+                || !"vi-VN".equals(multi4.get(0))
+                || !"en-US".equals(multi4.get(1))
+                || !"ja-JP".equals(multi4.get(2))
+                || !"ko-KR".equals(multi4.get(3))) {
+            throw new AssertionError("parseEnabledLanguageTags canonicalization/dedup failed: " + multi4);
+        }
+        if (!"Tiếng Việt (Telex)".equals(GBramsSmartEngine.formatLanguageSummary(onlyVi, GBramsSmartEngine.LANG_VI, "Telex"))
+                || !"Tiếng Anh (QWERTY)".equals(GBramsSmartEngine.formatLanguageSummary(
+                        java.util.Collections.singletonList("en-US"), GBramsSmartEngine.LANG_EN, "Telex"))
+                || !"Tiếng Nhật".equals(GBramsSmartEngine.formatLanguageSummary(
+                        java.util.Collections.singletonList("ja-JP"), GBramsSmartEngine.LANG_VI, "Telex"))
+                || !"Tiếng Việt · Tiếng Anh".equals(GBramsSmartEngine.formatLanguageSummary(defLangs, GBramsSmartEngine.LANG_VI, "Telex"))
+                || !"Tiếng Việt · Tiếng Anh +2".equals(GBramsSmartEngine.formatLanguageSummary(multi4, GBramsSmartEngine.LANG_VI, "Telex"))) {
+            throw new AssertionError("formatLanguageSummary failed for 1/2/4 language modes!");
+        }
+        if (GBramsSmartEngine.resolveEffectiveLang(null, "fr-FR", "azerty", 0x01, null) != -1
+                || GBramsSmartEngine.resolveEffectiveLang(null, "de-DE", "qwertz", 0x01, null) != -1
+                || GBramsSmartEngine.resolveEffectiveLang(null, "es-ES", "qwerty", 0x01, null) != -1
+                || GBramsSmartEngine.resolveEffectiveLang(null, "ru-RU", "russian", 0x01, null) != -1
+                || GBramsSmartEngine.resolveEffectiveLang(null, "en-GB", "qwerty", 0x01, null) != GBramsSmartEngine.LANG_EN
+                || GBramsSmartEngine.resolveEffectiveLang(null, "vi-VN", "telex", 0x01, null) != GBramsSmartEngine.LANG_VI) {
+            throw new AssertionError("Non-VI/EN languages must delegate to Gboard native IME (-1) while VI/EN route to SmartEngine!");
+        }
+        if (!"Français".equals(GBramsSmartEngine.resolveDisplaySpacebarLabel(null, "Français"))
+                || !"Deutsch".equals(GBramsSmartEngine.resolveDisplaySpacebarLabel(null, "Deutsch"))
+                || !"日本語".equals(GBramsSmartEngine.resolveDisplaySpacebarLabel(null, "日本語"))
+                || !"Tiếng Việt".equals(GBramsSmartEngine.resolveDisplaySpacebarLabel(null, "Tiếng Việt (Telex)"))) {
+            throw new AssertionError("resolveDisplaySpacebarLabel failed to preserve third-language labels!");
+        }
+
+        // 29c. Unified Zero-Overlap Catalog & Flick Symbols Integration:
+        if (!"pref_enable_flick_symbols".equals(GBramsEnginePrefs.KEY_FLICK_SYMBOLS)) {
+            throw new AssertionError("Expected KEY_FLICK_SYMBOLS == 'pref_enable_flick_symbols'!");
+        }
+        java.util.List<GBramsSearch.SearchItem> cat114 = GBramsSearch.buildCatalog(null);
+        java.util.HashSet<String> seenSearchIds = new java.util.HashSet<String>();
+        for (GBramsSearch.SearchItem item : cat114) {
+            if (!seenSearchIds.add(item.id)) {
+                throw new AssertionError("Duplicate SearchItem id in catalog: " + item.id);
+            }
+        }
+        java.util.List<GBramsSearch.SearchItem> flickHits = GBramsSearch.search(cat114, "vuot phim ky hieu");
+        if (flickHits.isEmpty() || !"flick_symbols".equals(flickHits.get(0).id) || !flickHits.get(0).isToggle()) {
+            throw new AssertionError("GBramsSearch must index 'flick_symbols' toggle!");
+        }
+        java.util.List<GBramsSearch.SearchItem> jpHits = GBramsSearch.search(cat114, "tieng nhat");
+        if (jpHits.isEmpty() || !"language".equals(jpHits.get(0).id)) {
+            throw new AssertionError("GBramsSearch must index multi-language picker for 'tieng nhat'!");
+        }
+
+        // 29d. Battery, Frame-Pacing, Header Dirty-Gate, Zero-Disk Slider & Coalesced Flush Optimizations:
+        if (BramsCanvasView.resolveAmbientDelayMs(5_000L, 1_000L, false) != 42L
+                || BramsCanvasView.resolveAmbientDelayMs(5_000L, 1_000L, true) != 66L
+                || BramsCanvasView.resolveAmbientDelayMs(15_000L, 1_000L, false) != 84L
+                || BramsCanvasView.resolveAmbientDelayMs(15_000L, 1_000L, true) != 110L
+                || BramsCanvasView.resolveAmbientDelayMs(30_000L, 1_000L, false) != 140L
+                || BramsCanvasView.resolveAmbientDelayMs(30_000L, 1_000L, true) != 180L) {
+            throw new AssertionError("BramsCanvasView.resolveAmbientDelayMs adaptive idle throttling failed!");
+        }
+        if (!BramsThemes.shouldSkipHeaderStampWalk(true, true, 12345, false)
+                || BramsThemes.shouldSkipHeaderStampWalk(false, true, 12345, false)
+                || BramsThemes.shouldSkipHeaderStampWalk(true, false, 12345, false)
+                || BramsThemes.shouldSkipHeaderStampWalk(true, true, 0, false)
+                || BramsThemes.shouldSkipHeaderStampWalk(true, true, 12345, true)) {
+            throw new AssertionError("BramsThemes.shouldSkipHeaderStampWalk gate failed!");
+        }
+        BramsEffects.previewBacklight(73);
+        BramsEffects.previewKeySpring(81);
+        if (BramsEffects.getBacklight(null) != 73 || BramsEffects.getKeySpring(null) != 81) {
+            throw new AssertionError("BramsEffects in-memory slider preview failed!");
+        }
+        BramsEffects.previewBacklight(50);
+        BramsEffects.previewKeySpring(55);
+        BramsThemes.previewIntPref(BramsThemes.PREF_TOP_RADIUS, 14);
+        if (BramsThemes.getTopRadiusDp(null) != 14) {
+            throw new AssertionError("BramsThemes.previewIntPref in-memory slider preview failed!");
+        }
+        BramsThemes.previewIntPref(BramsThemes.PREF_TOP_RADIUS, 0);
+        BramsThemes.trimUiThumbCache();
+        if (BramsThemes.getCachedThumbBytes() != 0) {
+            throw new AssertionError("BramsThemes.trimUiThumbCache must reset cached thumb bytes to 0!");
+        }
+        if (GBramsSmartEngine.shouldFlushHistoryImmediately(false, false, 50_000L, 0L)
+                || !GBramsSmartEngine.shouldFlushHistoryImmediately(true, true, 5_000L, 4_000L)
+                || !GBramsSmartEngine.shouldFlushHistoryImmediately(false, true, 10_000L, 0L)
+                || GBramsSmartEngine.shouldFlushHistoryImmediately(false, true, 10_000L, 5_000L)
+                || !GBramsSmartEngine.shouldFlushHistoryImmediately(false, true, 25_000L, 5_000L)) {
+            throw new AssertionError("GBramsSmartEngine.shouldFlushHistoryImmediately coalescing gate failed!");
+        }
+
+        System.out.println("PASS TestCleanBrams v1.1.4: Zero-Overlap Settings Reorganization, Emoji vs Comma Isolation, 1-or-Multi Language Engine, and Adaptive Battery & Memory Optimizations verified!");
     }
 }

@@ -49,7 +49,7 @@ public final class GBramsTypingUi {
         final TextView langVal = AppleHigUi.addNavigationRow(
                 p, langCard, AppleHigUi.IOS_BLUE, AppleHigUi.ICON_GLOBE,
                 "Ngôn ngữ & Kiểu gõ",
-                "Telex · Telex đơn giản · VNI · Tiếng Anh QWERTY",
+                "Chọn 1 hoặc nhiều ngôn ngữ · Telex · VNI · Đa hệ chữ",
                 GBramsEnginePrefs.activeLanguageSummary(ctx),
                 new Runnable() {
                     @Override
@@ -116,7 +116,7 @@ public final class GBramsTypingUi {
                     }
                 });
 
-        AppleHigUi.addSwitchRow(
+        final AppleHigUi.HigSwitchView digitSw = AppleHigUi.addSwitchRow(
                 p, layoutCard, AppleHigUi.IOS_ORANGE, AppleHigUi.ICON_HAND_TAP,
                 "Nhấn giữ phím để nhập số",
                 null,
@@ -128,7 +128,7 @@ public final class GBramsTypingUi {
                     }
                 });
 
-        AppleHigUi.addSwitchRow(
+        final AppleHigUi.HigSwitchView symSw = AppleHigUi.addSwitchRow(
                 p, layoutCard, AppleHigUi.IOS_PURPLE, AppleHigUi.ICON_FONT,
                 "Nhấn giữ phím để nhập ký hiệu",
                 null,
@@ -137,6 +137,24 @@ public final class GBramsTypingUi {
                     @Override
                     public void onToggle(boolean checked) {
                         GBramsEnginePrefs.setSymbolHintsUnified(ctx, checked);
+                    }
+                });
+
+        AppleHigUi.addSwitchRow(
+                p, layoutCard, AppleHigUi.IOS_BLUE, AppleHigUi.ICON_SPRING,
+                "Vuốt phím để nhập ký hiệu nhanh",
+                "Vuốt nhẹ xuống trên phím chữ để nhập ngay số hoặc ký hiệu phụ",
+                GBramsEnginePrefs.getBool(ctx, GBramsEnginePrefs.KEY_FLICK_SYMBOLS, false),
+                new AppleHigUi.ToggleListener() {
+                    @Override
+                    public void onToggle(boolean checked) {
+                        GBramsEnginePrefs.putBool(ctx, GBramsEnginePrefs.KEY_FLICK_SYMBOLS, checked);
+                        if (checked
+                                && !GBramsEnginePrefs.isDigitHintsUnified(ctx)
+                                && !GBramsEnginePrefs.isSymbolHintsUnified(ctx)) {
+                            GBramsEnginePrefs.setDigitHintsUnified(ctx, true);
+                            if (digitSw != null) digitSw.setChecked(true, true);
+                        }
                     }
                 });
 
@@ -190,8 +208,8 @@ public final class GBramsTypingUi {
                 p, host,
                 "Các tùy chọn ký hiệu phụ được đồng bộ trực tiếp giữa bộ giải mã và lớp vẽ nắp phím 3D.");
 
-        // 3. TẤT CẢ BÀN PHÍM — GÕ THÔNG MINH & CỬ CHỈ (Exact iOS Settings > Keyboards feel!)
-        AppleHigUi.addSectionHeader(p, host, "Gõ thông minh & Cử chỉ");
+        // 3. GÕ THÔNG MINH & SỬA LỖI (100% Canonical — Zero Overlap!)
+        AppleHigUi.addSectionHeader(p, host, "Gõ thông minh & Sửa lỗi");
         LinearLayout smartCard = AppleHigUi.createInsetCard(p);
 
         LinearLayout autoCorrBox = new LinearLayout(ctx);
@@ -280,22 +298,28 @@ public final class GBramsTypingUi {
                     }
                 });
 
-        AppleHigUi.addSwitchRow(
-                p, smartCard, AppleHigUi.IOS_CYAN, AppleHigUi.ICON_WAVE,
-                "Trượt để nhập (Glide Typing)",
-                null,
-                GBramsEnginePrefs.getBool(ctx, GBramsEnginePrefs.KEY_GLIDE, true),
-                new AppleHigUi.ToggleListener() {
+        final TextView[] clearHabitValRef = new TextView[1];
+        clearHabitValRef[0] = AppleHigUi.addNavigationRow(
+                p, smartCard, AppleHigUi.IOS_RED, AppleHigUi.ICON_BOOK,
+                "Xoá dữ liệu học thói quen",
+                "Đặt lại toàn bộ từ vựng và ngữ cảnh đã học trên thiết bị",
+                "Đặt lại",
+                new Runnable() {
                     @Override
-                    public void onToggle(boolean checked) {
-                        GBramsEnginePrefs.putBool(ctx, GBramsEnginePrefs.KEY_GLIDE, checked);
+                    public void run() {
+                        showClearHabitConfirmDialog(act, clearHabitValRef[0]);
                     }
                 });
 
-        AppleHigUi.addInsetSeparator(p, smartCard, true);
+        AppleHigUi.mountInsetCard(p, host, smartCard);
+
+        // 4. CỬ CHỈ & ĐIỀU KHIỂN CON TRỎ
+        AppleHigUi.addSectionHeader(p, host, "Cử chỉ & Điều khiển con trỏ");
+        LinearLayout gestureCard = AppleHigUi.createInsetCard(p);
+
         LinearLayout spaceBox = new LinearLayout(ctx);
         spaceBox.setOrientation(LinearLayout.VERTICAL);
-        spaceBox.setPadding(p.px(16f), p.px(11f), p.px(14f), p.px(12f));
+        spaceBox.setPadding(p.px(16f), p.px(12f), p.px(14f), p.px(12f));
         TextView spaceTitle = AppleHigUi.label(ctx, "Cử chỉ phím cách Brams", 15f, p.label, 0);
         spaceBox.addView(spaceTitle);
         TextView spaceSub = AppleHigUi.label(
@@ -317,10 +341,22 @@ public final class GBramsTypingUi {
                     }
                 });
         spaceBox.addView(spaceSeg, new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP));
-        smartCard.addView(spaceBox, new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP));
+        gestureCard.addView(spaceBox, new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP));
 
         AppleHigUi.addSwitchRow(
-                p, smartCard, AppleHigUi.IOS_PINK, AppleHigUi.ICON_HAND_TAP,
+                p, gestureCard, AppleHigUi.IOS_CYAN, AppleHigUi.ICON_WAVE,
+                "Trượt để nhập (Glide Typing)",
+                null,
+                GBramsEnginePrefs.getBool(ctx, GBramsEnginePrefs.KEY_GLIDE, true),
+                new AppleHigUi.ToggleListener() {
+                    @Override
+                    public void onToggle(boolean checked) {
+                        GBramsEnginePrefs.putBool(ctx, GBramsEnginePrefs.KEY_GLIDE, checked);
+                    }
+                });
+
+        AppleHigUi.addSwitchRow(
+                p, gestureCard, AppleHigUi.IOS_PINK, AppleHigUi.ICON_HAND_TAP,
                 "Trượt phím Xóa để xóa cả từ",
                 null,
                 GBramsEnginePrefs.getBool(ctx, GBramsEnginePrefs.KEY_SCRUB_DELETE, true),
@@ -331,20 +367,7 @@ public final class GBramsTypingUi {
                     }
                 });
 
-        final TextView[] clearHabitValRef = new TextView[1];
-        clearHabitValRef[0] = AppleHigUi.addNavigationRow(
-                p, smartCard, AppleHigUi.IOS_RED, AppleHigUi.ICON_BOOK,
-                "Xoá dữ liệu học thói quen",
-                "Đặt lại toàn bộ từ vựng và ngữ cảnh đã học trên thiết bị",
-                "Đặt lại",
-                new Runnable() {
-                    @Override
-                    public void run() {
-                        showClearHabitConfirmDialog(act, clearHabitValRef[0]);
-                    }
-                });
-
-        AppleHigUi.mountInsetCard(p, host, smartCard);
+        AppleHigUi.mountInsetCard(p, host, gestureCard);
 
         // 4. CÔNG CỤ & TIỆN ÍCH TÍCH HỢP
         AppleHigUi.addSectionHeader(p, host, "Công cụ & Tiện ích");
@@ -412,8 +435,8 @@ public final class GBramsTypingUi {
 
         AppleHigUi.addNavigationRow(
                 p, toolsCard, AppleHigUi.IOS_GRAY, AppleHigUi.ICON_SLIDERS,
-                "Một tay, Bàn phím rời & Khác",
-                null,
+                "Chế độ một tay & Bàn phím rời",
+                "Một tay, bàn phím gập, phóng to emoji & bàn phím vật lý",
                 null,
                 new Runnable() {
                     @Override

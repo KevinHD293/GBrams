@@ -8,7 +8,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Android-10%2B%20(API%2029%E2%80%9336)-3DDC84?logo=android&logoColor=white" alt="Android 10+">
   <img src="https://img.shields.io/badge/Arch-arm64--v8a-007AFF" alt="arm64-v8a">
-  <img src="https://img.shields.io/badge/Version-1.1.3-5856D6" alt="Version 1.1.3">
+  <img src="https://img.shields.io/badge/Version-1.1.4-5856D6" alt="Version 1.1.4">
   <img src="https://img.shields.io/badge/Purpose-Research%20%26%20Personal%20Use-orange" alt="Research & Personal Use">
 </p>
 
@@ -30,7 +30,7 @@ Dự án được phát triển phục vụ mục đích học tập, nghiên c�
 - **Cách ly trạng thái tuyệt đối**: Chuyển đổi tức thì giữa hai chế độ hiển thị mà không gây xung đột bộ đệm vẽ hoặc rò rỉ bộ nhớ.
 
 ### 2. Trải nghiệm gõ, Tự sửa thông minh & Âm thanh phản hồi 0ms
-- **Nhân gõ Tiếng Việt & Tự sửa chính tả C++**: Bộ gõ tích hợp sẵn hỗ trợ đầy đủ `Telex`, `Telex đơn giản`, `VNI` và `Tiếng Anh QWERTY`, phân tích vị trí chạm phím để tự sửa lỗi gõ nhầm, gợi ý từ ghép theo ngữ cảnh và học thói quen gõ cá nhân ngay trên thiết bị.
+- **Đa ngôn ngữ linh hoạt & Nhân gõ Tiếng Việt C++**: Cho phép chọn cố định **chỉ 1 ngôn ngữ** hoặc bật **nhiều ngôn ngữ** (Việt, Anh, Trung, Nhật, Hàn, Âu, Nga, Thái, Ả Rập…), hỗ trợ đầy đủ `Telex`, `Telex đơn giản`, `VNI`, tự sửa lỗi theo vị trí chạm phím và học thói quen cá nhân ngay trên thiết bị.
 - **Âm thanh phím cơ độ trễ thấp**: Xử lý qua `SoundPool` FastMixer tách biệt nhịp nhấn xuống và nhả phím, tự động đồng bộ chế độ Im lặng/Rung của hệ thống.
 - **Điều khiển con trỏ trên phím cách**: Vuốt ngang để trượt con trỏ theo từng bước hoặc nhấn giữ để kích hoạt bàn di chuột 2 chiều toàn bàn phím.
 

@@ -30,6 +30,12 @@ public final class BramsCanvasView extends a1 {
     public static final long SPRING_ACTIVE_WINDOW_MS = 480L;
     public static final long MIN_CONT_DELAY_NORMAL_MS = 42L;    // ~24 FPS smooth ambient RGB / live keycap
     public static final long MIN_CONT_DELAY_POWERSAVE_MS = 66L; // ~15 FPS in Battery Saver
+    public static final long AMBIENT_DIM_IDLE_MS = 8_000L;
+    public static final long AMBIENT_DEEP_IDLE_MS = 20_000L;
+    public static final long AMBIENT_DIM_DELAY_NORMAL_MS = 84L;
+    public static final long AMBIENT_DIM_DELAY_POWERSAVE_MS = 110L;
+    public static final long AMBIENT_DEEP_DELAY_NORMAL_MS = 140L;
+    public static final long AMBIENT_DEEP_DELAY_POWERSAVE_MS = 180L;
 
     public static final int FRAME_SLEEP = 0;
     public static final int FRAME_VSYNC = 1;
@@ -107,6 +113,23 @@ public final class BramsCanvasView extends a1 {
     public static long clampContinuousDelayMs(long requestedDelayMs, boolean powerSaveMode) {
         long minDelay = powerSaveMode ? MIN_CONT_DELAY_POWERSAVE_MS : MIN_CONT_DELAY_NORMAL_MS;
         return requestedDelayMs < minDelay ? minDelay : requestedDelayMs;
+    }
+
+    /**
+     * Adaptive ambient RGB frame interval:
+     * - Active typing (<= 8s since touch): 42ms (~24 FPS) / 66ms (~15 FPS saver)
+     * - Short reading pause (8s..20s): 84ms (~12 FPS) / 110ms (~9 FPS saver) — 50% fewer GPU wakeups
+     * - Extended idle (> 20s): 140ms (~7 FPS) / 180ms (~5.5 FPS saver) — 70% fewer GPU wakeups, wakes at 0ms on touch
+     */
+    public static long resolveAmbientDelayMs(long nowUptimeMs, long lastActiveUptimeMs, boolean powerSaveMode) {
+        long dt = nowUptimeMs - lastActiveUptimeMs;
+        if (dt > AMBIENT_DEEP_IDLE_MS) {
+            return powerSaveMode ? AMBIENT_DEEP_DELAY_POWERSAVE_MS : AMBIENT_DEEP_DELAY_NORMAL_MS;
+        }
+        if (dt > AMBIENT_DIM_IDLE_MS) {
+            return powerSaveMode ? AMBIENT_DIM_DELAY_POWERSAVE_MS : AMBIENT_DIM_DELAY_NORMAL_MS;
+        }
+        return powerSaveMode ? MIN_CONT_DELAY_POWERSAVE_MS : MIN_CONT_DELAY_NORMAL_MS;
     }
 
     /**
@@ -315,7 +338,7 @@ public final class BramsCanvasView extends a1 {
         if (sched == FRAME_THROTTLED_AMBIENT) {
             if (!mAmbientTickScheduled) {
                 mAmbientTickScheduled = true;
-                long delay = clampContinuousDelayMs(MIN_CONT_DELAY_NORMAL_MS, ps);
+                long delay = resolveAmbientDelayMs(now, mLastActiveUptimeMs, ps);
                 super.postInvalidateDelayed(delay);
                 View h = resolveHost();
                 if (h != null && h != this) {

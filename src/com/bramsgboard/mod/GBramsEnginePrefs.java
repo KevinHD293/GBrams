@@ -37,6 +37,10 @@ public final class GBramsEnginePrefs {
         int extractPrimaryIconResId(Object skd, int primaryIconLocId);
         int extractFirstPressKeycode(Object skd);
         String extractFirstPressPayload(Object skd);
+        List<String[]> getEnabledGboardLanguages(Context ctx);
+        String getCurrentGboardLanguageTag(Context ctx);
+        void syncGboardEnabledLanguages(Context ctx, List<String> langTags, String activeTag);
+        boolean stepGboardLanguage(Context ctx, boolean next);
     }
 
     // Exact Gboard preference keys from res/0CM.xml, res/OjD.xml, res/J_u.xml
@@ -47,6 +51,7 @@ public final class GBramsEnginePrefs {
     public static final String PREF_COMMA_AUTO_SPACE = "brams_comma_auto_space";
     public static final String KEY_SECONDARY_DIGITS = "enable_secondary_digits";
     public static final String KEY_SECONDARY_SYMBOLS = "enable_secondary_symbols";
+    public static final String KEY_FLICK_SYMBOLS = "pref_enable_flick_symbols";
     public static final String KEY_LANG_SWITCH = "show_language_switch_key";
     public static final String KEY_EMOJI_SWITCH = "show_emoji_switch_key";
     public static final String KEY_COMMA = "show_comma_key";
@@ -372,6 +377,44 @@ public final class GBramsEnginePrefs {
         if (skd == null) return null;
         Backend b = backend();
         return b != null ? b.extractFirstPressPayload(skd) : null;
+    }
+
+    public static List<String[]> getEnabledGboardLanguages(Context ctx) {
+        if (ctx == null) return java.util.Collections.emptyList();
+        try {
+            Backend b = backend();
+            if (b != null) {
+                List<String[]> res = b.getEnabledGboardLanguages(ctx);
+                if (res != null) return res;
+            }
+        } catch (Throwable ignore) {}
+        return java.util.Collections.emptyList();
+    }
+
+    public static String getCurrentGboardLanguageTag(Context ctx) {
+        if (ctx == null) return null;
+        try {
+            Backend b = backend();
+            if (b != null) return b.getCurrentGboardLanguageTag(ctx);
+        } catch (Throwable ignore) {}
+        return null;
+    }
+
+    public static void syncGboardEnabledLanguages(Context ctx, List<String> langTags, String activeTag) {
+        if (ctx == null || langTags == null || langTags.isEmpty()) return;
+        try {
+            Backend b = backend();
+            if (b != null) b.syncGboardEnabledLanguages(ctx, langTags, activeTag);
+        } catch (Throwable ignore) {}
+    }
+
+    public static boolean stepGboardLanguage(Context ctx, boolean next) {
+        if (ctx == null) return false;
+        try {
+            Backend b = backend();
+            if (b != null) return b.stepGboardLanguage(ctx, next);
+        } catch (Throwable ignore) {}
+        return false;
     }
 
     public static void previewHapticTick(Context ctx, int ms) {

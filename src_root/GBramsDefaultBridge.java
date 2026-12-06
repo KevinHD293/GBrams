@@ -1,21 +1,37 @@
 import android.content.Context;
 import android.inputmethodservice.InputMethodService;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import com.bramsgboard.mod.GBramsEnginePrefs;
+import com.bramsgboard.mod.GBramsSmartEngine;
 import com.google.android.libraries.inputmethod.metadata.ActionDef;
 import com.google.android.libraries.inputmethod.metadata.SoftKeyDef;
 import com.google.android.libraries.inputmethod.widgets.SoftKeyView;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Future;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Default-package static bytecode bridge to Gboard's Preferences singleton (qvt + fdm),
- * active InputConnection wrapper (phr.u -> pdf), and SoftKeyView/SoftKeyDef metadata.
+ * active InputConnection wrapper (phr.u -> pdf), InputMethodEntryManager (pga / pev / peu),
+ * and SoftKeyView/SoftKeyDef metadata.
  * Verified at build time against classes.dex + classes5.dex by Android D8 with zero reflection.
  */
 public final class GBramsDefaultBridge implements GBramsEnginePrefs.Backend {
     private static volatile boolean sDefaultsSeeded;
+    private static volatile Handler sMainHandler;
+    private static volatile ExecutorService sLangSyncExec;
+    private static volatile int sLangSyncSeq;
 
     private static qvt prefs(Context ctx) {
         qvt p = qvt.I(ctx);
@@ -97,22 +113,7 @@ public final class GBramsDefaultBridge implements GBramsEnginePrefs.Backend {
     public int extractPrimaryIconResId(Object skdObj, int primaryIconLocId) {
         if (!(skdObj instanceof SoftKeyDef)) return 0;
         SoftKeyDef skd = (SoftKeyDef) skdObj;
-        List<?> icons = skd.k;
-        if (icons == null || icons.isEmpty()) return 0;
-        int[] locs = skd.l;
-        if (locs != null) {
-            int lim = Math.min(locs.length, icons.size());
-            for (int i = 0; i < lim; i++) {
-                if (locs[i] == primaryIconLocId) {
-                    Object item = icons.get(i);
-                    if (item instanceof Integer) {
-                        return ((Integer) item).intValue();
-                    }
-                }
-            }
-        }
-        Object first = icons.get(0);
-        return (first instanceof Integer) ? ((Integer) first).intValue() : 0;
+        return com.bramsgboard.mod.BramsPrefs.selectPrimaryIconFromArrays(skd.k, skd.l, primaryIconLocId);
     }
 
     @Override
@@ -139,5 +140,193 @@ public final class GBramsDefaultBridge implements GBramsEnginePrefs.Backend {
             if (p instanceof CharSequence) return p.toString();
         }
         return null;
+    }
+
+    private static Handler mainHandler() {
+        Handler h = sMainHandler;
+        if (h == null) {
+            h = new Handler(Looper.getMainLooper());
+            sMainHandler = h;
+        }
+        return h;
+    }
+
+    private static synchronized ExecutorService langSyncExec() {
+        if (sLangSyncExec == null) {
+            ThreadPoolExecutor tpe = new ThreadPoolExecutor(
+                    1, 1, 5L, TimeUnit.SECONDS,
+                    new LinkedBlockingQueue<Runnable>(),
+                    new ThreadFactory() {
+                        @Override
+                        public Thread newThread(Runnable r) {
+                            Thread t = new Thread(r, "gbrams-lang-sync");
+                            t.setDaemon(true);
+                            return t;
+                        }
+                    });
+            tpe.allowCoreThreadTimeOut(true);
+            sLangSyncExec = tpe;
+        }
+        return sLangSyncExec;
+    }
+
+    @Override
+    public List<String[]> getEnabledGboardLanguages(Context ctx) {
+        try {
+            wns list = peu.a();
+            if (list == null || list.isEmpty()) return Collections.emptyList();
+            ArrayList<String[]> out = new ArrayList<String[]>(list.size());
+            for (int i = 0, n = list.size(); i < n; i++) {
+                Object obj = list.get(i);
+                if (!(obj instanceof pev)) continue;
+                pev entry = (pev) obj;
+                sfc tagObj = entry.i();
+                String tag = tagObj != null ? tagObj.toString() : null;
+                if (tag == null || tag.isEmpty()) continue;
+                CharSequence disp = null;
+                try {
+                    disp = entry.n(0);
+                } catch (Throwable ignore) {}
+                out.add(new String[]{tag, disp != null ? disp.toString() : tag});
+            }
+            return out;
+        } catch (Throwable ignore) {
+            return Collections.emptyList();
+        }
+    }
+
+    @Override
+    public String getCurrentGboardLanguageTag(Context ctx) {
+        if (ctx == null) return null;
+        try {
+            pga mgr = pga.F(ctx);
+            if (mgr == null) return null;
+            pev cur = mgr.C();
+            if (cur == null) return null;
+            sfc tag = cur.i();
+            return tag != null ? tag.toString() : null;
+        } catch (Throwable ignore) {
+            return null;
+        }
+    }
+
+    private static pev findExistingEnabledEntry(String canonicalTag) {
+        try {
+            wns curList = peu.a();
+            if (curList == null) return null;
+            for (int i = 0, n = curList.size(); i < n; i++) {
+                Object obj = curList.get(i);
+                if (!(obj instanceof pev)) continue;
+                pev entry = (pev) obj;
+                sfc tagObj = entry.i();
+                if (tagObj != null) {
+                    String c = GBramsSmartEngine.canonicalizeLangTag(tagObj.toString());
+                    if (canonicalTag.equals(c)) {
+                        return entry;
+                    }
+                }
+            }
+        } catch (Throwable ignore) {}
+        return null;
+    }
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static pev resolveLanguageEntryBlocking(pga mgr, String tag) {
+        pev existing = findExistingEnabledEntry(GBramsSmartEngine.canonicalizeLangTag(tag));
+        if (existing != null) return existing;
+        try {
+            sfc sTag = sfc.f(tag);
+            if (sTag == null) return null;
+            if ("vi-VN".equalsIgnoreCase(tag) || tag.toLowerCase(java.util.Locale.ROOT).startsWith("vi")) {
+                try {
+                    xqp fTelex = mgr.g(sTag, "telex");
+                    if (fTelex != null) {
+                        Object v = ((Future) fTelex).get(1200L, TimeUnit.MILLISECONDS);
+                        if (v instanceof pev) return (pev) v;
+                    }
+                } catch (Throwable ignore) {}
+            }
+            xqp fut = mgr.e(sTag);
+            if (fut != null) {
+                Object v = ((Future) fut).get(1500L, TimeUnit.MILLISECONDS);
+                if (v instanceof pev) return (pev) v;
+            }
+        } catch (Throwable ignore) {}
+        return null;
+    }
+
+    @Override
+    public void syncGboardEnabledLanguages(Context ctx, final List<String> langTags, final String activeTag) {
+        if (ctx == null || langTags == null || langTags.isEmpty()) return;
+        final Context appCtx = ctx.getApplicationContext() != null ? ctx.getApplicationContext() : ctx;
+        final ArrayList<String> copyTags = new ArrayList<String>(langTags);
+        final int seq = ++sLangSyncSeq;
+
+        langSyncExec().execute(new Runnable() {
+            @Override
+            @SuppressWarnings({"unchecked", "rawtypes"})
+            public void run() {
+                if (seq != sLangSyncSeq) return;
+                try {
+                    final pga mgr = pga.F(appCtx);
+                    if (mgr == null) return;
+                    long deadline = SystemClock.uptimeMillis() + 2500L;
+                    while (!mgr.t && SystemClock.uptimeMillis() < deadline) {
+                        if (seq != sLangSyncSeq) return;
+                        try { Thread.sleep(30L); } catch (InterruptedException ie) { return; }
+                    }
+                    if (!mgr.t || seq != sLangSyncSeq) return;
+
+                    final ArrayList<pev> resolved = new ArrayList<pev>(copyTags.size());
+                    pev targetActive = null;
+                    String wantCanon = activeTag != null ? GBramsSmartEngine.canonicalizeLangTag(activeTag) : null;
+
+                    for (int i = 0; i < copyTags.size(); i++) {
+                        String t = copyTags.get(i);
+                        pev e = resolveLanguageEntryBlocking(mgr, t);
+                        if (e != null && !resolved.contains(e)) {
+                            resolved.add(e);
+                            if (wantCanon != null && targetActive == null) {
+                                sfc et = e.i();
+                                if (et != null && wantCanon.equals(GBramsSmartEngine.canonicalizeLangTag(et.toString()))) {
+                                    targetActive = e;
+                                }
+                            }
+                        }
+                    }
+                    if (resolved.isEmpty() || seq != sLangSyncSeq) return;
+                    final pev finalActive = targetActive != null ? targetActive : resolved.get(0);
+                    mainHandler().post(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (seq != sLangSyncSeq) return;
+                            try {
+                                if (mgr.t) {
+                                    mgr.m((List) resolved);
+                                    if (finalActive != null) {
+                                        mgr.l(finalActive, pfi.c);
+                                    }
+                                    com.bramsgboard.mod.BramsThemes.onAppearancePrefsChanged();
+                                }
+                            } catch (Throwable ignore) {}
+                        }
+                    });
+                } catch (Throwable ignore) {}
+            }
+        });
+    }
+
+    @Override
+    public boolean stepGboardLanguage(Context ctx, boolean next) {
+        if (ctx == null) return false;
+        try {
+            wns list = peu.a();
+            if (list == null || list.size() < 2) return false;
+            pga mgr = pga.F(ctx);
+            if (mgr == null || !mgr.t) return false;
+            return mgr.t(next, pfi.d);
+        } catch (Throwable ignore) {
+            return false;
+        }
     }
 }

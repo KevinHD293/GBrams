@@ -218,6 +218,7 @@ public final class GBramsSearch {
         String shapeKeywords = joinArray(BramsThemeCatalog.SHAPE_IDS, BramsThemeCatalog.SHAPE_NAMES);
         String switchKeywords = joinArray(BramsSound.PROFILES, BramsSound.PROFILE_LABELS_VI);
         String rgbKeywords = joinArray(BramsEffects.RGB_MODES, BramsEffects.RGB_LABELS_VI);
+        String langCatalogKeywords = joinArray(GBramsSmartEngine.CATALOG_LANG_NAMES_VI, GBramsSmartEngine.CATALOG_LANG_TAGS);
 
         // --- TAB 1: GIAO DIỆN, NẮP PHÍM TUỲ CHỈNH & KHUNG KÝ TỰ ---
         list.add(new SearchItem(
@@ -485,7 +486,7 @@ public final class GBramsSearch {
         list.add(new SearchItem(
                 "space_cursor", AppleHigUi.IOS_TEAL, AppleHigUi.ICON_SPRING,
                 "Cử chỉ phím cách Brams (Đổi ngôn ngữ / Con trỏ)",
-                "Bàn phím › Gõ thông minh & Cử chỉ",
+                "Bàn phím › Cử chỉ & Điều khiển con trỏ",
                 "phim cach spacebar vuot doi ngon ngu chuyen ngon ngu language swipe con tro cursor thuoc truot ban di chuot 2 chieu trackpad giu 350ms",
                 new BoolBinding() {
                     @Override public boolean get(Context c) { return BramsSpacebarController.isEnabled(c); }
@@ -502,9 +503,9 @@ public final class GBramsSearch {
 
         list.add(new SearchItem(
                 "language", AppleHigUi.IOS_BLUE, AppleHigUi.ICON_GLOBE,
-                "Ngôn ngữ & Kiểu gõ (Tiếng Việt / Tiếng Anh)",
+                "Ngôn ngữ & Kiểu gõ (1 hoặc nhiều ngôn ngữ)",
                 "Bàn phím › Ngôn ngữ & Kiểu gõ",
-                "language tieng viet tieng anh english telex telex don gian qwerty vni song ngu da ngon ngu bo go",
+                "language 1 ngon ngu da ngon ngu song ngu bo go telex vni qwerty " + langCatalogKeywords,
                 null,
                 new ValueProvider() {
                     @Override public String currentValue(Context c) {
@@ -649,6 +650,24 @@ public final class GBramsSearch {
                 null, toTab3));
 
         list.add(new SearchItem(
+                "flick_symbols", AppleHigUi.IOS_BLUE, AppleHigUi.ICON_SPRING,
+                "Vuốt phím để nhập ký hiệu nhanh",
+                "Bàn phím › Bố cục & Ký hiệu trên phím",
+                "flick symbols vuot phim ky hieu nhanh vuot xuong nhap so",
+                new BoolBinding() {
+                    @Override public boolean get(Context c) {
+                        return GBramsEnginePrefs.getBool(c, GBramsEnginePrefs.KEY_FLICK_SYMBOLS, false);
+                    }
+                    @Override public void set(Context c, boolean v) {
+                        GBramsEnginePrefs.putBool(c, GBramsEnginePrefs.KEY_FLICK_SYMBOLS, v);
+                        if (v && !GBramsEnginePrefs.isDigitHintsUnified(c) && !GBramsEnginePrefs.isSymbolHintsUnified(c)) {
+                            GBramsEnginePrefs.setDigitHintsUnified(c, true);
+                        }
+                    }
+                },
+                null, toTab3));
+
+        list.add(new SearchItem(
                 "comma_period", AppleHigUi.IOS_GRAY, AppleHigUi.ICON_KEYBOARD,
                 "Phím dấu phẩy (,) & Phím dấu chấm (.)",
                 "Bàn phím › Bố cục & Ký hiệu trên phím",
@@ -727,7 +746,7 @@ public final class GBramsSearch {
         list.add(new SearchItem(
                 "glide_typing", AppleHigUi.IOS_CYAN, AppleHigUi.ICON_WAVE,
                 "Trượt để nhập (Glide Typing)",
-                "Bàn phím › Gõ thông minh & Cử chỉ",
+                "Bàn phím › Cử chỉ & Điều khiển con trỏ",
                 "glide typing vuot chu nhap lieu cu chi",
                 engineBool(GBramsEnginePrefs.KEY_GLIDE, true),
                 null, toTab3));
@@ -735,7 +754,7 @@ public final class GBramsSearch {
         list.add(new SearchItem(
                 "scrub_delete", AppleHigUi.IOS_PINK, AppleHigUi.ICON_HAND_TAP,
                 "Trượt phím Xóa để xóa cả từ",
-                "Bàn phím › Gõ thông minh & Cử chỉ",
+                "Bàn phím › Cử chỉ & Điều khiển con trỏ",
                 "scrub delete vuot phim xoa backspace",
                 engineBool(GBramsEnginePrefs.KEY_SCRUB_DELETE, true),
                 null, toTab3));
@@ -795,9 +814,9 @@ public final class GBramsSearch {
 
         list.add(new SearchItem(
                 "one_handed", AppleHigUi.IOS_GRAY, AppleHigUi.ICON_SLIDERS,
-                "Một tay, Bàn phím rời & Khác",
+                "Chế độ một tay & Bàn phím rời",
                 "Bàn phím › Công cụ & Tiện ích",
-                "one handed mode mot tay do cao ban phim chia doi ban phim vat ly",
+                "one handed mode mot tay do cao ban phim chia doi ban phim vat ly phong to emoji",
                 null, null, gboardHeaderNav(GBramsEnginePrefs.HEADER_PREFERENCES)));
 
         list.add(new SearchItem(

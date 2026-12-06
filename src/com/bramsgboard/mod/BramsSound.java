@@ -290,6 +290,12 @@ public final class BramsSound {
         return sVolumePct;
     }
 
+    public static void previewVolumePct(int pct) {
+        int v = Math.max(0, Math.min(100, pct));
+        sVolumePct = v;
+        sVolume = v / 100.0f;
+    }
+
     public static boolean isEnabled(Context context) {
         if (!initialized && context != null) {
             syncPrefsFromStorage(context);

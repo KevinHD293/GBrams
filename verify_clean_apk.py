@@ -78,6 +78,8 @@ for disabled_feat in (
     "dev.jason.gboardpatches.feature.emoji_size",
     "dev.jason.gboardpatches.feature.keypress_haptics",
     "dev.jason.gboardpatches.feature.samsung_spacebar_gestures",
+    "dev.jason.gboardpatches.feature.developer_options",
+    "dev.jason.gboardpatches.feature.ai_writing_tools",
 ):
     pos = manifest_tree.index(f'"{disabled_feat}"')
     meta_block = manifest_tree[pos:pos + 220]
@@ -132,6 +134,8 @@ cm_tree = run([f"{BT}/aapt2", "dump", "xmltree", APK, "--file", "res/0CM.xml"])
 assert "brams_themes_entry" not in cm_tree, "Duplicate Brams rows must not be injected into res/0CM.xml!"
 for dead_id in (
     "0x7f140c02", "0x7f140ab1", "0x7f1409d4", "0x7f140932",
+    "0x7f140a8f", "0x7f14094b", "0x7f14093e", "0x7f14096c",
+    "0x7f14096d", "0x7f14094a", "0x7f1409ff", "0x7f140aa5",
     "0x7f140975", "0x7f140a95", "0x7f140978", "0x7f140ab4",
     "0x7f140961", "0x7f1409b7", "0x7f140a8b",
 ):
@@ -437,7 +441,7 @@ for root_s in (c10_smali_dir, c11_smali_dir, c12_smali_dir, f"{CLEAN}/bsm_c1", f
         for fn in fns:
             if not fn.endswith(".smali"):
                 continue
-            if root_s.endswith("bsm_c1") and fn not in ("qvt.smali", "fdm.smali"):
+            if root_s.endswith("bsm_c1") and fn not in ("qvt.smali", "fdm.smali", "pga.smali", "pev.smali", "peu.smali", "sfc.smali", "pfi.smali", "xqp.smali"):
                 continue
             cls_desc = None
             for line in open(os.path.join(dp, fn), "r", errors="ignore"):
@@ -501,7 +505,7 @@ def get_framework_class_info(desc):
 def resolve_target_method(cd, sig):
     cur = cd
     while cur:
-        if cur.startswith(("Lcom/brams/orig/", "Lcom/liquidglass/kb/", "Lcom/bramsgboard/smart/", "Ldev/jason/gboardpatches/extension/spacebargesture/")) or cur in ("Lqvt;", "Lfdm;"):
+        if cur.startswith(("Lcom/brams/orig/", "Lcom/liquidglass/kb/", "Lcom/bramsgboard/smart/", "Ldev/jason/gboardpatches/extension/spacebargesture/")) or cur in ("Lqvt;", "Lfdm;", "Lpga;", "Lpev;", "Lpeu;", "Lsfc;", "Lpfi;", "Lxqp;"):
             if (cur, sig) in c10_methods:
                 return cur, c10_methods[(cur, sig)]
             cur = c10_supers.get(cur)
@@ -521,7 +525,7 @@ c9_smali_dir = f"{CLEAN}/verify_dex/c9_smali"
 shutil.rmtree(c9_smali_dir, ignore_errors=True)
 run(["java", "-cp", f"{TOOLS_DIR}:{APKTOOL_JAR}", "DisassembleDex", f"{CLEAN}/verify_dex/classes9.dex", c9_smali_dir, "29"])
 
-insn_ref_re = re.compile(r"^(invoke-\w+|[is](?:get|put)(?:-\w+)?)\s+\{[^}]*\},\s*(Lcom/brams/orig/[^->]+|Lcom/liquidglass/kb/(?!LiquidBridge[;$])[^->]+|Lcom/bramsgboard/smart/[^->]+|Ldev/jason/gboardpatches/extension/spacebargesture/[^->]+|Lqvt;|Lfdm;)->(\S+)")
+insn_ref_re = re.compile(r"^(invoke-\w+|[is](?:get|put)(?:-\w+)?)\s+\{[^}]*\},\s*(Lcom/brams/orig/[^->]+|Lcom/liquidglass/kb/(?!LiquidBridge[;$])[^->]+|Lcom/bramsgboard/smart/[^->]+|Ldev/jason/gboardpatches/extension/spacebargesture/[^->]+|Lqvt;|Lfdm;|Lpga;|Lpev;|Lpeu;|Lsfc;|Lpfi;|Lxqp;)->(\S+)")
 
 checked_overrides = 0
 checked_insns = 0
@@ -572,7 +576,7 @@ for dp, _, fns in os.walk(c9_smali_dir):
                     else:
                         cur = target_cls
                         fflags = None
-                        while cur and (cur.startswith(("Lcom/brams/orig/", "Lcom/liquidglass/kb/", "Lcom/bramsgboard/smart/", "Ldev/jason/gboardpatches/extension/spacebargesture/")) or cur in ("Lqvt;", "Lfdm;")):
+                        while cur and (cur.startswith(("Lcom/brams/orig/", "Lcom/liquidglass/kb/", "Lcom/bramsgboard/smart/", "Ldev/jason/gboardpatches/extension/spacebargesture/")) or cur in ("Lqvt;", "Lfdm;", "Lpga;", "Lpev;", "Lpeu;", "Lsfc;", "Lpfi;", "Lxqp;")):
                             if (cur, member) in c10_fields:
                                 fflags = c10_fields[(cur, member)]
                                 break

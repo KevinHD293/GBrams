@@ -142,12 +142,22 @@ public final class BramsEffects {
     public static boolean isCapEntrance(Context ctx) { ensurePrefs(ctx); return sCapEntrance; }
     public static int getKeySpring(Context ctx) { ensurePrefs(ctx); return sKeySpring; }
 
+    public static void previewBacklight(int value) {
+        sBacklight = clamp(value, 0, 100);
+        BramsThemes.onAppearancePrefsChanged();
+    }
+
     public static void setBacklight(Context ctx, int value) {
         ensurePrefs(ctx);
         int clamped = clamp(value, 0, 100);
         sBacklight = clamped;
         SharedPreferences sp = BramsPrefs.get(ctx);
         if (sp != null) sp.edit().putInt(PREF_BACKLIGHT, clamped).apply();
+        BramsThemes.onAppearancePrefsChanged();
+    }
+
+    public static void previewPaintedOpacity(int value) {
+        sPaintedOpacity = clamp(value, 0, 100);
         BramsThemes.onAppearancePrefsChanged();
     }
 
@@ -177,6 +187,11 @@ public final class BramsEffects {
         BramsThemes.onAppearancePrefsChanged();
     }
 
+    public static void previewRgbSpeed(int value) {
+        sRgbSpeed = clamp(value, 0, 100);
+        BramsThemes.onAppearancePrefsChanged();
+    }
+
     public static void setRgbSpeed(Context ctx, int value) {
         ensurePrefs(ctx);
         int clamped = clamp(value, 0, 100);
@@ -194,12 +209,31 @@ public final class BramsEffects {
         BramsThemes.onAppearancePrefsChanged();
     }
 
+    public static void previewReflectionIntensity(int value) {
+        sReflectionIntensity = clamp(value, 0, 100);
+        BramsThemes.onAppearancePrefsChanged();
+    }
+
     public static void setReflectionIntensity(Context ctx, int value) {
         ensurePrefs(ctx);
         int clamped = clamp(value, 0, 100);
         sReflectionIntensity = clamped;
         SharedPreferences sp = BramsPrefs.get(ctx);
         if (sp != null) sp.edit().putInt(PREF_REFLECTION_INTENSITY, clamped).apply();
+        BramsThemes.onAppearancePrefsChanged();
+    }
+
+    public static void previewKeySpring(int value) {
+        sKeySpring = clamp(value, 0, 100);
+        BramsThemes.onAppearancePrefsChanged();
+    }
+
+    public static void setKeySpring(Context ctx, int value) {
+        ensurePrefs(ctx);
+        int clamped = clamp(value, 0, 100);
+        sKeySpring = clamped;
+        SharedPreferences sp = BramsPrefs.get(ctx);
+        if (sp != null) sp.edit().putInt(PREF_KEY_SPRING, clamped).apply();
         BramsThemes.onAppearancePrefsChanged();
     }
 

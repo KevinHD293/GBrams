@@ -18,7 +18,6 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.CompoundButton;
-import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.SeekBar;
 import android.widget.Switch;
@@ -115,28 +114,7 @@ public final class LiquidThemesUi {
         heroRow.addView(heroTextCol, new LinearLayout.LayoutParams(0, WRAP, 1f));
         host.addView(heroRow, new LinearLayout.LayoutParams(MATCH, WRAP));
 
-        // 2. "Thử ngay" ("Try it") Live Glass Refraction Box (exact LiquidGboard 18.6.3 card)
-        addSectionTitle(ctx, host, "Thử ngay", sub, dp);
-        LinearLayout tryCard = createGlassCard(ctx, dp);
-        EditText tryEdit = new EditText(ctx);
-        tryEdit.setHint("Gõ ở đây để cảm nhận kính lỏng trực tiếp");
-        tryEdit.setTextColor(fg);
-        tryEdit.setHintTextColor(sub);
-        tryEdit.setInputType(131073);
-        tryEdit.setGravity(Gravity.TOP | Gravity.START);
-        tryEdit.setMinLines(2);
-        GradientDrawable tryBg = new GradientDrawable();
-        tryBg.setCornerRadius(dp * 18f);
-        tryBg.setColor(fill);
-        tryEdit.setBackground(tryBg);
-        int p14 = Math.round(dp * 14f);
-        tryEdit.setPadding(p14, p14, p14, p14);
-        LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(MATCH, WRAP);
-        elp.setMargins(0, Math.round(dp * 10f), 0, Math.round(dp * 10f));
-        tryCard.addView(tryEdit, elp);
-        mountGlassCard(host, tryCard, cardFill, dark, dp);
-
-        // 3. "Giao diện" ("Look") — Exact LiquidGboard 18.6.3 Appearance Card & 8 Fine-Tune Sliders
+        // 2. "Giao diện" ("Look") — Exact LiquidGboard 18.6.3 Appearance Card & 8 Fine-Tune Sliders
         addSectionTitle(ctx, host, "Giao diện kính lỏng", sub, dp);
         LinearLayout lookCard = createGlassCard(ctx, dp);
 
@@ -215,9 +193,13 @@ public final class LiquidThemesUi {
                 "Vuốt xuống để ẩn",
                 "Vuốt xuống trên thanh gợi ý để ẩn bàn phím",
                 fg, sub, accent, dark, dp, null);
+        addToggle(ctx, extraCard, sp, Prefs.LONG_EDIT,
+                "Phím tắt khi nhấn giữ (A/C/X/V/Z/Y)",
+                "Giữ phím chữ để chọn tất cả, sao chép, cắt, dán, hoàn tác, làm lại",
+                fg, sub, accent, dark, dp, null);
         addActionRow(ctx, extraCard,
-                "Phím tắt khi nhấn giữ (Long-press editing)",
-                "Giữ A, C, X, V, Z hoặc Y để chọn tất cả, sao chép, cắt, dán, hoàn tác, làm lại",
+                "Tuỳ chỉnh sơ đồ phím tắt nhấn giữ",
+                "Đổi phím gán cho từng thao tác chỉnh sửa nhanh",
                 "›", fg, sub, dark, dp,
                 new View.OnClickListener() {
                     @Override

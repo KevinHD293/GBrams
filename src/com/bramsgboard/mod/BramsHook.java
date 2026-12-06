@@ -350,6 +350,7 @@ public final class BramsHook {
             GBramsPowerController.onImeContextCreated(ctx);
             GBramsEnginePrefs.putBool(ctx, GBramsEnginePrefs.KEY_SCRUB_MOVE, false);
             GBramsSmartEngine.ensureInitializedAsync(ctx);
+            GBramsSmartEngine.ensureGboardLanguagesSynced(ctx);
             if (BramsThemes.isLiquidEngine(ctx)) {
                 DarkMode.force(ctx);
             } else {

@@ -639,6 +639,10 @@ public final class BramsSpacebarController {
     }
 
     private static boolean switchLanguageBySwipe(Context ctx, int rawDirection) {
+        if (ctx != null && GBramsSmartEngine.isSingleLanguageLocked(ctx)) {
+            // Single-language lock mode: never flip language on swipe; caller seamlessly enters 1D cursor ruler!
+            return false;
+        }
         InputMethodService ims = BramsHook.resolveIms(ctx);
         if (ims == null || rawDirection == 0) return false;
         BramsHook.finishComposingForSpacebar();
@@ -662,7 +666,10 @@ public final class BramsSpacebarController {
             if (GboardSpacebarLanguageNavigator.switchByStep(ims, step, "gboard".equals(navMode))) {
                 return true;
             }
-            // Single enabled Gboard subtype -> toggle GBrams's active typing language (Tiếng Việt <-> English) in 0ms!
+            if (GBramsEnginePrefs.stepGboardLanguage(ctx, step > 0)) {
+                return true;
+            }
+            // Bilingual VI+EN on a single Gboard subtype -> toggle GBrams's active typing language in 0ms!
             GBramsSmartEngine.toggleActiveTypingLang(ctx);
             return true;
         } catch (Throwable ignore) {

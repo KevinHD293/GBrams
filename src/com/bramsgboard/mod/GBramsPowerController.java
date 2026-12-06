@@ -205,6 +205,7 @@ public final class GBramsPowerController {
         if (ctx != null) {
             cancelAllBackgroundJobs(ctx);
         }
+        GBramsSmartEngine.flushPendingHistoryAsync();
         BramsSound.suspendForBackground();
         BramsThemes.suspendForBackground();
         LiquidBridge.onKeyboardWindowHidden(BramsThemes.getLiveInputView());
