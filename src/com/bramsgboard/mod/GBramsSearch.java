@@ -493,18 +493,104 @@ public final class GBramsSearch {
                 },
                 null, toTab3));
 
+        final NavAction toLangSettings = new NavAction() {
+            @Override
+            public void open(BramsSettingsActivity act) {
+                act.exitSearchAndOpenLanguageSettings();
+            }
+        };
+
         list.add(new SearchItem(
                 "language", AppleHigUi.IOS_BLUE, AppleHigUi.ICON_GLOBE,
-                "Ngôn ngữ & Kiểu gõ (Tiếng Việt Telex)",
-                "Bàn phím › Ngôn ngữ & Từ điển",
-                "language tieng viet telex qwerty vni song ngu da ngon ngu bo go",
+                "Ngôn ngữ & Kiểu gõ (Tiếng Việt / Tiếng Anh)",
+                "Bàn phím › Ngôn ngữ & Kiểu gõ",
+                "language tieng viet tieng anh english telex telex don gian qwerty vni song ngu da ngon ngu bo go",
                 null,
                 new ValueProvider() {
                     @Override public String currentValue(Context c) {
-                        return c != null ? GBramsEnginePrefs.activeLanguageSummary(c) : "Telex";
+                        return c != null ? GBramsEnginePrefs.activeLanguageSummary(c) : "Tiếng Việt (Telex)";
                     }
                 },
-                gboardHeaderNav(GBramsEnginePrefs.HEADER_LANGUAGE)));
+                toLangSettings));
+
+        list.add(new SearchItem(
+                "vi_input_method", AppleHigUi.IOS_BLUE, AppleHigUi.ICON_KEYBOARD,
+                "Kiểu gõ Tiếng Việt (Telex / Telex đơn giản / VNI)",
+                "Bàn phím › Ngôn ngữ & Kiểu gõ",
+                "kieu go phuong thuc bo dau telex telex don gian vni phim so",
+                null,
+                new ValueProvider() {
+                    @Override public String currentValue(Context c) {
+                        return GBramsSmartEngine.getViInputMethodLabel(c);
+                    }
+                },
+                toLangSettings));
+
+        list.add(new SearchItem(
+                "vi_mark_anywhere", AppleHigUi.IOS_BLUE, AppleHigUi.ICON_KEYBOARD,
+                "Bỏ dấu tự do",
+                "Bàn phím › Ngôn ngữ & Kiểu gõ",
+                "bo dau tu do dat dau thanh bat ky vi tri",
+                new BoolBinding() {
+                    @Override public boolean get(Context c) { return GBramsSmartEngine.isViMarkAnywhere(c); }
+                    @Override public void set(Context c, boolean v) { GBramsSmartEngine.setViMarkAnywhere(c, v); }
+                },
+                null, toLangSettings));
+
+        list.add(new SearchItem(
+                "vi_modern_tone", AppleHigUi.IOS_INDIGO, AppleHigUi.ICON_FONT,
+                "Đặt dấu kiểu mới (oà, uý)",
+                "Bàn phím › Ngôn ngữ & Kiểu gõ",
+                "bo dau kieu moi dat dau kieu moi hoa thuy oa uy",
+                new BoolBinding() {
+                    @Override public boolean get(Context c) { return GBramsSmartEngine.isViModernStyle(c); }
+                    @Override public void set(Context c, boolean v) { GBramsSmartEngine.setViModernStyle(c, v); }
+                },
+                null, toLangSettings));
+
+        list.add(new SearchItem(
+                "vi_auto_recover", AppleHigUi.IOS_GREEN, AppleHigUi.ICON_MAGIC,
+                "Tự khôi phục phím từ nước ngoài",
+                "Bàn phím › Ngôn ngữ & Kiểu gõ",
+                "tu khoi phuc phim tu nuoc ngoai tra lai phim goc tieng anh",
+                new BoolBinding() {
+                    @Override public boolean get(Context c) { return GBramsSmartEngine.isViAutoRecover(c); }
+                    @Override public void set(Context c, boolean v) { GBramsSmartEngine.setViAutoRecover(c, v); }
+                },
+                null, toLangSettings));
+
+        list.add(new SearchItem(
+                "vi_enhanced_telex", AppleHigUi.IOS_TEAL, AppleHigUi.ICON_SPARKLE,
+                "Telex tốc ký phụ âm kép",
+                "Bàn phím › Ngôn ngữ & Kiểu gõ",
+                "telex toc ky phu am kep cc ch gg gi kk kh nn ng pp ph qq qu tt th uu uo",
+                new BoolBinding() {
+                    @Override public boolean get(Context c) { return GBramsSmartEngine.isViEnhancedTelex(c); }
+                    @Override public void set(Context c, boolean v) { GBramsSmartEngine.setViEnhancedTelex(c, v); }
+                },
+                null, toLangSettings));
+
+        list.add(new SearchItem(
+                "vi_quick_prefix", AppleHigUi.IOS_ORANGE, AppleHigUi.ICON_HAND_TAP,
+                "Gõ nhanh phụ âm đầu (f/j/w → ph/gi/qu)",
+                "Bàn phím › Ngôn ngữ & Kiểu gõ",
+                "go nhanh phu am dau go tat phu am dau f ph j gi w qu",
+                new BoolBinding() {
+                    @Override public boolean get(Context c) { return GBramsSmartEngine.isViQuickPrefix(c); }
+                    @Override public void set(Context c, boolean v) { GBramsSmartEngine.setViQuickPrefix(c, v); }
+                },
+                null, toLangSettings));
+
+        list.add(new SearchItem(
+                "vi_quick_suffix", AppleHigUi.IOS_PURPLE, AppleHigUi.ICON_HAND_TAP,
+                "Gõ nhanh phụ âm cuối (g/h/k → ng/nh/ch)",
+                "Bàn phím › Ngôn ngữ & Kiểu gõ",
+                "go nhanh phu am cuoi go tat phu am cuoi g ng h nh k ch",
+                new BoolBinding() {
+                    @Override public boolean get(Context c) { return GBramsSmartEngine.isViQuickSuffix(c); }
+                    @Override public void set(Context c, boolean v) { GBramsSmartEngine.setViQuickSuffix(c, v); }
+                },
+                null, toLangSettings));
 
         list.add(new SearchItem(
                 "dictionary", AppleHigUi.IOS_INDIGO, AppleHigUi.ICON_BOOK,
@@ -578,10 +664,37 @@ public final class GBramsSearch {
 
         list.add(new SearchItem(
                 "auto_correction", AppleHigUi.IOS_BLUE, AppleHigUi.ICON_MAGIC,
-                "Tự động sửa lỗi",
+                "Tự động sửa từ thông minh",
                 "Bàn phím › Gõ thông minh & Cử chỉ",
-                "auto correction tu sua chinh ta",
-                engineBool(GBramsEnginePrefs.KEY_AUTO_CORRECTION, true),
+                "auto correction tu dong sua tu sua loi chinh ta vua phai linh hoat tat",
+                null,
+                new ValueProvider() {
+                    @Override public String currentValue(Context c) {
+                        return GBramsSmartEngine.getAutoCorrectModeLabel(c);
+                    }
+                },
+                toTab3));
+
+        list.add(new SearchItem(
+                "smart_spell_check", AppleHigUi.IOS_BLUE, AppleHigUi.ICON_MAGIC,
+                "Kiểm tra chính tả thông minh",
+                "Bàn phím › Gõ thông minh & Cử chỉ",
+                "spell check kiem tra chinh ta giu nguyen tu tieng anh viet tat song ngu",
+                new BoolBinding() {
+                    @Override public boolean get(Context c) { return GBramsSmartEngine.isSmartSpellCheckEnabled(c); }
+                    @Override public void set(Context c, boolean v) { GBramsSmartEngine.setSmartSpellCheckEnabled(c, v); }
+                },
+                null, toTab3));
+
+        list.add(new SearchItem(
+                "habit_learning", AppleHigUi.IOS_PURPLE, AppleHigUi.ICON_SPARKLE,
+                "Học từ & cụm từ theo thói quen",
+                "Bàn phím › Gõ thông minh & Cử chỉ",
+                "habit learning hoc tu cum tu thoi quen su dung ngu canh goi y tu tiep theo hoan tac xoa",
+                new BoolBinding() {
+                    @Override public boolean get(Context c) { return GBramsSmartEngine.isHabitLearningEnabled(c); }
+                    @Override public void set(Context c, boolean v) { GBramsSmartEngine.setHabitLearningEnabled(c, v); }
+                },
                 null, toTab3));
 
         list.add(new SearchItem(
@@ -628,11 +741,17 @@ public final class GBramsSearch {
                 null, toTab3));
 
         list.add(new SearchItem(
-                "spell_grammar", AppleHigUi.IOS_BLUE, AppleHigUi.ICON_SLIDERS,
-                "Chính tả, Ngữ pháp & Đề xuất",
+                "clear_habit_data", AppleHigUi.IOS_RED, AppleHigUi.ICON_BOOK,
+                "Xoá dữ liệu học thói quen",
                 "Bàn phím › Gõ thông minh & Cử chỉ",
-                "spell check grammar chinh ta ngu phap goi y",
-                null, null, gboardHeaderNav(GBramsEnginePrefs.HEADER_CORRECTION)));
+                "clear reset xoa du lieu hoc thoi quen dat lai tu vung ca nhan",
+                null, null,
+                new NavAction() {
+                    @Override public void open(BramsSettingsActivity act) {
+                        act.exitSearchAndSwitchTab(3);
+                        GBramsTypingUi.showClearHabitConfirmDialog(act, null);
+                    }
+                }));
 
         list.add(new SearchItem(
                 "clipboard", AppleHigUi.IOS_ORANGE, AppleHigUi.ICON_CLIPBOARD,

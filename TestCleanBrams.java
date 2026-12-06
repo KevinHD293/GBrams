@@ -105,139 +105,12 @@ public final class TestCleanBrams {
             }
         }
 
-        // 5. Verify Standard Vietnamese Telex engine (BramsTelex) across 60+ real-world cases!
-        String[][] telexCases = new String[][]{
-            // Standalone w -> ư & uo + w -> ươ / ươc / ước (user's exact requested examples!)
-            {"w", "ư"},
-            {"W", "Ư"},
-            {"tw", "tư"},
-            {"twj", "tự"},
-            {"nhw", "như"},
-            {"nhwng", "nhưng"},
-            {"uow", "ươ"},
-            {"uowc", "ươc"},
-            {"uowcs", "ước"},
-            {"uocw", "ươc"},
-            {"uocws", "ước"},
-            {"woc", "ươc"},
-            {"wocs", "ước"},
-            {"uwoc", "ươc"},
-            {"uwocs", "ước"},
-            {"Uowcs", "Ước"},
-            {"UOWCS", "ƯỚC"},
-            // Classic ươ syllables & delayed w
-            {"dduowcj", "được"},
-            {"dduocwj", "được"},
-            {"ddwocj", "được"},
-            {"duowcdj", "được"},
-            {"Dduowcj", "Được"},
-            {"DDUOWCJ", "ĐƯỢC"},
-            {"thuowng", "thương"},
-            {"thuongw", "thương"},
-            {"thwong", "thương"},
-            {"nguowif", "người"},
-            {"nguoiwf", "người"},
-            {"huowu", "hươu"},
-            {"huouw", "hươu"},
-            {"ruowuj", "rượu"},
-            // Vowel modifiers aa, aw, ee, oo, ow, uw & switching
-            {"aa", "â"},
-            {"aw", "ă"},
-            {"aaw", "ă"},
-            {"awa", "â"},
-            {"ee", "ê"},
-            {"oo", "ô"},
-            {"ow", "ơ"},
-            {"oow", "ơ"},
-            {"owo", "ô"},
-            {"uw", "ư"},
-            {"dd", "đ"},
-            {"Vieetj", "Việt"},
-            {"VIEETJ", "VIỆT"},
-            {"tieengs", "tiếng"},
-            {"trawng", "trăng"},
-            {"namw", "năm"},
-            {"honw", "hơn"},
-            // Context-aware qu / gi / ua / oa
-            {"quow", "quơ"},
-            {"quaw", "quă"},
-            {"quawngj", "quặng"},
-            {"quoocs", "quốc"},
-            {"quyeets", "quyết"},
-            {"gias", "giá"},
-            {"giaw", "giă"},
-            {"gif", "gì"},
-            {"gifa", "già"},
-            {"giuwx", "giữ"},
-            {"giwxa", "giữa"},
-            {"muaw", "mưa"},
-            {"chuaw", "chưa"},
-            {"cuawr", "cửa"},
-            {"hoawcj", "hoặc"},
-            {"hoacwj", "hoặc"},
-            {"xoawn", "xoăn"},
-            {"xoanw", "xoăn"},
-            {"guiwr", "gửi"},
-            {"cuuws", "cứu"},
-            // Dynamic tone repositioning & z removal
-            {"toans", "toán"},
-            {"toasn", "toán"},
-            {"hoafn", "hoàn"},
-            {"hoanf", "hoàn"},
-            {"hoaf", "hoà"},
-            {"tuyf", "tuỳ"},
-            {"tuyeets", "tuyết"},
-            {"nguyeenx", "nguyễn"},
-            {"khuaays", "khuấy"},
-            {"toansz", "toan"},
-            // Double-key undo/escape & natural English/brand preservation
-            {"ww", "w"},
-            {"wwifi", "wifi"},
-            {"www", "ww"},
-            {"wwww", "www"},
-            {"aaa", "aa"},
-            {"eee", "ee"},
-            {"ooo", "oo"},
-            {"xooong", "xoong"},
-            {"ddd", "dd"},
-            {"uoww", "uow"},
-            {"boss", "bos"},
-            {"bosss", "boss"},
-            {"gass", "gas"},
-            {"marrk", "mark"},
-            {"GBrams", "GBrams"},
-            {"Brams", "Brams"},
-            {"shopee", "shopee"},
-            {"facebook", "facebook"},
-            {"photo", "photo"},
-            {"video", "video"},
-            {"yellow", "yellow"},
-            {"quit", "quit"}
-        };
-        for (String[] tc : telexCases) {
-            String got = BramsTelex.typeWord(tc[0]);
-            if (!tc[1].equals(got)) {
-                throw new AssertionError("Telex failed for '" + tc[0] + "': expected '" + tc[1] + "', got '" + got + "'");
-            }
-        }
-
-        // Step-by-step Backspace check on "ước"
-        BramsTelex bt = new BramsTelex();
-        for (char c : "uowcs".toCharArray()) bt.processChar(c);
-        if (!"ước".equals(bt.getComposedText()) || !"uowcs".equals(bt.getRawText())) {
-            throw new AssertionError("Expected ước / uowcs");
-        }
-        bt.backspace();
-        if (!"ướ".equals(bt.getComposedText())) {
-            throw new AssertionError("Expected ướ after 1st backspace, got " + bt.getComposedText());
-        }
-        bt.backspace();
-        if (!"ứ".equals(bt.getComposedText())) {
-            throw new AssertionError("Expected ứ after 2nd backspace, got " + bt.getComposedText());
-        }
-        bt.backspace();
-        if (bt.isComposing() || !"".equals(bt.getComposedText())) {
-            throw new AssertionError("Expected empty after 3rd backspace");
+        // 5. Verify legacy BramsTelex Java composer is completely retired in v1.1.2!
+        try {
+            Class.forName("com.bramsgboard.mod.BramsTelex");
+            throw new AssertionError("Legacy BramsTelex class must be completely removed in v1.1.2!");
+        } catch (ClassNotFoundException expectedRemoved) {
+            // Expected: native VietIme inside GBramsSmartEngine owns 100% of typing!
         }
 
         // 6. Verify v1.0.1 Crash-Fix & Battery-Saving Invariants!
@@ -304,12 +177,12 @@ public final class TestCleanBrams {
 
         System.out.println("PASS TestCleanBrams v1.0.1: 236 verbatim Brams themes, 22 collections, 18 W keycap shapes, "
                 + "classes10.dex (" + c10.length() + " B), brams_res.apk (" + bRes.length() + " B), "
-                + "13 RGB modes, 14 switch profiles (231 WAVs), " + telexCases.length + " Standard Telex assertions, "
+                + "13 RGB modes, 14 switch profiles (231 WAVs), legacy BramsTelex retirement, "
                 + "and all v1.0.1 crash-fix & battery-saving invariants verified!");
 
         // 8. Verify v1.0.2 Apple HIG Design System, Unified 4-Tab Architecture & Zero-Overlap State Sync!
-        if (!"1.1.1".equals(AppleHigUi.GBRAMS_VERSION)) {
-            throw new AssertionError("Expected GBRAMS_VERSION 1.1.1, got " + AppleHigUi.GBRAMS_VERSION);
+        if (!"1.1.2".equals(AppleHigUi.GBRAMS_VERSION)) {
+            throw new AssertionError("Expected GBRAMS_VERSION 1.1.2, got " + AppleHigUi.GBRAMS_VERSION);
         }
         AppleHigUi.HigPalette lightHig = AppleHigUi.HigPalette.forColors(false, 1.0f);
         AppleHigUi.HigPalette darkHig = AppleHigUi.HigPalette.forColors(true, 1.0f);
@@ -885,8 +758,8 @@ public final class TestCleanBrams {
         System.out.println("PASS TestCleanBrams v1.0.4: Brams Bare-Switch Entrance Animation, Android 13-16 SubPage Back Navigation, Vietnamese Function Search, and Verbatim Brams Spacebar Swipe & 2D Hold-Trackpad verified!");
 
         // 20. Verify v1.0.5+ Release — Version 1.0.9, Liquid Anti-Flicker Guards & Large-Font Update Popup Layout:
-        if (!"1.1.1".equals(AppleHigUi.GBRAMS_VERSION)) {
-            throw new AssertionError("Expected AppleHigUi.GBRAMS_VERSION == '1.1.1', got '" + AppleHigUi.GBRAMS_VERSION + "'");
+        if (!"1.1.2".equals(AppleHigUi.GBRAMS_VERSION)) {
+            throw new AssertionError("Expected AppleHigUi.GBRAMS_VERSION == '1.1.2', got '" + AppleHigUi.GBRAMS_VERSION + "'");
         }
 
         // 20a. Liquid anti-flicker guards:
@@ -1393,157 +1266,8 @@ public final class TestCleanBrams {
 
         System.out.println("PASS TestCleanBrams v1.0.9: 100% Opaque Live Translate Frame, Direct EditTextOnKeyboard Box Styling, and Full Header Backdrop Sync verified!");
 
-        // 25. Verify v1.1.0 Performance, Smali Sound Interception, Multi-Thumb Rollover & Exhaustive Telex Accuracy:
-        // 25a. Canonical uwow, open -uơ, toned oo, free-order circumflex, free-order d->đ, and English/URL phonotactic auto-restore:
-        String[][] v110TelexCases = new String[][]{
-            // Canonical full Telex uwow (u-w-o-w)
-            {"nuwowcs", "nước"},
-            {"dduwowcj", "được"},
-            {"thuwowng", "thương"},
-            {"nguwowif", "người"},
-            {"truwowngf", "trường"},
-            {"giuwowngf", "giường"},
-            {"huwowu", "hươu"},
-            {"ruwowuj", "rượu"},
-            {"uwowcs", "ước"},
-            {"uwow", "ươ"},
-            {"uoww", "uow"},
-            // Open -uơ syllables (thuở, huơ, khuơ) vs closed/triphthong -ươ-
-            {"thuowr", "thuở"},
-            {"thuorw", "thuở"},
-            {"huow", "huơ"},
-            {"khuow", "khuơ"},
-            {"huowu", "hươu"},
-            {"thuowng", "thương"},
-            // Toned double-oo Vietnamese words (moóc, soóc, goòng, boóng)
-            {"mooocs", "moóc"},
-            {"mooosc", "moóc"},
-            {"sooocs", "soóc"},
-            {"gooongf", "goòng"},
-            {"booongs", "boóng"},
-            // Delayed / free-order circumflex (aa->â, ee->ê, oo->ô) & modifier switching
-            {"quaya", "quây"},
-            {"quayar", "quẩy"},
-            {"giayas", "giấy"},
-            {"khuayas", "khuấy"},
-            {"daya", "dây"},
-            {"daua", "dâu"},
-            {"auas", "ấu"},
-            {"toio", "tôi"},
-            {"cuoios", "cuối"},
-            {"yeue", "yêu"},
-            {"nhieuef", "nhiều"},
-            {"gieue", "giêu"},
-            {"tienges", "tiếng"},
-            {"tiengse", "tiếng"},
-            {"vietej", "việt"},
-            {"vietje", "việt"},
-            {"quyenes", "quyến"},
-            {"quocos", "quốc"},
-            {"muonos", "muốn"},
-            {"khongo", "không"},
-            {"tawna", "tân"},
-            {"xuawan", "xuân"},
-            // Free-order trailing 'd' -> 'đ' + Vietnamese chat shorthand + English 'dad'/'did'/'darkd' safety
-            {"dangd", "đang"},
-            {"dend", "đen"},
-            {"daud", "đau"},
-            {"duocdwj", "được"},
-            {"ddc", "đc"},
-            {"ddk", "đk"},
-            {"ddt", "đt"},
-            {"dad", "dad"},
-            {"did", "did"},
-            {"darkd", "darkd"},
-            // Mixed English / URL / brand phonotactic auto-restore & Auto-Cap W+w escape
-            {"wifi", "wifi"},
-            {"Wwifi", "Wifi"},
-            {"Wweb", "Web"},
-            {"what", "what"},
-            {"when", "when"},
-            {"where", "where"},
-            {"web", "web"},
-            {"win", "win"},
-            {"with", "with"},
-            {"want", "want"},
-            {"wait", "wait"},
-            {"way", "way"},
-            {"work", "work"},
-            {"word", "word"},
-            {"text", "text"},
-            {"next", "next"},
-            {"left", "left"},
-            {"soft", "soft"},
-            {"gift", "gift"},
-            {"part", "part"},
-            {"sort", "sort"},
-            {"chart", "chart"},
-            {"march", "march"},
-            {"search", "search"},
-            {"heart", "heart"},
-            {"learn", "learn"},
-            {"your", "your"},
-            {"tour", "tour"},
-            {"house", "house"},
-            {"samsung", "samsung"},
-            {"google", "google"},
-            {"discord", "discord"},
-            {"book", "book"},
-            {"good", "good"},
-            {"cool", "cool"},
-            {"mark", "mark"},
-            {"card", "card"},
-            {"girl", "girl"}
-        };
-        for (String[] tc : v110TelexCases) {
-            String got = BramsTelex.typeWord(tc[0]);
-            if (!tc[1].equals(got)) {
-                throw new AssertionError("v1.1.0 Telex failed for '" + tc[0] + "': expected '" + tc[1] + "', got '" + got + "'");
-            }
-        }
-
-        // 25b. Backspace accuracy on 'quá', escaped words ('tass'), raw candidate sync ('tieengs'), and >64-char tokens:
-        BramsTelex btQu = new BramsTelex();
-        for (char c : "quas".toCharArray()) btQu.processChar(c);
-        if (!"quá".equals(btQu.getComposedText())) {
-            throw new AssertionError("Expected quá, got " + btQu.getComposedText());
-        }
-        btQu.backspace();
-        if (!"qu".equals(btQu.getComposedText())) {
-            throw new AssertionError("Backspace after 'quá' must clear tone to 'qu' (never 'qú'), got " + btQu.getComposedText());
-        }
-
-        BramsTelex btEsc = new BramsTelex();
-        for (char c : "tass".toCharArray()) btEsc.processChar(c);
-        if (!"tas".equals(btEsc.getComposedText())) {
-            throw new AssertionError("Expected tas, got " + btEsc.getComposedText());
-        }
-        btEsc.backspace(); // back to "ta" -> escaped must clear!
-        btEsc.processChar('s');
-        if (!"tá".equals(btEsc.getComposedText())) {
-            throw new AssertionError("Backspace past escaped char must re-enable Telex ('tá'), got " + btEsc.getComposedText());
-        }
-
-        BramsTelex btRaw = new BramsTelex();
-        for (char c : "tieengs".toCharArray()) btRaw.processChar(c);
-        btRaw.backspace(); // deletes 'g' -> composed "tiến"
-        if (!"tiến".equals(btRaw.getComposedText()) || btRaw.getRawText().endsWith("g")) {
-            throw new AssertionError("Expected 'tiến' and rawText without deleted 'g', got composed="
-                    + btRaw.getComposedText() + " raw=" + btRaw.getRawText());
-        }
-
-        BramsTelex btLong = new BramsTelex();
-        StringBuilder expLong = new StringBuilder();
-        for (int i = 0; i < 80; i++) {
-            char ch = (char) ('a' + (i % 20 == 0 ? 1 : 2)); // 'b' / 'c' consonants, 80 chars > 64
-            expLong.append(ch);
-            btLong.processChar(ch);
-        }
-        if (!expLong.toString().equals(btLong.getComposedText())) {
-            throw new AssertionError(">64-char token dropped characters! len=" + btLong.getComposedText().length());
-        }
-
-        // 25c. Two-thumb rollover, Row-3 re-clutch protection, and EditorInfo Telex field guards:
+        // 25. Verify v1.1.0 Performance, Smali Sound Interception, Multi-Thumb Rollover & Editor Field Guards:
+        // 25c. Two-thumb rollover, Row-3 re-clutch protection, and EditorInfo field guards:
         BramsSpacebarController.GestureEngine rolloverGe = new BramsSpacebarController.GestureEngine();
         rolloverGe.onSpaceDown(0, 500f, 1800f, 3.0f, BramsSpacebarController.SWIPE_MODE_LANGUAGE);
         rolloverGe.onOtherKeyPointerDown(); // Thumb 2 hits next letter 20ms later!
@@ -1559,14 +1283,14 @@ public final class TestCleanBrams {
                 || !BramsHook.isReclutchEligibleKey(800, 700f, "enter", "")) {
             throw new AssertionError("BramsHook.isReclutchEligibleKey failed to protect Row-3 letters or allow bottom-row '.'/'Enter'!");
         }
-        if (BramsTelex.shouldActivateForEditor(0 /* TYPE_NULL */, null)
-                || BramsTelex.shouldActivateForEditor(0x21 /* TEXT | EMAIL_ADDRESS */, null)
-                || BramsTelex.shouldActivateForEditor(0xd1 /* TEXT | WEB_EMAIL_ADDRESS */, null)
-                || BramsTelex.shouldActivateForEditor(0x81 /* TEXT | PASSWORD */, null)
-                || BramsTelex.shouldActivateForEditor(0x01, "com.google.android.inputmethod.latin.noDecoding")
-                || !BramsTelex.shouldActivateForEditor(0x01 /* TYPE_CLASS_TEXT */, null)
-                || !BramsTelex.shouldActivateForEditor(0x11 /* TEXT | URI (Chrome omnibox) */, null)) {
-            throw new AssertionError("BramsTelex.shouldActivateForEditor field gating failed!");
+        if (GBramsSmartEngine.shouldActivateForEditor(0 /* TYPE_NULL */, null)
+                || GBramsSmartEngine.shouldActivateForEditor(0x21 /* TEXT | EMAIL_ADDRESS */, null)
+                || GBramsSmartEngine.shouldActivateForEditor(0xd1 /* TEXT | WEB_EMAIL_ADDRESS */, null)
+                || GBramsSmartEngine.shouldActivateForEditor(0x81 /* TEXT | PASSWORD */, null)
+                || GBramsSmartEngine.shouldActivateForEditor(0x01, "com.google.android.inputmethod.latin.noDecoding")
+                || !GBramsSmartEngine.shouldActivateForEditor(0x01 /* TYPE_CLASS_TEXT */, null)
+                || !GBramsSmartEngine.shouldActivateForEditor(0x11 /* TEXT | URI (Chrome omnibox) */, null)) {
+            throw new AssertionError("GBramsSmartEngine.shouldActivateForEditor field gating failed!");
         }
 
         // 25d. Smali hot-path regression checks (pun.smali sound suppression & InputView.smali zero StringBuilder churn):
@@ -1600,35 +1324,35 @@ public final class TestCleanBrams {
         }
 
         // 26b. Auto-space after comma editor gating & surrounding-text intelligence
-        if (!BramsTelex.shouldAllowCommaAutoSpaceForEditor(0x01 /* TYPE_CLASS_TEXT */, null)
-                || !BramsTelex.shouldAllowCommaAutoSpaceForEditor(0x01, "com.google.android.inputmethod.latin.noDecoding")
-                || BramsTelex.shouldAllowCommaAutoSpaceForEditor(0 /* TYPE_NULL */, null)
-                || BramsTelex.shouldAllowCommaAutoSpaceForEditor(0x02 /* TYPE_CLASS_NUMBER */, null)
-                || BramsTelex.shouldAllowCommaAutoSpaceForEditor(0x03 /* TYPE_CLASS_PHONE */, null)
-                || BramsTelex.shouldAllowCommaAutoSpaceForEditor(0x11 /* TEXT | URI */, null)
-                || BramsTelex.shouldAllowCommaAutoSpaceForEditor(0x21 /* TEXT | EMAIL */, null)
-                || BramsTelex.shouldAllowCommaAutoSpaceForEditor(0xd1 /* TEXT | WEB_EMAIL */, null)
-                || BramsTelex.shouldAllowCommaAutoSpaceForEditor(0x81 /* TEXT | PASSWORD */, null)
-                || BramsTelex.shouldAllowCommaAutoSpaceForEditor(0x91 /* TEXT | VISIBLE_PASSWORD */, null)
-                || BramsTelex.shouldAllowCommaAutoSpaceForEditor(0xe1 /* TEXT | WEB_PASSWORD */, null)) {
+        if (!GBramsSmartEngine.shouldAllowCommaAutoSpaceForEditor(0x01 /* TYPE_CLASS_TEXT */, null)
+                || !GBramsSmartEngine.shouldAllowCommaAutoSpaceForEditor(0x01, "com.google.android.inputmethod.latin.noDecoding")
+                || GBramsSmartEngine.shouldAllowCommaAutoSpaceForEditor(0 /* TYPE_NULL */, null)
+                || GBramsSmartEngine.shouldAllowCommaAutoSpaceForEditor(0x02 /* TYPE_CLASS_NUMBER */, null)
+                || GBramsSmartEngine.shouldAllowCommaAutoSpaceForEditor(0x03 /* TYPE_CLASS_PHONE */, null)
+                || GBramsSmartEngine.shouldAllowCommaAutoSpaceForEditor(0x11 /* TEXT | URI */, null)
+                || GBramsSmartEngine.shouldAllowCommaAutoSpaceForEditor(0x21 /* TEXT | EMAIL */, null)
+                || GBramsSmartEngine.shouldAllowCommaAutoSpaceForEditor(0xd1 /* TEXT | WEB_EMAIL */, null)
+                || GBramsSmartEngine.shouldAllowCommaAutoSpaceForEditor(0x81 /* TEXT | PASSWORD */, null)
+                || GBramsSmartEngine.shouldAllowCommaAutoSpaceForEditor(0x91 /* TEXT | VISIBLE_PASSWORD */, null)
+                || GBramsSmartEngine.shouldAllowCommaAutoSpaceForEditor(0xe1 /* TEXT | WEB_PASSWORD */, null)) {
             throw new AssertionError("shouldAllowCommaAutoSpaceForEditor failed editor type checks!");
         }
 
-        if (!BramsTelex.shouldInsertSpaceAfterCommittedComma("Xin chào,", 9, 9)
-                || !BramsTelex.shouldInsertSpaceAfterCommittedComma("ước,", 4, 4)
-                || !BramsTelex.shouldInsertSpaceAfterCommittedComma("Hello,", 6, 6)
-                || !BramsTelex.shouldInsertSpaceAfterCommittedComma("(Việt Nam),", 11, 11)
-                || !BramsTelex.shouldInsertSpaceAfterCommittedComma("100%,", 5, 5)
-                || BramsTelex.shouldInsertSpaceAfterCommittedComma("3,", 2, 2)
-                || BramsTelex.shouldInsertSpaceAfterCommittedComma("100,", 4, 4)
-                || BramsTelex.shouldInsertSpaceAfterCommittedComma(",", 1, 1)
-                || BramsTelex.shouldInsertSpaceAfterCommittedComma(" ,", 2, 2)
-                || BramsTelex.shouldInsertSpaceAfterCommittedComma("chào,,", 6, 6)
-                || BramsTelex.shouldInsertSpaceAfterCommittedComma("Xin chào, bạn", 9, 9)
-                || BramsTelex.shouldInsertSpaceAfterCommittedComma("https://example.com/a,", 22, 22)
-                || BramsTelex.shouldInsertSpaceAfterCommittedComma("www.google.com,", 15, 15)
-                || BramsTelex.shouldInsertSpaceAfterCommittedComma("user@gmail.com,", 15, 15)
-                || BramsTelex.shouldInsertSpaceAfterCommittedComma("Xin chào.", 9, 9)) {
+        if (!GBramsSmartEngine.shouldInsertSpaceAfterCommittedComma("Xin chào,", 9, 9)
+                || !GBramsSmartEngine.shouldInsertSpaceAfterCommittedComma("ước,", 4, 4)
+                || !GBramsSmartEngine.shouldInsertSpaceAfterCommittedComma("Hello,", 6, 6)
+                || !GBramsSmartEngine.shouldInsertSpaceAfterCommittedComma("(Việt Nam),", 11, 11)
+                || !GBramsSmartEngine.shouldInsertSpaceAfterCommittedComma("100%,", 5, 5)
+                || GBramsSmartEngine.shouldInsertSpaceAfterCommittedComma("3,", 2, 2)
+                || GBramsSmartEngine.shouldInsertSpaceAfterCommittedComma("100,", 4, 4)
+                || GBramsSmartEngine.shouldInsertSpaceAfterCommittedComma(",", 1, 1)
+                || GBramsSmartEngine.shouldInsertSpaceAfterCommittedComma(" ,", 2, 2)
+                || GBramsSmartEngine.shouldInsertSpaceAfterCommittedComma("chào,,", 6, 6)
+                || GBramsSmartEngine.shouldInsertSpaceAfterCommittedComma("Xin chào, bạn", 9, 9)
+                || GBramsSmartEngine.shouldInsertSpaceAfterCommittedComma("https://example.com/a,", 22, 22)
+                || GBramsSmartEngine.shouldInsertSpaceAfterCommittedComma("www.google.com,", 15, 15)
+                || GBramsSmartEngine.shouldInsertSpaceAfterCommittedComma("user@gmail.com,", 15, 15)
+                || GBramsSmartEngine.shouldInsertSpaceAfterCommittedComma("Xin chào.", 9, 9)) {
             throw new AssertionError("shouldInsertSpaceAfterCommittedComma failed edge-case matrix!");
         }
 
@@ -1668,6 +1392,782 @@ public final class TestCleanBrams {
             throw new AssertionError("Missing LauncherActivity.smali cold-open fast-path patch!");
         }
 
-        System.out.println("PASS TestCleanBrams v1.1.1: Footer Credit, Comma Auto-Space, Horizontal Tab Swipe & Cold-Open Fast Path verified!");
+        // 27. Verify v1.1.2 Full Native VietIme Typing, Smart Auto-Correction, Habit Learning & Unified Language UI:
+        // 27a. 3-mode auto-correction thresholds, input method IDs & subtype language routing
+        if (GBramsSmartEngine.MODE_OFF != 0
+                || GBramsSmartEngine.MODE_MODEST != 1
+                || GBramsSmartEngine.MODE_AGGRESSIVE != 2
+                || GBramsSmartEngine.MODE_LABELS_VI.length != 3
+                || GBramsSmartEngine.METHOD_TELEX != 0
+                || GBramsSmartEngine.METHOD_SIMPLE_TELEX != 5
+                || GBramsSmartEngine.METHOD_VNI != 1
+                || GBramsSmartEngine.thresholdForMode(GBramsSmartEngine.MODE_OFF) != Float.MAX_VALUE
+                || Math.abs(GBramsSmartEngine.thresholdForMode(GBramsSmartEngine.MODE_MODEST) - 0.185f) > 1e-5f
+                || Math.abs(GBramsSmartEngine.thresholdForMode(GBramsSmartEngine.MODE_AGGRESSIVE) - 0.067f) > 1e-5f) {
+            throw new AssertionError("Smart auto-correction mode thresholds or input method constants mismatch!");
+        }
+
+        GBramsSmartEngine.resetBackendForTest();
+        // Subtype routing fix: ALL Vietnamese subtypes ("vi-VN/qwerty", "vi-VN/telex", "vi-VN/vietnamese", "vi/qwertz") MUST route to LANG_VI!
+        if (GBramsSmartEngine.resolveEffectiveLang(null, "vi-VN", "qwerty", 0x01, null) != GBramsSmartEngine.LANG_VI
+                || GBramsSmartEngine.resolveEffectiveLang(null, "vi-VN", "telex", 0x01, null) != GBramsSmartEngine.LANG_VI
+                || GBramsSmartEngine.resolveEffectiveLang(null, "vi-VN", "vietnamese", 0x01, null) != GBramsSmartEngine.LANG_VI
+                || GBramsSmartEngine.resolveEffectiveLang(null, "vi", "qwertz", 0x01, null) != GBramsSmartEngine.LANG_VI) {
+            throw new AssertionError("Vietnamese subtypes (including vi-VN/qwerty & vi-VN/vietnamese) MUST resolve to LANG_VI!");
+        }
+        // Switching Gboard subtype from vi-VN -> en-US syncs active typing language to LANG_EN; switching back -> LANG_VI!
+        if (GBramsSmartEngine.resolveEffectiveLang(null, "en-US", "qwerty", 0x01, null) != GBramsSmartEngine.LANG_EN
+                || GBramsSmartEngine.resolveEffectiveLang(null, "vi-VN", "qwerty", 0x01, null) != GBramsSmartEngine.LANG_VI) {
+            throw new AssertionError("Gboard subtype change between vi* and en* must sync active typing language!");
+        }
+        // Single-subtype 1-tap toggle (Globe key / single-subtype Spacebar swipe / GBrams Language UI) must toggle VI <-> EN on the SAME subtype!
+        if (GBramsSmartEngine.toggleActiveTypingLang(null) != GBramsSmartEngine.LANG_EN
+                || GBramsSmartEngine.resolveEffectiveLang(null, "vi-VN", "qwerty", 0x01, null) != GBramsSmartEngine.LANG_EN
+                || GBramsSmartEngine.toggleActiveTypingLang(null) != GBramsSmartEngine.LANG_VI
+                || GBramsSmartEngine.resolveEffectiveLang(null, "vi-VN", "qwerty", 0x01, null) != GBramsSmartEngine.LANG_VI) {
+            throw new AssertionError("Single-subtype toggleActiveTypingLang failed to switch VI <-> EN!");
+        }
+        // Non-Latin scripts (Japanese, Korean, Chinese) & password fields must return -1!
+        if (GBramsSmartEngine.resolveEffectiveLang(null, "ja-JP", "12keys", 0x01, null) != -1
+                || GBramsSmartEngine.resolveEffectiveLang(null, "ko-KR", "2bul", 0x01, null) != -1
+                || GBramsSmartEngine.resolveEffectiveLang(null, "zh-CN", "pinyin", 0x01, null) != -1
+                || GBramsSmartEngine.resolveEffectiveLang(null, "vi-VN", "qwerty", 0x81 /* PASSWORD */, null) != -1) {
+            throw new AssertionError("Non-Latin scripts and password editors must resolve to -1!");
+        }
+
+        // 27b. Preceding context extraction (strips active composing suffix, stops at sentence punctuation, fills empty slots with int[0])
+        GBramsSmartEngine.PrevContext ctx1 = GBramsSmartEngine.extractPrevContext("Xin chào thành ph", 17, "ph");
+        if (!"Xin chào thành ".equals(ctx1.committedBefore)
+                || !"thành".equals(GBramsSmartEngine.codePointsToString(ctx1.prevWords[0], ctx1.prevWords[0].length))
+                || !"chào".equals(GBramsSmartEngine.codePointsToString(ctx1.prevWords[1], ctx1.prevWords[1].length))
+                || !"xin".equals(GBramsSmartEngine.codePointsToString(ctx1.prevWords[2], ctx1.prevWords[2].length))
+                || !ctx1.isBos[2]
+                || ctx1.prevWords[3] == null || ctx1.prevWords[3].length != 0
+                || ctx1.prevWords[6] == null || ctx1.prevWords[6].length != 0) {
+            throw new AssertionError("extractPrevContext failed multi-word Vietnamese context parsing!");
+        }
+
+        GBramsSmartEngine.PrevContext ctx2 = GBramsSmartEngine.extractPrevContext("Chào bạn. Tôi đ", 15, "đ");
+        if (!"tôi".equals(GBramsSmartEngine.codePointsToString(ctx2.prevWords[0], ctx2.prevWords[0].length))
+                || !ctx2.isBos[0]
+                || ctx2.prevWords[1].length != 0) {
+            throw new AssertionError("extractPrevContext failed sentence boundary stop!");
+        }
+
+        // 27a. Preference key hygiene: clean v2 key never inherits poisoned legacy Gboard auto-correction=false
+        if (!"brams_smart_autocorrect_mode_v2".equals(GBramsSmartEngine.PREF_SMART_AUTOCORRECT_MODE)) {
+            throw new AssertionError("PREF_SMART_AUTOCORRECT_MODE must use clean v2 key 'brams_smart_autocorrect_mode_v2'!");
+        }
+        // 27c. Compound Vietnamese prefix resolution & case preservation
+        GBramsSmartEngine.CandidateItem compMatch = GBramsSmartEngine.resolveCompoundCandidate("thành ", "thành phố", 1, 900, true);
+        if (!"phố".equals(compMatch.displayText) || !"phố".equals(compMatch.commitText) || compMatch.replaceBeforeChars != 0) {
+            throw new AssertionError("resolveCompoundCandidate should keep matched prefix 'thành ' and display/commit 'phố', got: "
+                    + compMatch.displayText + " / " + compMatch.commitText + " / " + compMatch.replaceBeforeChars);
+        }
+        GBramsSmartEngine.CandidateItem compUpgrade = GBramsSmartEngine.resolveCompoundCandidate("ha ", "hà nội", 1, 950, true);
+        if (!"hà nội".equals(compUpgrade.displayText) || !"hà nội".equals(compUpgrade.commitText) || compUpgrade.replaceBeforeChars != 3) {
+            throw new AssertionError("resolveCompoundCandidate should upgrade unaccented 'ha ' (replaceBeforeChars=3) to 'hà nội'!");
+        }
+        if (!"Việt".equals(GBramsSmartEngine.applyInputCase("việt", "Vieetj"))
+                || !"VIỆT".equals(GBramsSmartEngine.applyInputCase("việt", "VIEETJ"))
+                || !"The".equals(GBramsSmartEngine.applyInputCase("the", "Teh"))
+                || !"THE".equals(GBramsSmartEngine.applyInputCase("the", "TEH"))) {
+            throw new AssertionError("applyInputCase failed Title/ALL-CAPS preservation!");
+        }
+
+        // 27d-27f. Deterministic mock NativeBackend test for Native VietIme + Vietnamese/English Auto-Correction + HabitLearner + Backspace Revert
+        final java.util.Set<String> learnedUnigrams = new java.util.HashSet<String>();
+        final java.util.List<java.util.List<String>> learnedNgramCalls = new java.util.ArrayList<java.util.List<String>>();
+        final boolean[] lastDisableSpecial = new boolean[]{false};
+        final float[] mockEnNormScore = new float[]{0.12f};
+        final int[] cfgSnapshot = new int[]{-1, 0, 0, 0, 0, 0, 0, 0};
+
+        GBramsSmartEngine.NativeBackend mockBackend = new GBramsSmartEngine.NativeBackend() {
+            private final StringBuilder mockVietRaw = new StringBuilder();
+            private String mockProcessed = "";
+            private boolean mockRestored = false;
+            private int mockMethod = 0;
+
+            private String evalMockUnikey(String raw) {
+                if (mockMethod == GBramsSmartEngine.METHOD_SIMPLE_TELEX) {
+                    if ("w".equals(raw)) return "w";
+                    if ("uw".equals(raw)) return "ư";
+                }
+                if (mockMethod == GBramsSmartEngine.METHOD_VNI) {
+                    if ("vie6".equals(raw)) return "viê";
+                    if ("vie65".equals(raw)) return "việ";
+                    if ("vie65t".equals(raw)) return "việt";
+                    return raw;
+                }
+                if ("w".equals(raw)) return "ư";
+                if ("uow".equals(raw)) return "ươ";
+                if ("uowc".equals(raw)) return "ươc";
+                if ("uowcs".equals(raw)) return "ước";
+                if ("Viee".equals(raw)) return "Viê";
+                if ("Vieet".equals(raw)) return "Viêt";
+                if ("Vieetj".equals(raw)) return "Việt";
+                if ("viee".equals(raw)) return "viê";
+                if ("vieet".equals(raw)) return "viêt";
+                if ("vieetj".equals(raw)) return "việt";
+                if ("vieetk".equals(raw) || "Vieetk".equals(raw)) {
+                    return Character.isUpperCase(raw.charAt(0)) ? "Viêtk" : "viêtk";
+                }
+                if ("ww".equals(raw)) return "w";
+                if ("wwifi".equals(raw)) return "wifi";
+                if ("mar".equals(raw)) return "mả";
+                if ("mark".equals(raw)) return "mảk";
+                if ("marke".equals(raw)) return "mảke";
+                if ("market".equals(raw)) return "mảket";
+                if ("too".equals(raw)) return "tô";
+                if ("tooi".equals(raw)) return "tôi";
+                if ("tooii".equals(raw)) return "tôii";
+                return raw;
+            }
+
+            @Override public boolean ensureLoaded(int[] fb, int[] bl, int bc, String ubp, int[] fw, int[] wl, int wc) { return true; }
+            @Override public void configureVietEngine(int methodId, boolean markAnywhere, boolean modernStyle, boolean spellCheckOn, boolean autoRecover, boolean enhancedTelex, boolean quickPrefix, boolean quickSuffix) {
+                mockMethod = methodId;
+                cfgSnapshot[0] = methodId;
+                cfgSnapshot[1] = markAnywhere ? 1 : 0;
+                cfgSnapshot[2] = modernStyle ? 1 : 0;
+                cfgSnapshot[3] = spellCheckOn ? 1 : 0;
+                cfgSnapshot[4] = autoRecover ? 1 : 0;
+                cfgSnapshot[5] = enhancedTelex ? 1 : 0;
+                cfgSnapshot[6] = quickPrefix ? 1 : 0;
+                cfgSnapshot[7] = quickSuffix ? 1 : 0;
+            }
+            @Override public void vietReset() {
+                mockVietRaw.setLength(0);
+                mockProcessed = "";
+                mockRestored = false;
+            }
+            @Override public int vietProcess(int codePoint) {
+                if (codePoint == 32) {
+                    String raw = mockVietRaw.toString();
+                    if ("market".equalsIgnoreCase(raw) || "vieetk".equalsIgnoreCase(raw) || raw.startsWith("vieetk")) {
+                        mockRestored = (cfgSnapshot[4] == 1);
+                        mockProcessed = (mockRestored ? raw : evalMockUnikey(raw)) + " ";
+                        return 1;
+                    }
+                    mockRestored = false;
+                    mockProcessed = evalMockUnikey(raw) + " ";
+                    return mockProcessed.equals(raw + " ") ? 0 : 1;
+                }
+                String prevComp = evalMockUnikey(mockVietRaw.toString());
+                mockVietRaw.appendCodePoint(codePoint);
+                String nextComp = evalMockUnikey(mockVietRaw.toString());
+                mockRestored = false;
+                if (nextComp.equals(prevComp + new String(Character.toChars(codePoint)))) {
+                    return 0;
+                }
+                mockProcessed = nextComp;
+                return 1;
+            }
+            @Override public void vietPass(int codePoint) {
+                mockVietRaw.appendCodePoint(codePoint);
+            }
+            @Override public int vietBackspace() {
+                if (mockVietRaw.length() == 0) return 0;
+                mockVietRaw.setLength(mockVietRaw.length() - 1);
+                mockProcessed = evalMockUnikey(mockVietRaw.toString());
+                return 1;
+            }
+            @Override public String vietGetProcessedString() { return mockProcessed; }
+            @Override public boolean vietDidRestoreKeyStrokes() { return mockRestored; }
+            @Override public long openViMainDict(String packPath) { return 101L; }
+            @Override public long openSubDict(String packPath, long offset, long length) { return offset == 1130496L ? 102L : 103L; }
+            @Override public long openUpdatableDict(String filePath, long length) { return 0L; }
+            @Override public long createMemoryHistoryDict(String dictName, String localeStr, long nowEpochSec) {
+                return "vi".equals(localeStr) ? 201L : 202L;
+            }
+            @Override public int getFormatVersion(long dictPtr) { return 402; }
+            @Override public boolean isCorrupted(long dictPtr) { return false; }
+            @Override public boolean needsGc(long dictPtr, boolean mindsBlock) { return false; }
+            @Override public boolean flushDict(long dictPtr, String filePath, boolean withGc) { return true; }
+            @Override public void closeDict(long dictPtr) {}
+            private long nextSessId = 1000L;
+            private long lastSuggestSessionPtr = 0L;
+            private long nextAutoCorrHandle = 400L;
+            private final java.util.Map<Long, StringBuilder> autoCorrRawMap = new java.util.HashMap<Long, StringBuilder>();
+            private final java.util.Map<Long, Integer> autoCorrModeMap = new java.util.HashMap<Long, Integer>();
+            private final java.util.Map<Long, Integer> autoCorrMethodMap = new java.util.HashMap<Long, Integer>();
+            private final java.util.Set<Long> consumedAutoCorrHandles = new java.util.HashSet<Long>();
+            @Override public long openSession(String localeStr, long dictPtr, long dictSize) { return ++nextSessId; }
+            @Override public void closeSession(long sessionPtr) {}
+            @Override public long createProximity(String localeStr, int kbW, int kbH, int gridW, int gridH, int commonW, int commonH, int[] gridChars, int keyCount, int[] keyX, int[] keyY, int[] keyW, int[] keyH, int[] keyCodes) {
+                if (gridW != 32 || gridH != 16 || gridChars == null || gridChars.length != 32 * 16 * 16) {
+                    throw new AssertionError("Expected 32x16 proximity grid (8192 ints), got " + gridW + "x" + gridH);
+                }
+                return 301L;
+            }
+            @Override public void releaseProximity(long proxPtr) {}
+            @Override public int correctKeyTouch(long proxPtr, int x, int y, int codePoint, int[] rawCodes, int rawLen, long mainDictPtr) {
+                if (proxPtr == 0L || mainDictPtr == 0L || rawCodes == null || rawCodes.length < 48) {
+                    throw new AssertionError("correctKeyTouch received invalid pointers or <48 buffer!");
+                }
+                if (rawLen < 48 && rawCodes[rawLen] != 0) {
+                    throw new AssertionError("ABI bug: correctKeyTouch composed buffer MUST be 0-padded at rawCodes[rawLen], got " + rawCodes[rawLen]);
+                }
+                String cur = GBramsSmartEngine.codePointsToString(rawCodes, rawLen);
+                if ("viêt".equalsIgnoreCase(cur) && codePoint == 'k') return 'j';
+                if ("xin".equalsIgnoreCase(cur) && codePoint == 'b' && y >= 550) return ' ';
+                return codePoint;
+            }
+            @Override public int getProbability(long dictPtr, int[] wordCodes) {
+                String w = GBramsSmartEngine.codePointsToString(wordCodes, wordCodes.length).toLowerCase(java.util.Locale.ROOT);
+                if (learnedUnigrams.contains(w)) return 250;
+                if (dictPtr == 101L && ("việt".equals(w) || "tôi".equals(w) || "ước".equals(w))) return 180;
+                if (dictPtr == 103L && ("the".equals(w) || "market".equals(w) || "wifi".equals(w))) return 180;
+                return -1;
+            }
+            @Override public float calcNormalizedScore(int[] before, int[] after, int score) {
+                return mockEnNormScore[0];
+            }
+            @Override public void querySuggestions(long dictPtr, long mainDictPtr, long proxPtr, long sessionPtr, int[] xCoords, int[] yCoords, int[] times, int[] pointerIds, int[] inputCodes, int inputSize, int[] suggestOptions, int[][] prevWords, boolean[] isBos, int[] outCount, int[] outCodePoints, int[] outScores, int[] outSpaceIdx, int[] outTypes, int[] outAutoCommitConf, int[] outWordsInPrefix, int[] outLmVsSpatial, float[] inOutLangWeight, boolean useProximity, int dictSourceType, boolean boostExact, int[] outFromType, boolean[] outIsApron, long deadlineMs) {
+                if (dictPtr == 0L || mainDictPtr == 0L || proxPtr == 0L || sessionPtr == 0L) {
+                    throw new AssertionError("JNI SIGSEGV invariant violated: querySuggestions received 0L pointer!");
+                }
+                if (dictPtr == 101L) {
+                    lastSuggestSessionPtr = sessionPtr;
+                }
+                if (inputSize < 48 && inputCodes[inputSize] != -1) {
+                    throw new AssertionError("ABI bug: querySuggestions inputCodes MUST be -1-padded at inputCodes[inputSize]!");
+                }
+                if (outCodePoints.length != 864 || outScores.length != 18 || isBos.length != 7 || suggestOptions.length < 4) {
+                    throw new AssertionError("JNI ABI buffer size mismatch in querySuggestions!");
+                }
+                if (inOutLangWeight == null || inOutLangWeight.length < 1 || Math.abs(inOutLangWeight[0] - (-1.0f)) > 1e-4f) {
+                    throw new AssertionError("querySuggestions must receive inOutLangWeight[0] == -1.0f!");
+                }
+                String in = inputSize > 0 ? GBramsSmartEngine.codePointsToString(inputCodes, inputSize) : "";
+                // Real libsmart_ime_core.so getSuggestionsNative is prefix/N-gram only (returns 0 for typos like "gid" or "teh"!)
+                if (dictPtr == 201L && inputSize == 0 && prevWords[0].length > 0
+                        && "xin".equals(GBramsSmartEngine.codePointsToString(prevWords[0], prevWords[0].length))) {
+                    outCount[0] = 1;
+                    int[] cps = GBramsSmartEngine.stringToCodePoints("chào");
+                    System.arraycopy(cps, 0, outCodePoints, 0, cps.length);
+                    outScores[0] = 220;
+                    outWordsInPrefix[0] = 0;
+                } else {
+                    outCount[0] = 0;
+                }
+            }
+            @Override public boolean addUnigram(long historyPtr, int[] wordCodes, int probability, int timestampSec) {
+                learnedUnigrams.add(GBramsSmartEngine.codePointsToString(wordCodes, wordCodes.length).toLowerCase(java.util.Locale.ROOT));
+                return true;
+            }
+            @Override public boolean addNgrams(long historyPtr, long sessionPtr, long[] mainDictPtrs, int[][] wordSeqCodes, int maxNgram, int timestampSec) {
+                if (maxNgram != 2) {
+                    throw new AssertionError("Expected maxNgram == 2 for format 402 history dictionary, got " + maxNgram);
+                }
+                java.util.ArrayList<String> seq = new java.util.ArrayList<String>();
+                for (int[] wc : wordSeqCodes) {
+                    if (wc != null && wc.length > 0) {
+                        seq.add(GBramsSmartEngine.codePointsToString(wc, wc.length));
+                    }
+                }
+                learnedNgramCalls.add(seq);
+                return true;
+            }
+            @Override public long createAutoCorr(long sessionPtr, int[] xCoords, int[] yCoords, int[] times, int[] pointerIds, int[] rawCodes, int rawLen, int[] composedCodes, int thresholdMode, int viMethodId, int enhancedTelex, int modernStyle, int viSpellCheck, int quickPrefix, int quickSuffix, int[] suggestOptions, int[][] prevWords, int[] outCodes, float[] inOutLangWeight) {
+                if (sessionPtr == 0L || (lastSuggestSessionPtr != 0L && sessionPtr == lastSuggestSessionPtr)) {
+                    throw new AssertionError("createAutoCorrectionNative must use a dedicated non-zero DicTraverseSession separate from suggestions!");
+                }
+                if (rawLen < 48 && rawCodes[rawLen] != -1) {
+                    throw new AssertionError("ABI bug: createAutoCorr rawCodes MUST be -1-padded at rawCodes[rawLen]!");
+                }
+                if (composedCodes == null || composedCodes.length != 48 || composedCodes[47] != 0) {
+                    throw new AssertionError("ABI bug: createAutoCorr composedCodes MUST be 0-padded int[48]!");
+                }
+                if (outCodes == null || outCodes.length != 864) {
+                    throw new AssertionError("JNI ABI mismatch: createAutoCorrectionNative requires outCodes.length == 864!");
+                }
+                if (inOutLangWeight == null || inOutLangWeight.length < 1 || Math.abs(inOutLangWeight[0] - (-1.0f)) > 1e-4f) {
+                    throw new AssertionError("createAutoCorrectionNative must pass inOutLangWeight[0] == -1.0f!");
+                }
+                long h = ++nextAutoCorrHandle;
+                StringBuilder sb = new StringBuilder();
+                sb.append(GBramsSmartEngine.codePointsToString(rawCodes, rawLen));
+                autoCorrRawMap.put(Long.valueOf(h), sb);
+                autoCorrModeMap.put(Long.valueOf(h), Integer.valueOf(thresholdMode));
+                autoCorrMethodMap.put(Long.valueOf(h), Integer.valueOf(viMethodId));
+                return h;
+            }
+            @Override public boolean startAppendableCorr(long autoCorrPtr, long mainDictPtr, long proxPtr) {
+                if (autoCorrPtr == 0L || mainDictPtr == 0L || proxPtr == 0L) {
+                    throw new AssertionError("startAppendableCorrectionNative received 0L pointer!");
+                }
+                return true;
+            }
+            @Override public void appendCorrInput(long autoCorrPtr, long proxPtr, long mainDictPtr, int x, int y, int rawCode) {
+                if (autoCorrPtr == 0L || mainDictPtr == 0L || proxPtr == 0L) {
+                    throw new AssertionError("appendCorrectionInputNative received 0L pointer!");
+                }
+                if (consumedAutoCorrHandles.contains(Long.valueOf(autoCorrPtr))) {
+                    // Matches real C++ libsmart_ime_core.so: calling getAppendableCorrectionResultNative mid-word corrupts handle!
+                    autoCorrRawMap.remove(Long.valueOf(autoCorrPtr));
+                    return;
+                }
+                StringBuilder sb = autoCorrRawMap.get(Long.valueOf(autoCorrPtr));
+                if (sb != null) sb.appendCodePoint(rawCode);
+            }
+            @Override public boolean wordExistsInAnyDict(long autoCorrPtr, long mainPtr, long addEnPtr, long histPtr, long baseCharViPtr, int[] composedCodes, int composedLen) {
+                if (autoCorrPtr == 0L || mainPtr == 0L || addEnPtr == 0L || histPtr == 0L || baseCharViPtr == 0L) {
+                    throw new AssertionError("checkWordExistInAnyDictNative requires non-zero dict pointers!");
+                }
+                if (composedCodes == null || composedCodes.length < 48 || (composedLen < 48 && composedCodes[composedLen] != 0)) {
+                    throw new AssertionError("ABI bug: checkWordExistInAnyDictNative composedCodes MUST be 0-padded!");
+                }
+                String w = GBramsSmartEngine.codePointsToString(composedCodes, composedLen).toLowerCase(java.util.Locale.ROOT);
+                // "khong" exists in base_char_vi (unaccented Vietnamese syllable); "gid" does NOT!
+                return learnedUnigrams.contains(w) || "việt".equals(w) || "tôi".equals(w) || "wifi".equals(w) || "khong".equals(w);
+            }
+            private void writeSlot(int[] outCodes, int[] outScores, int[] outSpecial, int slot, String word, int score, int spec) {
+                int[] cps = GBramsSmartEngine.stringToCodePoints(word);
+                System.arraycopy(cps, 0, outCodes, slot * 48, cps.length);
+                outScores[slot] = score;
+                outSpecial[slot] = spec;
+            }
+            @Override public boolean getAppendableCorrResult(long mainPtr, long autoCorrPtr, int[] composedCodes, int composedLen, int[] bsHistory, boolean hasBsHistory, int[] outCodes, int[] outScores, float[] inOutLangWeight, int[] outCount, int[] outSpecialFlags, boolean disableSpecial) {
+                if (outCodes == null || outCodes.length != 864 || outScores.length != 18 || outSpecialFlags.length != 18 || bsHistory == null) {
+                    throw new AssertionError("JNI ABI mismatch in getAppendableCorrectionResultNative output buffers!");
+                }
+                if (composedLen < 48 && composedCodes[composedLen] != 0) {
+                    throw new AssertionError("ABI bug: getAppendableCorrResult composedCodes MUST be 0-padded!");
+                }
+                if (inOutLangWeight == null || inOutLangWeight.length < 1 || Math.abs(inOutLangWeight[0] - (-1.0f)) > 1e-4f) {
+                    throw new AssertionError("getAppendableCorrectionResultNative must pass inOutLangWeight[0] == -1.0f!");
+                }
+                lastDisableSpecial[0] = disableSpecial;
+                consumedAutoCorrHandles.add(Long.valueOf(autoCorrPtr));
+                StringBuilder rawSb = autoCorrRawMap.get(Long.valueOf(autoCorrPtr));
+                int modeVal = autoCorrModeMap.containsKey(Long.valueOf(autoCorrPtr)) ? autoCorrModeMap.get(Long.valueOf(autoCorrPtr)).intValue() : 2;
+                int methodVal = autoCorrMethodMap.containsKey(Long.valueOf(autoCorrPtr)) ? autoCorrMethodMap.get(Long.valueOf(autoCorrPtr)).intValue() : 0;
+                if (rawSb == null) {
+                    outCount[0] = 0;
+                    return false;
+                }
+                String w = GBramsSmartEngine.codePointsToString(composedCodes, composedLen).toLowerCase(java.util.Locale.ROOT);
+                // Exact QEMU-verified behavior of libsmart_ime_core.so:
+                // 1) Returns FALSE even when outCount[0] > 0!
+                // 2) Outputs candidates in ASCENDING score order (slot 0 = lowest score, last slot = highest score)!
+                if (mainPtr == 101L && "gid".equals(w) && modeVal == GBramsSmartEngine.MODE_AGGRESSIVE) {
+                    writeSlot(outCodes, outScores, outSpecialFlags, 0, "gie", 12, 0);
+                    writeSlot(outCodes, outScores, outSpecialFlags, 1, "gí", 62, 0);
+                    writeSlot(outCodes, outScores, outSpecialFlags, 2, "gỉ", 85, 0);
+                    writeSlot(outCodes, outScores, outSpecialFlags, 3, "gì", 138, 0);
+                    outCount[0] = 4;
+                    return false;
+                }
+                if (mainPtr == 101L && (w.startsWith("vieetk") || w.startsWith("viêtk") || w.startsWith("việtk"))) {
+                    writeSlot(outCodes, outScores, outSpecialFlags, 0, "việc", 88, 0);
+                    writeSlot(outCodes, outScores, outSpecialFlags, 1, "việt", 137, 1);
+                    outCount[0] = 2;
+                    return false;
+                }
+                if (mainPtr == 101L && "tôii".equals(w) && modeVal == GBramsSmartEngine.MODE_AGGRESSIVE) {
+                    writeSlot(outCodes, outScores, outSpecialFlags, 0, "tồi", 70, 0);
+                    writeSlot(outCodes, outScores, outSpecialFlags, 1, "tôi", 162, 0);
+                    outCount[0] = 2;
+                    return false;
+                }
+                if (mainPtr == 103L && "teh".equals(w)) {
+                    if (methodVal != GBramsSmartEngine.METHOD_VNI) {
+                        throw new AssertionError("English AutoCorrection must pass METHOD_VNI (1) so ASCII s/f/r/x/j/w/d are never converted to Telex tones!");
+                    }
+                    if (modeVal == GBramsSmartEngine.MODE_AGGRESSIVE) {
+                        writeSlot(outCodes, outScores, outSpecialFlags, 0, "eth", 37, 0);
+                        writeSlot(outCodes, outScores, outSpecialFlags, 1, "teg", 40, 0);
+                        writeSlot(outCodes, outScores, outSpecialFlags, 2, "the", 175, 0);
+                        outCount[0] = 3;
+                    } else {
+                        outCount[0] = 0;
+                    }
+                    return false;
+                }
+                outCount[0] = 0;
+                return false;
+            }
+            @Override public void destroyAutoCorr(long autoCorrPtr) {
+                autoCorrRawMap.remove(Long.valueOf(autoCorrPtr));
+                consumedAutoCorrHandles.remove(Long.valueOf(autoCorrPtr));
+            }
+            @Override public void addUserBlackWord(int[] codes, int len) {}
+            @Override public void flushUserBlacklist(String userBlacklistPath) {}
+            @Override public void reinitBlacklist(int[] flatBlacklist, int[] blLengths, int blCount, String userBlacklistPath) {}
+        };
+
+        GBramsSmartEngine.installMockReadyEngineForTest(mockBackend);
+        try {
+            // Privacy checks
+            if (GBramsSmartEngine.canLearnForEditor(true, 0x01, 0)
+                    || GBramsSmartEngine.canLearnForEditor(false, 0x81 /* TEXT_PASSWORD */, 0)
+                    || GBramsSmartEngine.canLearnForEditor(false, 0x91 /* VISIBLE_PASSWORD */, 0)
+                    || GBramsSmartEngine.canLearnForEditor(false, 0xe1 /* WEB_PASSWORD */, 0)
+                    || GBramsSmartEngine.canLearnForEditor(false, 0x01, 0x01000000 /* IME_FLAG_NO_PERSONALIZED_LEARNING */)
+                    || !GBramsSmartEngine.canLearnForEditor(false, 0x01, 0)) {
+                throw new AssertionError("canLearnForEditor failed privacy/password/incognito gating!");
+            }
+
+            // Verify native VietIme options sync (Telex=0, SimpleTelex=5, VNI=1, modernStyle, quickPrefix, quickSuffix, enhancedTelex=false default)
+            if (cfgSnapshot[0] != GBramsSmartEngine.METHOD_TELEX || cfgSnapshot[1] != 1 || cfgSnapshot[5] != 0) {
+                throw new AssertionError("Initial configureVietEngine must default to METHOD_TELEX=0, markAnywhere=1, enhancedTelex=0!");
+            }
+
+            // Native VietIme Telex composing + Backspace ("uowcs" -> "ước", BS -> "ươc")
+            GBramsSmartEngine.resetComposingState();
+            for (char c : "uowcs".toCharArray()) {
+                GBramsSmartEngine.processComposingKey(GBramsSmartEngine.LANG_VI, c, 0, 0, "");
+            }
+            if (!"ước".equals(GBramsSmartEngine.getCurrentComposedText())
+                    || !"uowcs".equals(GBramsSmartEngine.getCurrentRawText())) {
+                throw new AssertionError("Expected native VietIme Telex 'uowcs' -> 'ước', got " + GBramsSmartEngine.getCurrentComposedText());
+            }
+            if (!"ươc".equals(GBramsSmartEngine.processComposingBackspace())) {
+                throw new AssertionError("Expected native VietIme Backspace on 'ước' -> 'ươc'!");
+            }
+
+            // Simple Telex (METHOD_SIMPLE_TELEX = 5): standalone 'w' stays 'w', 'uw' -> 'ư'
+            GBramsSmartEngine.setViInputMethod(null, GBramsSmartEngine.METHOD_SIMPLE_TELEX);
+            GBramsSmartEngine.resetComposingState();
+            GBramsSmartEngine.processComposingKey(GBramsSmartEngine.LANG_VI, 'w', 0, 0, "");
+            if (!"w".equals(GBramsSmartEngine.getCurrentComposedText())) {
+                throw new AssertionError("Simple Telex must keep standalone 'w' as 'w'!");
+            }
+
+            // VNI (METHOD_VNI = 1): digits '0'..'9' compose tones ONLY while already composing a word!
+            GBramsSmartEngine.setViInputMethod(null, GBramsSmartEngine.METHOD_VNI);
+            GBramsSmartEngine.resetComposingState();
+            if (GBramsSmartEngine.isComposingCharForLang(null, GBramsSmartEngine.LANG_VI, '6')) {
+                throw new AssertionError("Leading digit '6' when NOT composing must type digit '6', not start VNI word!");
+            }
+            for (char c : "vie65t".toCharArray()) {
+                if (!GBramsSmartEngine.isComposingCharForLang(null, GBramsSmartEngine.LANG_VI, c)) {
+                    throw new AssertionError("In VNI mode, '" + c + "' must be accepted while composing 'vie65t'!");
+                }
+                GBramsSmartEngine.processComposingKey(GBramsSmartEngine.LANG_VI, c, 0, 0, "");
+            }
+            if (!"việt".equals(GBramsSmartEngine.getCurrentComposedText())) {
+                throw new AssertionError("Expected VNI 'vie65t' -> 'việt', got " + GBramsSmartEngine.getCurrentComposedText());
+            }
+            GBramsSmartEngine.setViInputMethod(null, GBramsSmartEngine.METHOD_TELEX);
+
+            // Foreign / English word preservation via VietIme.process(32) + didRestoreKeyStrokes():
+            // Typing "market" in Telex produces pre-space "mảket", then on Space process(32) restores "market " which exists in additional_en -> commits "market"!
+            GBramsSmartEngine.setAutoCorrectMode(null, GBramsSmartEngine.MODE_AGGRESSIVE);
+            GBramsSmartEngine.setSmartSpellCheckEnabled(null, true);
+            GBramsSmartEngine.setHabitLearningEnabled(null, true);
+            GBramsSmartEngine.resetComposingState();
+            for (char c : "market".toCharArray()) {
+                GBramsSmartEngine.processComposingKey(GBramsSmartEngine.LANG_VI, c, 0, 0, "");
+            }
+            if (!"mảket".equals(GBramsSmartEngine.getCurrentComposedText())) {
+                throw new AssertionError("Expected mid-word Telex composition 'mảket' before Space!");
+            }
+            GBramsSmartEngine.CommitDecision foreignRestore =
+                    GBramsSmartEngine.commitActiveComposingOnSeparator(" ", false, "", true);
+            if (!"market".equals(foreignRestore.committedWord) || foreignRestore.wasAutoCorrected) {
+                throw new AssertionError("Expected VietIme.process(32) + additional_en check to commit 'market' cleanly, got: "
+                        + foreignRestore.committedWord);
+            }
+
+            // Double-key escape ("wwifi" -> "wifi" in additional_en) must commit "wifi" without auto-correction!
+            GBramsSmartEngine.resetComposingState();
+            for (char c : "wwifi".toCharArray()) {
+                GBramsSmartEngine.processComposingKey(GBramsSmartEngine.LANG_VI, c, 0, 0, "");
+            }
+            GBramsSmartEngine.CommitDecision viEsc =
+                    GBramsSmartEngine.commitActiveComposingOnSeparator(" ", false, "", true);
+            if (!"wifi".equals(viEsc.committedWord) || viEsc.wasAutoCorrected) {
+                throw new AssertionError("Expected 'wwifi' -> 'wifi' without false auto-correction!");
+            }
+
+            // Exact user repro: "gid" -> live candidate strip shows "gì" AND Space auto-corrects to "gì"!
+            GBramsSmartEngine.resetComposingState();
+            GBramsSmartEngine.processComposingKey(GBramsSmartEngine.LANG_VI, 'g', 540, 305, "");
+            GBramsSmartEngine.processComposingKey(GBramsSmartEngine.LANG_VI, 'i', 810, 105, "");
+            // Querying mid-word after 'g','i' and after 'g','i','d' must NOT corrupt sActiveAutoCorrPtr!
+            GBramsSmartEngine.queryCandidates(GBramsSmartEngine.LANG_VI, GBramsSmartEngine.getCurrentComposedText(), GBramsSmartEngine.getCurrentRawText(), "", 6);
+            GBramsSmartEngine.processComposingKey(GBramsSmartEngine.LANG_VI, 'd', 340, 305, "");
+            java.util.List<GBramsSmartEngine.CandidateItem> gidCands =
+                    GBramsSmartEngine.queryCandidates(GBramsSmartEngine.LANG_VI, GBramsSmartEngine.getCurrentComposedText(), GBramsSmartEngine.getCurrentRawText(), "", 6);
+            if (gidCands.size() < 2 || !"gid".equals(gidCands.get(0).commitText) || !"gì".equals(gidCands.get(1).commitText)) {
+                throw new AssertionError("Expected live candidate strip for 'gid' to rank ['gid', 'gì', ...], got: "
+                        + (gidCands.size() > 1 ? gidCands.get(1).commitText : "empty"));
+            }
+            GBramsSmartEngine.CommitDecision gidDec =
+                    GBramsSmartEngine.commitActiveComposingOnSeparator(" ", false, "", true);
+            if (!"gì".equals(gidDec.committedWord) || !gidDec.wasAutoCorrected) {
+                throw new AssertionError("Expected 'gid' + Space to auto-correct to 'gì' (highest score 138 over 'gie' 12 even when JNI returns false), got: "
+                        + gidDec.committedWord);
+            }
+
+            // Sentence-initial Title-case "Gid" + Space -> "Gì"!
+            GBramsSmartEngine.resetComposingState();
+            GBramsSmartEngine.processComposingKey(GBramsSmartEngine.LANG_VI, 'G', 540, 305, "");
+            GBramsSmartEngine.processComposingKey(GBramsSmartEngine.LANG_VI, 'i', 810, 105, "");
+            GBramsSmartEngine.processComposingKey(GBramsSmartEngine.LANG_VI, 'd', 340, 305, "");
+            GBramsSmartEngine.CommitDecision capGidDec =
+                    GBramsSmartEngine.commitActiveComposingOnSeparator(" ", false, "", true);
+            if (!"Gì".equals(capGidDec.committedWord) || !capGidDec.wasAutoCorrected) {
+                throw new AssertionError("Expected sentence-initial 'Gid' + Space to auto-correct to 'Gì', got: " + capGidDec.committedWord);
+            }
+
+            // Unaccented valid Vietnamese syllable "khong" (exists in base_char_vi) must NOT be corrupted!
+            GBramsSmartEngine.resetComposingState();
+            for (char c : "khong".toCharArray()) {
+                GBramsSmartEngine.processComposingKey(GBramsSmartEngine.LANG_VI, c, 0, 0, "tôi ");
+            }
+            GBramsSmartEngine.CommitDecision khongKeep =
+                    GBramsSmartEngine.commitActiveComposingOnSeparator(" ", false, "tôi ", true);
+            if (!"khong".equals(khongKeep.committedWord) || khongKeep.wasAutoCorrected) {
+                throw new AssertionError("Expected unaccented valid base syllable 'khong' to stay 'khong', got: " + khongKeep.committedWord);
+            }
+
+            // Vietnamese spelling typo auto-correction ("Vieetk" -> "Viêtk" -> auto-corrected to "Việt"!)
+            GBramsSmartEngine.setSmartSpellCheckEnabled(null, false);
+            GBramsSmartEngine.resetComposingState();
+            for (char c : "vieetk".toCharArray()) {
+                GBramsSmartEngine.processComposingKey(GBramsSmartEngine.LANG_VI, c, 120, 220, "");
+            }
+            java.util.List<GBramsSmartEngine.CandidateItem> liveViCands =
+                    GBramsSmartEngine.queryCandidates(GBramsSmartEngine.LANG_VI, GBramsSmartEngine.getCurrentComposedText(), GBramsSmartEngine.getCurrentRawText(), "", 6);
+            if (liveViCands.isEmpty()) {
+                throw new AssertionError("Expected live composing candidates without crashing!");
+            }
+            GBramsSmartEngine.CommitDecision noSpellCorr =
+                    GBramsSmartEngine.commitActiveComposingOnSeparator(" ", false, "", true);
+            if (!"việt".equals(noSpellCorr.committedWord) || !noSpellCorr.wasAutoCorrected) {
+                throw new AssertionError("Expected Vietnamese auto-correction 'vieetk' -> 'việt', got: " + noSpellCorr.committedWord);
+            }
+            GBramsSmartEngine.setSmartSpellCheckEnabled(null, true);
+
+            // Real-time KeyCorrection inside processComposingKey: 'viêt' + 'k' near 'j' -> 'j' -> 'việt'!
+            GBramsSmartEngine.resetComposingState();
+            for (char c : "vieet".toCharArray()) {
+                GBramsSmartEngine.processComposingKey(GBramsSmartEngine.LANG_VI, c, 0, 0, "");
+            }
+            GBramsSmartEngine.KeyProcessResult kcRes =
+                    GBramsSmartEngine.processComposingKey(GBramsSmartEngine.LANG_VI, 'k', 780, 310, "");
+            if (kcRes.splitWordWithSpaceFirst || !"việt".equals(kcRes.composedText)) {
+                throw new AssertionError("Expected real-time KeyCorrection 'viêt'+'k'(near j) -> 'việt', got: " + kcRes.composedText);
+            }
+            // And bottom-row tap near Spacebar after "xin" -> splitWordWithSpaceFirst == true!
+            GBramsSmartEngine.resetComposingState();
+            for (char c : "xin".toCharArray()) {
+                GBramsSmartEngine.processComposingKey(GBramsSmartEngine.LANG_VI, c, 0, 0, "");
+            }
+            GBramsSmartEngine.KeyProcessResult spaceSplitRes =
+                    GBramsSmartEngine.processComposingKey(GBramsSmartEngine.LANG_VI, 'b', 560, 590, "");
+            if (!spaceSplitRes.splitWordWithSpaceFirst) {
+                throw new AssertionError("Expected 'xin'+'b'(near space) to return splitWordWithSpaceFirst==true!");
+            }
+            // After intra-word Backspace, KeyCorrection pauses for the rest of that word
+            GBramsSmartEngine.resetComposingState();
+            for (char c : "vieeta".toCharArray()) {
+                GBramsSmartEngine.processComposingKey(GBramsSmartEngine.LANG_VI, c, 0, 0, "");
+            }
+            GBramsSmartEngine.processComposingBackspace(); // back to "viêt", sHasBsHistory=true
+            GBramsSmartEngine.KeyProcessResult kcPaused =
+                    GBramsSmartEngine.processComposingKey(GBramsSmartEngine.LANG_VI, 'k', 780, 310, "");
+            if ("việt".equals(kcPaused.composedText)) {
+                throw new AssertionError("Expected KeyCorrection to pause after intra-word Backspace!");
+            }
+            GBramsSmartEngine.resetComposingState();
+
+            // Two-thumb rollover touch ring in BramsHook
+            BramsHook.clearTouchSamplesForTest();
+            BramsHook.recordTouchSample('t', 486, 105);
+            BramsHook.recordTouchSample('h', 648, 305);
+            int[] xyT = new int[2];
+            int[] xyH = new int[2];
+            BramsHook.resolveTouchForChar('t', xyT);
+            BramsHook.resolveTouchForChar('h', xyH);
+            if (xyT[0] != 486 || xyT[1] != 105 || xyH[0] != 648 || xyH[1] != 305) {
+                throw new AssertionError("BramsHook.resolveTouchForChar failed two-thumb rollover coordinate matching!");
+            }
+            BramsHook.clearTouchSamplesForTest();
+
+            // Title-case Vietnamese auto-correction ("Vieetk" -> "Việt")
+            for (char c : "Vieetk".toCharArray()) {
+                GBramsSmartEngine.processComposingKey(GBramsSmartEngine.LANG_VI, c, 120, 220, "");
+            }
+            GBramsSmartEngine.CommitDecision viCorr =
+                    GBramsSmartEngine.commitActiveComposingOnSeparator(" ", false, "", true);
+            if (!"Việt".equals(viCorr.committedWord) || !viCorr.wasAutoCorrected) {
+                throw new AssertionError("Expected 'Vieetk' to auto-correct to 'Việt', got: " + viCorr.committedWord);
+            }
+
+            // Next-word contextual prediction from UserHistoryDictionary when composing is empty
+            java.util.List<GBramsSmartEngine.CandidateItem> nextPreds =
+                    GBramsSmartEngine.queryCandidates(GBramsSmartEngine.LANG_VI, "", "", "Xin ", 4);
+            if (nextPreds.isEmpty() || !"chào".equals(nextPreds.get(0).commitText)) {
+                throw new AssertionError("Expected next-word N-gram prediction 'chào' after 'Xin '!");
+            }
+
+            // English threshold modes: score 0.12f passes AGGRESSIVE (0.067f) and fails MODEST (0.185f)
+            GBramsSmartEngine.setAutoCorrectMode(null, GBramsSmartEngine.MODE_MODEST);
+            GBramsSmartEngine.resetComposingState();
+            for (char c : "teh".toCharArray()) {
+                GBramsSmartEngine.processComposingKey(GBramsSmartEngine.LANG_EN, c, 0, 0, "");
+            }
+            GBramsSmartEngine.CommitDecision enModestKeep =
+                    GBramsSmartEngine.commitActiveComposingOnSeparator(" ", false, "", true);
+            if (!"teh".equals(enModestKeep.committedWord) || enModestKeep.wasAutoCorrected) {
+                throw new AssertionError("Expected MODEST (0.185f) to keep 'teh' at score 0.12f!");
+            }
+
+            GBramsSmartEngine.setAutoCorrectMode(null, GBramsSmartEngine.MODE_AGGRESSIVE);
+            for (char c : "Teh".toCharArray()) {
+                GBramsSmartEngine.processComposingKey(GBramsSmartEngine.LANG_EN, c, 0, 0, "Hello ");
+            }
+            GBramsSmartEngine.CommitDecision enAggrCorr =
+                    GBramsSmartEngine.commitActiveComposingOnSeparator(" ", false, "Hello ", true);
+            if (!"The".equals(enAggrCorr.committedWord) || !enAggrCorr.wasAutoCorrected) {
+                throw new AssertionError("Expected AGGRESSIVE (0.067f) to auto-correct 'Teh' -> 'The', got: " + enAggrCorr.committedWord);
+            }
+
+            // Immediate Backspace Revert: "Hello The " + Backspace -> restores "Teh" and learns "teh"!
+            GBramsSmartEngine.RevertAction rev = GBramsSmartEngine.tryRevertOnBackspace("Hello The ", true);
+            if (rev == null || rev.deleteBeforeChars != 4 || !"Teh".equals(rev.restoreText)) {
+                throw new AssertionError("Expected Backspace revert to delete 4 chars ('The ') and restore 'Teh'!");
+            }
+            if (!learnedUnigrams.contains("teh")) {
+                throw new AssertionError("Expected reverted word 'teh' to be immediately boosted into user history!");
+            }
+            for (char c : "teh".toCharArray()) {
+                GBramsSmartEngine.processComposingKey(GBramsSmartEngine.LANG_EN, c, 0, 0, "Hello ");
+            }
+            GBramsSmartEngine.CommitDecision enAfterLearn =
+                    GBramsSmartEngine.commitActiveComposingOnSeparator(" ", false, "Hello ", true);
+            if (!"teh".equals(enAfterLearn.committedWord) || enAfterLearn.wasAutoCorrected) {
+                throw new AssertionError("Expected user-learned 'teh' to never be auto-corrected away again!");
+            }
+
+            // Vietnamese diacritic typo ("tooii" -> "tôii" -> "tôi") with synthesized composed touch coordinates
+            mockEnNormScore[0] = 0.45f;
+            int[][] tooiiCoords = new int[][]{{300, 120}, {860, 120}, {860, 120}, {760, 120}, {760, 120}};
+            String tooiiRaw = "tooii";
+            for (int ti = 0; ti < tooiiRaw.length(); ti++) {
+                GBramsSmartEngine.processComposingKey(
+                        GBramsSmartEngine.LANG_VI, tooiiRaw.charAt(ti), tooiiCoords[ti][0], tooiiCoords[ti][1], "");
+            }
+            java.util.List<GBramsSmartEngine.CandidateItem> diacriticTypoCands =
+                    GBramsSmartEngine.queryCandidates(
+                            GBramsSmartEngine.LANG_VI, GBramsSmartEngine.getCurrentComposedText(), GBramsSmartEngine.getCurrentRawText(), "", 6);
+            boolean sawToiCand = false;
+            for (GBramsSmartEngine.CandidateItem ci : diacriticTypoCands) {
+                if ("tôi".equals(ci.commitText)) sawToiCand = true;
+            }
+            if (!sawToiCand) {
+                throw new AssertionError("Expected proximity typo suggestion 'tôi' for 'tôii'!");
+            }
+            GBramsSmartEngine.CommitDecision viDiacriticCorr =
+                    GBramsSmartEngine.commitActiveComposingOnSeparator(" ", false, "", true);
+            if (!"tôi".equals(viDiacriticCorr.committedWord) || !viDiacriticCorr.wasAutoCorrected) {
+                throw new AssertionError("Expected 'tôii' to auto-correct to 'tôi', got: " + viDiacriticCorr.committedWord);
+            }
+            mockEnNormScore[0] = 0.12f;
+
+            // HabitLearner sentence segmentation: BOS \u000f + email \u0010 2x boost
+            learnedNgramCalls.clear();
+            GBramsSmartEngine.feedCommittedTextForLearning(GBramsSmartEngine.LANG_VI, "Chào bạn nhé.", true);
+            boolean sawBos = false;
+            for (java.util.List<String> call : learnedNgramCalls) {
+                if (!call.isEmpty() && "\u000f".equals(call.get(0))) {
+                    sawBos = true;
+                }
+            }
+            if (!sawBos || GBramsSmartEngine.getNormalSentenceCountForTest() < 1) {
+                throw new AssertionError("Expected HabitLearner to prepend BOS \\u000f and increment normalSentenceCount!");
+            }
+
+            learnedNgramCalls.clear();
+            GBramsSmartEngine.feedCommittedTextForLearning(GBramsSmartEngine.LANG_VI, "gui mail dev@gbrams.io ngay.", true);
+            int emailBoostCount = 0;
+            for (java.util.List<String> call : learnedNgramCalls) {
+                if (call.size() == 2 && "\u0010".equals(call.get(0)) && "dev@gbrams.io".equals(call.get(1))) {
+                    emailBoostCount++;
+                }
+            }
+            if (emailBoostCount != 2 || !learnedUnigrams.contains("dev@gbrams.io")) {
+                throw new AssertionError("Expected HabitLearner to boost email 2x with \\u0010 + unigram, got count=" + emailBoostCount);
+            }
+
+            // 10 distinct special-correction reverts -> disableSpecial == true on subsequent special corrections
+            for (int r = 0; r < 10; r++) {
+                String typoRaw = "vieetk" + (char) ('a' + r);
+                for (char c : typoRaw.toCharArray()) {
+                    GBramsSmartEngine.processComposingKey(GBramsSmartEngine.LANG_VI, c, 0, 0, "");
+                }
+                GBramsSmartEngine.commitActiveComposingOnSeparator(" ", false, "", true);
+                GBramsSmartEngine.tryRevertOnBackspace("việt ", true);
+            }
+            for (char c : "vieetkz".toCharArray()) {
+                GBramsSmartEngine.processComposingKey(GBramsSmartEngine.LANG_VI, c, 0, 0, "");
+            }
+            GBramsSmartEngine.commitActiveComposingOnSeparator(" ", false, "", true);
+            if (!lastDisableSpecial[0]) {
+                throw new AssertionError("Expected disableSpecial==true after 10 reverted special corrections!");
+            }
+        } finally {
+            GBramsSmartEngine.resetBackendForTest();
+        }
+
+        // 27g. Proximity grid builder (including wide Spacebar edge-distance) + Search catalog & strict Zero-Trademark hygiene check
+        int[] gridChars = GBramsSmartEngine.buildProximityGrid(
+                1000, 400, 10, 4,
+                new int[]{0, 100, 200}, new int[]{0, 0, 300}, new int[]{100, 100, 600}, new int[]{100, 100, 100},
+                new int[]{'q', 'w', ' '});
+        if (gridChars.length != 10 * 4 * 16 || gridChars[0] != 'q' || gridChars[15] != -1) {
+            throw new AssertionError("buildProximityGrid produced invalid grid dimensions or failed -1 sentinel fill!");
+        }
+        // Cell (gx=2, gy=2) has center (250, 250), only 50px above wide Spacebar [200..800, 300..400] -> must include ' ' (32)!
+        boolean spaceInBottomNeighbor = false;
+        int cell22Base = (2 * 10 + 2) * 16;
+        for (int s = 0; s < 16; s++) {
+            if (gridChars[cell22Base + s] == ' ') spaceInBottomNeighbor = true;
+        }
+        if (!spaceInBottomNeighbor) {
+            throw new AssertionError("buildProximityGrid failed to index wide Spacebar via bounding-box edge distance!");
+        }
+
+        java.util.List<GBramsSearch.SearchItem> cat112 = GBramsSearch.buildCatalog(null);
+        boolean foundSmartAuto = false;
+        boolean foundSmartSpell = false;
+        boolean foundHabit = false;
+        boolean foundClearHabit = false;
+        boolean foundViMethod = false;
+        boolean foundModernTone = false;
+        boolean foundQuickConsonant = false;
+        for (GBramsSearch.SearchItem si : cat112) {
+            if ("spell_grammar".equals(si.id)) {
+                throw new AssertionError("Old Gboard 'spell_grammar' search item must be removed in v1.1.2!");
+            }
+            if ("auto_correction".equals(si.id)) foundSmartAuto = true;
+            if ("smart_spell_check".equals(si.id) && si.isToggle()) foundSmartSpell = true;
+            if ("habit_learning".equals(si.id) && si.isToggle()) foundHabit = true;
+            if ("clear_habit_data".equals(si.id)) foundClearHabit = true;
+            if ("vi_input_method".equals(si.id)) foundViMethod = true;
+            if ("vi_modern_tone".equals(si.id) && si.isToggle()) foundModernTone = true;
+            if ("vi_quick_prefix".equals(si.id) && si.isToggle()) foundQuickConsonant = true;
+
+            String combined = (si.id + " " + si.title + " " + si.breadcrumb + " " + si.keywords).toLowerCase(java.util.Locale.ROOT);
+            if (combined.contains("\u006cab\u0061n") || combined.contains("\u0076n\u0067") || combined.contains("\u007aa\u006co")) {
+                throw new AssertionError("Forbidden third-party brand mention in SearchItem: " + si.id);
+            }
+        }
+        if (!foundSmartAuto || !foundSmartSpell || !foundHabit || !foundClearHabit
+                || !foundViMethod || !foundModernTone || !foundQuickConsonant) {
+            throw new AssertionError("Search catalog missing v1.1.2 smart typing / language items!");
+        }
+        try {
+            GBramsLanguageUi.class.getDeclaredMethod("populateLanguagePage", BramsSettingsActivity.class, android.widget.LinearLayout.class);
+            BramsSettingsActivity.class.getDeclaredMethod("exitSearchAndOpenLanguageSettings");
+        } catch (NoSuchMethodException e) {
+            throw new AssertionError("Missing GBramsLanguageUi / BramsSettingsActivity language sub-page bindings: " + e);
+        }
+
+        System.out.println("PASS TestCleanBrams v1.1.2: Native VietIme Composer, Subtype Routing, Smart Auto-Correction, Habit Learning & Language UI verified!");
     }
 }

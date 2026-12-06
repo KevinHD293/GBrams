@@ -1,10 +1,15 @@
 package com.bramsgboard.mod;
 
+import android.app.Dialog;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.GradientDrawable;
 import android.provider.Settings;
+import android.util.DisplayMetrics;
 import android.view.Gravity;
 import android.view.View;
+import android.view.Window;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -44,12 +49,12 @@ public final class GBramsTypingUi {
         final TextView langVal = AppleHigUi.addNavigationRow(
                 p, langCard, AppleHigUi.IOS_BLUE, AppleHigUi.ICON_GLOBE,
                 "Ngôn ngữ & Kiểu gõ",
-                null,
+                "Telex · Telex đơn giản · VNI · Tiếng Anh QWERTY",
                 GBramsEnginePrefs.activeLanguageSummary(ctx),
                 new Runnable() {
                     @Override
                     public void run() {
-                        GBramsEnginePrefs.openGboardSubPage(ctx, GBramsEnginePrefs.HEADER_LANGUAGE);
+                        act.openLanguageSettingsSubPage();
                     }
                 });
         AppleHigUi.addNavigationRow(
@@ -66,7 +71,7 @@ public final class GBramsTypingUi {
         AppleHigUi.mountInsetCard(p, host, langCard);
         AppleHigUi.addSectionFooter(
                 p, host,
-                "Hỗ trợ sẵn bộ gõ Tiếng Việt Telex chuẩn (gõ w → ư, uowcs → ước, tự đặt dấu thông minh) cùng hơn 100 ngôn ngữ.");
+                "Tích hợp nhân gõ Tiếng Việt mới (Telex, Telex đơn giản, VNI), tự động sửa lỗi chính tả theo vị trí chạm và học thói quen sử dụng cá nhân.");
 
         // 2. BỐ CỤC & PHÍM PHỤ (100% Unified & Two-Way Synced between Gboard & Brams!)
         AppleHigUi.addSectionHeader(p, host, "Bố cục & Ký hiệu trên phím");
@@ -189,15 +194,53 @@ public final class GBramsTypingUi {
         AppleHigUi.addSectionHeader(p, host, "Gõ thông minh & Cử chỉ");
         LinearLayout smartCard = AppleHigUi.createInsetCard(p);
 
+        LinearLayout autoCorrBox = new LinearLayout(ctx);
+        autoCorrBox.setOrientation(LinearLayout.VERTICAL);
+        autoCorrBox.setPadding(p.px(16f), p.px(12f), p.px(14f), p.px(12f));
+        TextView autoCorrTitle = AppleHigUi.label(ctx, "Tự động sửa từ thông minh", 15f, p.label, 0);
+        autoCorrBox.addView(autoCorrTitle);
+        TextView autoCorrSub = AppleHigUi.label(
+                ctx,
+                "Tự sửa lỗi gõ sai & dấu Tiếng Việt theo ngữ cảnh câu",
+                12.5f,
+                p.secondaryLabel,
+                0);
+        autoCorrSub.setPadding(0, p.px(2f), 0, p.px(8f));
+        autoCorrBox.addView(autoCorrSub);
+        LinearLayout autoCorrSeg = AppleHigUi.createSegmentedControl(
+                p,
+                GBramsSmartEngine.MODE_LABELS_VI,
+                GBramsSmartEngine.getAutoCorrectMode(ctx),
+                new AppleHigUi.SegmentListener() {
+                    @Override
+                    public void onSelect(int index) {
+                        GBramsSmartEngine.setAutoCorrectMode(ctx, index);
+                    }
+                });
+        autoCorrBox.addView(autoCorrSeg, new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP));
+        smartCard.addView(autoCorrBox, new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP));
+
         AppleHigUi.addSwitchRow(
                 p, smartCard, AppleHigUi.IOS_BLUE, AppleHigUi.ICON_MAGIC,
-                "Tự động sửa lỗi",
-                null,
-                GBramsEnginePrefs.getBool(ctx, GBramsEnginePrefs.KEY_AUTO_CORRECTION, true),
+                "Kiểm tra chính tả thông minh",
+                "Giữ nguyên từ tiếng Anh & từ viết tắt khi gõ Tiếng Việt",
+                GBramsSmartEngine.isSmartSpellCheckEnabled(ctx),
                 new AppleHigUi.ToggleListener() {
                     @Override
                     public void onToggle(boolean checked) {
-                        GBramsEnginePrefs.putBool(ctx, GBramsEnginePrefs.KEY_AUTO_CORRECTION, checked);
+                        GBramsSmartEngine.setSmartSpellCheckEnabled(ctx, checked);
+                    }
+                });
+
+        AppleHigUi.addSwitchRow(
+                p, smartCard, AppleHigUi.IOS_PURPLE, AppleHigUi.ICON_SPARKLE,
+                "Học từ & cụm từ theo thói quen",
+                "Tự học cách dùng từ cá nhân & hoàn tác tức thì khi nhấn Xoá",
+                GBramsSmartEngine.isHabitLearningEnabled(ctx),
+                new AppleHigUi.ToggleListener() {
+                    @Override
+                    public void onToggle(boolean checked) {
+                        GBramsSmartEngine.setHabitLearningEnabled(ctx, checked);
                     }
                 });
 
@@ -288,15 +331,16 @@ public final class GBramsTypingUi {
                     }
                 });
 
-        AppleHigUi.addNavigationRow(
-                p, smartCard, AppleHigUi.IOS_BLUE, AppleHigUi.ICON_SLIDERS,
-                "Chính tả, Ngữ pháp & Đề xuất",
-                null,
-                "Chi tiết",
+        final TextView[] clearHabitValRef = new TextView[1];
+        clearHabitValRef[0] = AppleHigUi.addNavigationRow(
+                p, smartCard, AppleHigUi.IOS_RED, AppleHigUi.ICON_BOOK,
+                "Xoá dữ liệu học thói quen",
+                "Đặt lại toàn bộ từ vựng và ngữ cảnh đã học trên thiết bị",
+                "Đặt lại",
                 new Runnable() {
                     @Override
                     public void run() {
-                        GBramsEnginePrefs.openGboardSubPage(ctx, GBramsEnginePrefs.HEADER_CORRECTION);
+                        showClearHabitConfirmDialog(act, clearHabitValRef[0]);
                     }
                 });
 
@@ -507,5 +551,88 @@ public final class GBramsTypingUi {
         lp.topMargin = p.px(8f);
         lp.bottomMargin = p.px(4f);
         host.addView(card, lp);
+    }
+
+    public static void showClearHabitConfirmDialog(final BramsSettingsActivity act, final TextView statusLabel) {
+        if (act == null || act.isFinishing()) return;
+        final AppleHigUi.HigPalette p = act.hig != null ? act.hig : AppleHigUi.HigPalette.fromContext(act);
+        final Dialog dlg = new Dialog(act);
+        dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        dlg.setCanceledOnTouchOutside(true);
+
+        DisplayMetrics dm = act.getResources().getDisplayMetrics();
+        float fontScale = act.getResources().getConfiguration() != null
+                ? act.getResources().getConfiguration().fontScale
+                : 1.0f;
+        int targetW = GBramsUpdater.computePopupWidthPx(dm.widthPixels, p.dp, fontScale);
+
+        LinearLayout card = new LinearLayout(act);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(p.px(20f), p.px(18f), p.px(20f), p.px(16f));
+        GradientDrawable cardBg = new GradientDrawable();
+        cardBg.setCornerRadius(p.dp * 20f);
+        cardBg.setColor(p.dark ? 0xFF1E1E22 : 0xFFFFFFFF);
+        cardBg.setStroke(Math.max(1, Math.round(p.dp * 0.7f)), p.separator);
+        card.setBackground(cardBg);
+
+        TextView title = AppleHigUi.label(act, "Xoá dữ liệu học thói quen?", 17f, p.label, 1);
+        card.addView(title);
+
+        TextView body = AppleHigUi.label(
+                act,
+                "Toàn bộ từ vựng cá nhân và ngữ cảnh câu đã học trên thiết bị sẽ được đặt lại về trạng thái ban đầu.",
+                13.5f, p.secondaryLabel, 0);
+        body.setLineSpacing(p.px(2f), 1.0f);
+        body.setPadding(0, p.px(8f), 0, p.px(16f));
+        card.addView(body);
+
+        LinearLayout btnRow = new LinearLayout(act);
+        btnRow.setOrientation(LinearLayout.HORIZONTAL);
+
+        TextView cancelBtn = AppleHigUi.label(act, "Huỷ", 15f, p.label, 1);
+        cancelBtn.setGravity(Gravity.CENTER);
+        cancelBtn.setPadding(p.px(12f), p.px(11f), p.px(12f), p.px(11f));
+        GradientDrawable cancelBg = new GradientDrawable();
+        cancelBg.setCornerRadius(p.dp * 12f);
+        cancelBg.setColor(p.dark ? 0xFF2C2C30 : 0xFFEFEFF4);
+        cancelBtn.setBackground(cancelBg);
+        cancelBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                dlg.dismiss();
+            }
+        });
+
+        TextView confirmBtn = AppleHigUi.label(act, "Xoá dữ liệu", 15f, 0xFFFFFFFF, 1);
+        confirmBtn.setGravity(Gravity.CENTER);
+        confirmBtn.setPadding(p.px(12f), p.px(11f), p.px(12f), p.px(11f));
+        GradientDrawable confirmBg = new GradientDrawable();
+        confirmBg.setCornerRadius(p.dp * 12f);
+        confirmBg.setColor(AppleHigUi.IOS_RED);
+        confirmBtn.setBackground(confirmBg);
+        confirmBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                GBramsSmartEngine.clearLearnedHabits(act);
+                if (statusLabel != null) {
+                    statusLabel.setText("Đã xoá");
+                }
+                dlg.dismiss();
+            }
+        });
+
+        LinearLayout.LayoutParams lpCancel = new LinearLayout.LayoutParams(0, AppleHigUi.WRAP, 1f);
+        lpCancel.rightMargin = p.px(8f);
+        btnRow.addView(cancelBtn, lpCancel);
+        btnRow.addView(confirmBtn, new LinearLayout.LayoutParams(0, AppleHigUi.WRAP, 1f));
+        card.addView(btnRow, new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP));
+
+        dlg.setContentView(card);
+        Window w = dlg.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(0));
+            w.setLayout(targetW, AppleHigUi.WRAP);
+        }
+        dlg.show();
     }
 }

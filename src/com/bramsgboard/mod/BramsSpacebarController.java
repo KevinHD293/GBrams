@@ -659,9 +659,15 @@ public final class BramsSpacebarController {
                     : GboardSpacebarGestureState.LanguageDirection.PREVIOUS;
             int step = DIRECTION_RESOLVER.resolveStep(navMode, dir, SystemClock.elapsedRealtime(), editorSig);
             if (step == 0) step = rawDirection > 0 ? 1 : -1;
-            return GboardSpacebarLanguageNavigator.switchByStep(ims, step, "gboard".equals(navMode));
+            if (GboardSpacebarLanguageNavigator.switchByStep(ims, step, "gboard".equals(navMode))) {
+                return true;
+            }
+            // Single enabled Gboard subtype -> toggle GBrams's active typing language (Tiếng Việt <-> English) in 0ms!
+            GBramsSmartEngine.toggleActiveTypingLang(ctx);
+            return true;
         } catch (Throwable ignore) {
-            return false;
+            GBramsSmartEngine.toggleActiveTypingLang(ctx);
+            return true;
         }
     }
 

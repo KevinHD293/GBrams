@@ -925,6 +925,20 @@ public class BramsSettingsActivity extends Activity {
         });
     }
 
+    public void openLanguageSettingsSubPage() {
+        openSubPage("Bàn phím", "Ngôn ngữ & Kiểu gõ", new SubPageBuilder() {
+            @Override
+            public void populate(BramsSettingsActivity act, LinearLayout subHost) {
+                GBramsLanguageUi.populateLanguagePage(act, subHost);
+            }
+        });
+    }
+
+    public void exitSearchAndOpenLanguageSettings() {
+        exitSearchAndSwitchTab(3);
+        openLanguageSettingsSubPage();
+    }
+
     private LinearLayout buildBottomTabBar() {
         LinearLayout outer = new LinearLayout(this);
         outer.setOrientation(LinearLayout.VERTICAL);

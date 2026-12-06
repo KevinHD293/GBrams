@@ -28,10 +28,85 @@ import java.lang.ref.WeakReference;
 public final class BramsHook {
     private static boolean sLoggedDrawErr;
     private static volatile WeakReference<InputMethodService> sImsRef;
+    private static volatile WeakReference<View> sLastInputViewRef;
+    private static volatile int sLastTouchX;
+    private static volatile int sLastTouchY;
+    private static final int TOUCH_RING_SIZE = 6;
+    private static final char[] sTouchRingChar = new char[TOUCH_RING_SIZE];
+    private static final int[] sTouchRingX = new int[TOUCH_RING_SIZE];
+    private static final int[] sTouchRingY = new int[TOUCH_RING_SIZE];
+    private static int sTouchRingHead;
     private static volatile Runnable sComposingFinisher;
     private static volatile Runnable sComposingCommitOnlyFinisher;
 
     private BramsHook() {}
+
+    public static int getLastTouchX() {
+        return sLastTouchX;
+    }
+
+    public static int getLastTouchY() {
+        return sLastTouchY;
+    }
+
+    public static synchronized void recordTouchSample(char keyChar, int x, int y) {
+        sLastTouchX = x;
+        sLastTouchY = y;
+        char norm = keyChar != 0 ? Character.toLowerCase(keyChar) : 0;
+        int idx = sTouchRingHead;
+        sTouchRingChar[idx] = norm;
+        sTouchRingX[idx] = x;
+        sTouchRingY[idx] = y;
+        sTouchRingHead = (idx + 1) % TOUCH_RING_SIZE;
+    }
+
+    public static synchronized void resolveTouchForChar(char ch, int[] outXY) {
+        if (outXY == null || outXY.length < 2) return;
+        char target = ch != 0 ? Character.toLowerCase(ch) : 0;
+        if (target != 0) {
+            for (int step = 1; step <= TOUCH_RING_SIZE; step++) {
+                int idx = (sTouchRingHead - step + TOUCH_RING_SIZE) % TOUCH_RING_SIZE;
+                if (sTouchRingChar[idx] == target && (sTouchRingX[idx] > 0 || sTouchRingY[idx] > 0)) {
+                    outXY[0] = sTouchRingX[idx];
+                    outXY[1] = sTouchRingY[idx];
+                    // Consume slot so two identical consecutive letters ("oo", "ee") use their respective taps
+                    sTouchRingChar[idx] = 0;
+                    return;
+                }
+            }
+        }
+        outXY[0] = sLastTouchX;
+        outXY[1] = sLastTouchY;
+    }
+
+    public static synchronized void clearTouchSamplesForTest() {
+        sLastTouchX = 0;
+        sLastTouchY = 0;
+        for (int i = 0; i < TOUCH_RING_SIZE; i++) {
+            sTouchRingChar[i] = 0;
+            sTouchRingX[i] = 0;
+            sTouchRingY[i] = 0;
+        }
+        sTouchRingHead = 0;
+    }
+
+    private static char extractKeyCharQuick(View key) {
+        if (key == null) return 0;
+        Object skd = GBramsEnginePrefs.extractSoftKeyDefFast(key);
+        String payload = GBramsEnginePrefs.extractFirstPressPayloadFast(skd);
+        if (payload != null && payload.length() == 1) {
+            return Character.toLowerCase(payload.charAt(0));
+        }
+        TextView tv = BramsPrefs.findMainText(key);
+        if (tv != null && tv.getText() != null && tv.getText().length() == 1) {
+            return Character.toLowerCase(tv.getText().charAt(0));
+        }
+        return 0;
+    }
+
+    public static View getLastInputView() {
+        return sLastInputViewRef != null ? sLastInputViewRef.get() : null;
+    }
 
     public static void setComposingFinisher(Runnable finisher) {
         sComposingFinisher = finisher;
@@ -73,6 +148,9 @@ public final class BramsHook {
     public static void onInputViewAttached(View inputView) {
         if (inputView == null) return;
         try {
+            if (sLastInputViewRef == null || sLastInputViewRef.get() != inputView) {
+                sLastInputViewRef = new WeakReference<View>(inputView);
+            }
             BramsThemes.registerInputView(inputView);
             if (BramsThemes.isLiquidEngine(inputView.getContext())) {
                 BramsThemes.ensureDetachedForLiquid(inputView);
@@ -84,6 +162,9 @@ public final class BramsHook {
     public static void onInputViewDispatchDrawPre(View inputView, Canvas canvas) {
         if (inputView == null) return;
         try {
+            if (sLastInputViewRef == null || sLastInputViewRef.get() != inputView) {
+                sLastInputViewRef = new WeakReference<View>(inputView);
+            }
             if (BramsThemes.isLiquidEngine(inputView.getContext())) {
                 BramsThemes.ensureDetachedForLiquid(inputView);
                 return;
@@ -124,7 +205,11 @@ public final class BramsHook {
                 int pid = ev.getPointerId(idx);
                 float x = ev.getX(idx);
                 float y = ev.getY(idx);
+                if (sLastInputViewRef == null || sLastInputViewRef.get() != inputView) {
+                    sLastInputViewRef = new WeakReference<View>(inputView);
+                }
                 View key = BramsPrefs.findSoftKeyAt(inputView, x, y);
+                recordTouchSample(extractKeyCharQuick(key), Math.round(x), Math.round(y));
                 if (key != null) {
                     BramsSound.onPointerDown(ctx, pid, key);
                     if (!liquid) {
@@ -264,6 +349,7 @@ public final class BramsHook {
             }
             GBramsPowerController.onImeContextCreated(ctx);
             GBramsEnginePrefs.putBool(ctx, GBramsEnginePrefs.KEY_SCRUB_MOVE, false);
+            GBramsSmartEngine.ensureInitializedAsync(ctx);
             if (BramsThemes.isLiquidEngine(ctx)) {
                 DarkMode.force(ctx);
             } else {

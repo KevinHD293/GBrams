@@ -188,7 +188,25 @@ with zipfile.ZipFile(APK, "r") as z:
             assert sig == 0x04034B50
             data_offset = wi.header_offset + 30 + fn_len + ex_len
             assert data_offset % 4 == 0, f"{wi.filename} data offset {data_offset} not 4-byte aligned!"
-print("   PASS: 231 4-byte aligned WAVs + assets/brams_res.apk verified & stock Gboard theme assets removed.")
+
+        assert "lib/arm64-v8a/libsmart_ime_core.so" in names, "Missing lib/arm64-v8a/libsmart_ime_core.so!"
+        smart_so_info = z.getinfo("lib/arm64-v8a/libsmart_ime_core.so")
+        assert smart_so_info.compress_type == zipfile.ZIP_STORED, "libsmart_ime_core.so must be ZIP_STORED!"
+        raw_fp.seek(smart_so_info.header_offset)
+        so_lhdr = raw_fp.read(30)
+        so_sig, _, _, _, _, _, _, _, _, so_fn_len, so_ex_len = struct.unpack("<IHHHHHIIIHH", so_lhdr)
+        assert so_sig == 0x04034B50
+        so_data_offset = smart_so_info.header_offset + 30 + so_fn_len + so_ex_len
+        assert so_data_offset % 16384 == 0, (
+            f"libsmart_ime_core.so data offset {so_data_offset} is NOT 16KB page aligned!"
+        )
+
+        assert "assets/smart_ime/smart_dict_pack.bin" in names, "Missing assets/smart_ime/smart_dict_pack.bin!"
+        smart_pack_info = z.getinfo("assets/smart_ime/smart_dict_pack.bin")
+        assert smart_pack_info.file_size == 2228234, (
+            f"Unexpected smart_dict_pack.bin size: {smart_pack_info.file_size}"
+        )
+print("   PASS: 231 4-byte aligned WAVs + 16KB-aligned libsmart_ime_core.so + smart_dict_pack.bin + assets/brams_res.apk verified.")
 
 print("7. Checking zero duplicate classes across classes*.dex & joint D8 linkage verification...")
 shutil.rmtree(f"{CLEAN}/verify_dex", ignore_errors=True)
@@ -236,7 +254,7 @@ for req_cls in (
     "Lcom/bramsgboard/mod/AppleHigUi;",
     "Lcom/bramsgboard/mod/GBramsEnginePrefs;",
     "Lcom/bramsgboard/mod/GBramsTypingUi;",
-    "Lcom/bramsgboard/mod/BramsTelex;",
+    "Lcom/bramsgboard/mod/GBramsLanguageUi;",
     "Lcom/bramsgboard/mod/BramsPrefs;",
     "Lcom/bramsgboard/mod/BramsResContext;",
     "Lcom/bramsgboard/mod/BramsCanvasView;",
@@ -254,6 +272,8 @@ for req_cls in (
     "Lcom/bramsgboard/mod/GBramsSearch;",
     "Lcom/bramsgboard/mod/BramsSpacebarController;",
     "Lcom/bramsgboard/mod/GBramsPowerController;",
+    "Lcom/bramsgboard/mod/GBramsSmartEngine;",
+    "Lcom/bramsgboard/smart/SmartNativeBridge;",
     "Lcom/brams/orig/L1/N;",
     "Lcom/brams/orig/L1/K;",
     "Lcom/brams/orig/N1/w;",
@@ -265,6 +285,7 @@ for req_cls in (
     "Lcom/brams/orig/P1/W;",
 ):
     assert req_cls in class_owners, f"Missing {req_cls}!"
+assert "Lcom/bramsgboard/mod/BramsTelex;" not in class_owners, "Legacy BramsTelex must not remain in APK!"
 print(f"   PASS: {len(class_owners)} unique classes across {len(dex_names)} DEX files (0 duplicates, GBramsUpdater + Apple HIG Hub + Dual Engine present).")
 
 shutil.rmtree(f"{CLEAN}/verify_d8", ignore_errors=True)
@@ -281,8 +302,9 @@ run([
     f"{CLEAN}/verify_dex/classes9.dex",
     f"{CLEAN}/verify_dex/classes10.dex",
     f"{CLEAN}/verify_dex/classes11.dex",
+    f"{CLEAN}/verify_dex/classes12.dex",
 ])
-print("   PASS: Official Android D8 joint linkage & register verifier passed across classes.dex + classes2.dex + classes5.dex + classes6.dex + classes9.dex + classes10.dex + classes11.dex with 0 errors.")
+print("   PASS: Official Android D8 joint linkage & register verifier passed across classes.dex + classes2.dex + classes5.dex + classes6.dex + classes9.dex + classes10.dex + classes11.dex + classes12.dex with 0 errors.")
 
 print("8. Checking JADX decompilation of GBramsUpdater, AppleHigUi, BramsSettingsActivity & all hooked classes...")
 shutil.rmtree(f"{CLEAN}/verify_jadx", ignore_errors=True)
@@ -309,7 +331,8 @@ for rel_src, syms in [
     ("com/bramsgboard/mod/BramsCanvasView.java", ("shouldAllowContinuousFrame", "clampContinuousDelayMs", "classifyFrameSchedule", "pauseAndReleaseTransient")),
     ("com/bramsgboard/mod/BramsSound.java", ("shouldReleaseStandbyPool", "onKeyboardDeactivate", "suspendForBackground")),
     ("com/bramsgboard/mod/GBramsPowerController.java", ("isKeyboardOrUiActive", "shouldAllowWorkManagerJob", "shouldAllowSuperpacksJob", "shouldAllowTrainingJob", "shouldSuspendNow", "onApplicationCreate", "onImeWindowShown", "onImeWindowHidden", "interceptWorkManagerJob", "schedulePeriodicSuperpacksJob", "scheduleOneShotSuperpacksJob", "scheduleBlockedTrainingJob")),
-    ("com/bramsgboard/mod/BramsTelex.java", ("processChar", "backspace", "findToneIndex")),
+    ("com/bramsgboard/mod/GBramsSmartEngine.java", ("processComposingKey", "commitActiveComposingOnSeparator", "resolveEffectiveLang", "queryCandidates", "tryRevertOnBackspace", "clearLearnedHabits", "extractPrevContext")),
+    ("com/bramsgboard/mod/GBramsLanguageUi.java", ("populateLanguagePage", "describeViInputMethod")),
     ("defpackage/BramsLatinBridge.java", ("onKeyEvent", "onPostKeyCommitted", "onUnhandledKeyFallback", "onRequestCandidates", "onSelectCandidate", "onKeyboardDeactivated")),
     ("defpackage/GBramsDefaultBridge.java", ("getBoolean", "putBoolean", "getStringInt", "putStringInt")),
 ]:
@@ -367,7 +390,25 @@ for dex_f, single_cls, expected_sym, strict_zero in [
         for hook_m in ("onKeyEvent", "onActivate", "onDeactivate", "onFinishComposing", "onSelectionChanged", "onRequestCandidates", "onSelectCandidate"):
             assert hook_m in code, f"Missing {hook_m} in decompiled LatinIme!"
 
-print("   PASS: JADX decompiled GBramsUpdater + Apple HIG UI + SettingsActivity + all hooked classes cleanly!")
+print("   PASS: JADX decompiled GBramsUpdater + Apple HIG UI + GBramsSmartEngine + SettingsActivity + all hooked classes cleanly!")
+
+# Strict brand-hygiene gate: zero third-party keyboard/vendor brand mentions in classes9.dex sources & CHANGELOG.md
+_forb_words = "|".join(bytes.fromhex(h).decode("ascii") for h in ("6c6162616e", "6c6162616e6b6579", "766e67", "7a616c6f"))
+forbidden_brand_re = re.compile(rf"\b({_forb_words})\b", re.IGNORECASE)
+for dp, _, fns in os.walk(f"{CLEAN}/verify_jadx/sources"):
+    for fn in fns:
+        if fn.endswith(".java"):
+            full_p = os.path.join(dp, fn)
+            txt = open(full_p, "r", encoding="utf-8", errors="ignore").read()
+            m_brand = forbidden_brand_re.search(txt)
+            assert not m_brand, f"Forbidden brand '{m_brand.group(0)}' found in {full_p}!"
+for doc_name in ("CHANGELOG.md", "README.md"):
+    doc_p = os.path.join(CLEAN, doc_name)
+    if os.path.isfile(doc_p):
+        doc_txt = open(doc_p, "r", encoding="utf-8", errors="ignore").read()
+        m_brand = forbidden_brand_re.search(doc_txt)
+        assert not m_brand, f"Forbidden brand '{m_brand.group(0)}' found in {doc_name}!"
+print("   PASS: Brand-hygiene check verified 0 third-party brand mentions across classes9.dex UI/engine & release docs.")
 
 print("9. Checking 100% ART ClassLinker rules (final overrides, final/private access, static/instance & qvt/fdm descriptors)...")
 c10_class_flags = {}
@@ -377,12 +418,15 @@ c10_methods = {}
 
 c10_smali_dir = f"{CLEAN}/verify_dex/c10_smali"
 c11_smali_dir = f"{CLEAN}/verify_dex/c11_smali"
+c12_smali_dir = f"{CLEAN}/verify_dex/c12_smali"
 shutil.rmtree(c10_smali_dir, ignore_errors=True)
 shutil.rmtree(c11_smali_dir, ignore_errors=True)
+shutil.rmtree(c12_smali_dir, ignore_errors=True)
 run(["java", "-cp", f"{TOOLS_DIR}:{APKTOOL_JAR}", "DisassembleDex", f"{CLEAN}/verify_dex/classes10.dex", c10_smali_dir, "29"])
 run(["java", "-cp", f"{TOOLS_DIR}:{APKTOOL_JAR}", "DisassembleDex", f"{CLEAN}/verify_dex/classes11.dex", c11_smali_dir, "29"])
+run(["java", "-cp", f"{TOOLS_DIR}:{APKTOOL_JAR}", "DisassembleDex", f"{CLEAN}/verify_dex/classes12.dex", c12_smali_dir, "29"])
 
-for root_s in (c10_smali_dir, c11_smali_dir, f"{CLEAN}/bsm_c1", f"{CLEAN}/bsm_c6/dev/jason/gboardpatches/extension/spacebargesture"):
+for root_s in (c10_smali_dir, c11_smali_dir, c12_smali_dir, f"{CLEAN}/bsm_c1", f"{CLEAN}/bsm_c6/dev/jason/gboardpatches/extension/spacebargesture"):
     for dp, _, fns in os.walk(root_s):
         for fn in fns:
             if not fn.endswith(".smali"):
@@ -451,7 +495,7 @@ def get_framework_class_info(desc):
 def resolve_target_method(cd, sig):
     cur = cd
     while cur:
-        if cur.startswith(("Lcom/brams/orig/", "Lcom/liquidglass/kb/", "Ldev/jason/gboardpatches/extension/spacebargesture/")) or cur in ("Lqvt;", "Lfdm;"):
+        if cur.startswith(("Lcom/brams/orig/", "Lcom/liquidglass/kb/", "Lcom/bramsgboard/smart/", "Ldev/jason/gboardpatches/extension/spacebargesture/")) or cur in ("Lqvt;", "Lfdm;"):
             if (cur, sig) in c10_methods:
                 return cur, c10_methods[(cur, sig)]
             cur = c10_supers.get(cur)
@@ -471,7 +515,7 @@ c9_smali_dir = f"{CLEAN}/verify_dex/c9_smali"
 shutil.rmtree(c9_smali_dir, ignore_errors=True)
 run(["java", "-cp", f"{TOOLS_DIR}:{APKTOOL_JAR}", "DisassembleDex", f"{CLEAN}/verify_dex/classes9.dex", c9_smali_dir, "29"])
 
-insn_ref_re = re.compile(r"^(invoke-\w+|[is](?:get|put)(?:-\w+)?)\s+\{[^}]*\},\s*(Lcom/brams/orig/[^->]+|Lcom/liquidglass/kb/(?!LiquidBridge[;$])[^->]+|Ldev/jason/gboardpatches/extension/spacebargesture/[^->]+|Lqvt;|Lfdm;)->(\S+)")
+insn_ref_re = re.compile(r"^(invoke-\w+|[is](?:get|put)(?:-\w+)?)\s+\{[^}]*\},\s*(Lcom/brams/orig/[^->]+|Lcom/liquidglass/kb/(?!LiquidBridge[;$])[^->]+|Lcom/bramsgboard/smart/[^->]+|Ldev/jason/gboardpatches/extension/spacebargesture/[^->]+|Lqvt;|Lfdm;)->(\S+)")
 
 checked_overrides = 0
 checked_insns = 0
@@ -522,7 +566,7 @@ for dp, _, fns in os.walk(c9_smali_dir):
                     else:
                         cur = target_cls
                         fflags = None
-                        while cur and (cur.startswith(("Lcom/brams/orig/", "Lcom/liquidglass/kb/", "Ldev/jason/gboardpatches/extension/spacebargesture/")) or cur in ("Lqvt;", "Lfdm;")):
+                        while cur and (cur.startswith(("Lcom/brams/orig/", "Lcom/liquidglass/kb/", "Lcom/bramsgboard/smart/", "Ldev/jason/gboardpatches/extension/spacebargesture/")) or cur in ("Lqvt;", "Lfdm;")):
                             if (cur, member) in c10_fields:
                                 fflags = c10_fields[(cur, member)]
                                 break
@@ -539,6 +583,53 @@ for dp, _, fns in os.walk(c9_smali_dir):
                                 f"ART IllegalAccessError: {op} writes to final field {target_cls}->{member} in {c9_desc}!"
                             )
 
-print(f"   PASS: Verified {checked_overrides} virtual overrides & {checked_insns} bytecode refs in classes9.dex -> classes10/11.dex/qvt/fdm/android.jar (0 ART linkage errors).")
+print(f"   PASS: Verified {checked_overrides} virtual overrides & {checked_insns} bytecode refs in classes9.dex -> classes10/11/12.dex/qvt/fdm/android.jar (0 ART linkage errors).")
+
+# Verify all 13 JNI target classes & critical instance/static native flags in classes12.dex
+def find_c12_cls(simple_suffix: str) -> str:
+    matches = [k for k in c10_class_flags if k.endswith(simple_suffix)]
+    assert len(matches) == 1, f"Expected 1 JNI class ending with {simple_suffix}, got {matches}!"
+    return matches[0]
+
+
+bin_dict_cls = find_c12_cls("/BinaryDictionary;")
+for req_jni_suffix in (
+    "/BinaryDictionaryUtils;",
+    "/DicTraverseSession;",
+    "Lcom/android/inputmethod/keyboard/ProximityInfo;",
+    "/EmojiMapper;",
+    "/StickerMapper;",
+    "/BlacklistMapper;",
+    "/TeencodeMapper;",
+    "/LocationMapper;",
+    "Lcom/android/inputmethod/keyboard/internal/GestureDetector;",
+    "/KeyCorrection;",
+    "/VietIme;",
+    "/VietImeOptions;",
+):
+    find_c12_cls(req_jni_suffix)
+viet_ime_cls = find_c12_cls("/VietIme;")
+viet_opt_cls = find_c12_cls("/VietImeOptions;")
+for inst_nat in ("closeNative(J)V", "destroyAutoCorrectionNative(J)V"):
+    mf = c10_methods.get((bin_dict_cls, inst_nat), set())
+    assert "native" in mf and "static" not in mf, f"BinaryDictionary->{inst_nat} must be instance native, got {mf}!"
+for stat_nat in (
+    "openNativeWithPrefixDict(Ljava/lang/String;JJJJJJJJZ)J",
+    "createAutoCorrectionNative(J[I[I[I[I[II[IIIIIIII[I[[I[I[F)J",
+):
+    mf = c10_methods.get((bin_dict_cls, stat_nat), set())
+    assert "native" in mf and "static" in mf, f"BinaryDictionary->{stat_nat} must be static native, got {mf}!"
+for viet_cls, viet_nat in (
+    (viet_opt_cls, "initIDs()V"),
+    (viet_ime_cls, "process(I)I"),
+    (viet_ime_cls, "processBackspace()I"),
+    (viet_ime_cls, "didRestoreKeyStrokes()Z"),
+    (viet_ime_cls, "setOptions(" + viet_opt_cls + ")V"),
+):
+    mf = c10_methods.get((viet_cls, viet_nat), set())
+    assert "native" in mf and "static" in mf, f"{viet_cls}->{viet_nat} must be static native, got {mf}!"
+gd_init_flags = c10_methods.get(("Lcom/android/inputmethod/keyboard/internal/GestureDetector;", "initNative(Landroid/content/res/AssetManager;I)I"), set())
+assert "native" in gd_init_flags and "static" not in gd_init_flags, f"GestureDetector->initNative must be instance native, got {gd_init_flags}!"
+print("   PASS: Verified all 13 JNI classes (incl. VietIme & VietImeOptions) & static/instance native flags in classes12.dex.")
 
 print("\nALL 9 VERIFICATION GATES PASSED 100%!")

@@ -2383,7 +2383,7 @@ public final class BramsThemes {
                     action = x0.l;
                     bramsLabel = "";
                     bramsHint = null;
-                    bv.setSpaceLabel(mainText);
+                    bv.setSpaceLabel(GBramsSmartEngine.resolveDisplaySpacebarLabel(skv.getContext(), mainText));
                     slot = "space";
                 } else if ("shift".equals(kind)) {
                     action = x0.i;

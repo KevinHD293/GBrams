@@ -23,4 +23,5 @@ verify_jadx/
 tools/apktool.jar
 send_clean_telegram.py
 build_brams_core.py
+build_smart_ime_core.py
 generate_themes.py

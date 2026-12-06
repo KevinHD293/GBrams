@@ -148,6 +148,19 @@ def ensure_base_apk_and_prebuilts():
             open(c11_out, "wb").write(lzf.read("classes6.dex"))
     assert os.path.isfile(c11_out), "Missing verbatim LiquidGboard 18.6.3 classes11.dex!"
 
+    c12_out = os.path.join(CLEAN, "out_dex", "classes12.dex")
+    c12_prebuilt = os.path.join(CLEAN, "prebuilt", "classes12.dex")
+    smart_so = os.path.join(CLEAN, "prebuilt", "smart_ime", "libsmart_ime_core.so")
+    smart_pack = os.path.join(CLEAN, "prebuilt", "smart_ime", "smart_dict_pack.bin")
+    smart_stub = os.path.join(CLEAN, "smart_stubs", "com", "bramsgboard", "smart", "SmartNativeBridge.java")
+    if os.path.isfile(c12_prebuilt):
+        shutil.copy2(c12_prebuilt, c12_out)
+    if not (os.path.isfile(c12_out) and os.path.isfile(smart_stub)):
+        run(["python3", os.path.join(CLEAN, "build_smart_ime_core.py")])
+    assert os.path.isfile(c12_out) and os.path.isfile(smart_so) and os.path.isfile(smart_pack), (
+        "Missing prebuilt smart_ime native core / dict pack / classes12.dex!"
+    )
+
 
 def sync_version_constant_in_source():
     hig_path = os.path.join(CLEAN, "src", "com", "bramsgboard", "mod", "AppleHigUi.java")
@@ -219,6 +232,7 @@ def main():
         collect_files(os.path.join(CLEAN, "brams_stubs"), ".java")
         + collect_files(os.path.join(CLEAN, "gboard_stubs"), ".java")
         + collect_files(os.path.join(CLEAN, "liquid_stubs"), ".java")
+        + collect_files(os.path.join(CLEAN, "smart_stubs"), ".java")
     )
     run([
         "javac", "-source", "8", "-target", "8",
@@ -358,11 +372,27 @@ def main():
                     raw = zin.read(fn)
             zout.writestr(ni, raw)
 
-        for dex_name in ("classes9.dex", "classes10.dex", "classes11.dex"):
+        for dex_name in ("classes9.dex", "classes10.dex", "classes11.dex", "classes12.dex"):
             ni_dex = zipfile.ZipInfo(dex_name)
             ni_dex.date_time = (2026, 1, 1, 0, 0, 0)
             ni_dex.compress_type = zipfile.ZIP_DEFLATED
             zout.writestr(ni_dex, open(os.path.join(CLEAN, "out_dex", dex_name), "rb").read())
+
+        ni_smart_so = zipfile.ZipInfo("lib/arm64-v8a/libsmart_ime_core.so")
+        ni_smart_so.date_time = (2026, 1, 1, 0, 0, 0)
+        ni_smart_so.compress_type = zipfile.ZIP_STORED
+        zout.writestr(
+            ni_smart_so,
+            open(os.path.join(CLEAN, "prebuilt", "smart_ime", "libsmart_ime_core.so"), "rb").read(),
+        )
+
+        ni_smart_pack = zipfile.ZipInfo("assets/smart_ime/smart_dict_pack.bin")
+        ni_smart_pack.date_time = (2026, 1, 1, 0, 0, 0)
+        ni_smart_pack.compress_type = zipfile.ZIP_DEFLATED
+        zout.writestr(
+            ni_smart_pack,
+            open(os.path.join(CLEAN, "prebuilt", "smart_ime", "smart_dict_pack.bin"), "rb").read(),
+        )
 
         ni_res = zipfile.ZipInfo("assets/brams_res.apk")
         ni_res.date_time = (2026, 1, 1, 0, 0, 0)

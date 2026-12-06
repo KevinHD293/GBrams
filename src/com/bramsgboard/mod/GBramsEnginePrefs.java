@@ -442,20 +442,27 @@ public final class GBramsEnginePrefs {
     }
 
     public static String activeLanguageSummary(Context ctx) {
-        if (ctx == null) return "Tiếng Việt (Telex)";
+        return GBramsSmartEngine.activeLanguageSummary(ctx);
+    }
+
+    public static int countEnabledGboardSubtypes(Context ctx) {
+        if (ctx == null) return 1;
         try {
             InputMethodManager imm = (InputMethodManager) ctx.getSystemService(Context.INPUT_METHOD_SERVICE);
-            if (imm != null) {
-                InputMethodSubtype sub = imm.getCurrentInputMethodSubtype();
-                if (sub != null) {
-                    CharSequence dn = sub.getDisplayName(ctx, ctx.getPackageName(), ctx.getApplicationInfo());
-                    if (dn != null && dn.length() > 0) {
-                        return dn.toString();
+            if (imm == null) return 1;
+            String pkg = ctx.getPackageName();
+            List<InputMethodInfo> imis = imm.getEnabledInputMethodList();
+            if (imis != null) {
+                for (int i = 0; i < imis.size(); i++) {
+                    InputMethodInfo imi = imis.get(i);
+                    if (pkg.equals(imi.getPackageName())) {
+                        List<InputMethodSubtype> subs = imm.getEnabledInputMethodSubtypeList(imi, true);
+                        return subs != null ? Math.max(1, subs.size()) : 1;
                     }
                 }
             }
         } catch (Throwable ignore) {}
-        return "Tiếng Việt (Telex)";
+        return 1;
     }
 
     public static void openGboardSubPage(Context ctx, int headerResId) {
