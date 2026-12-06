@@ -181,8 +181,8 @@ public final class TestCleanBrams {
                 + "and all v1.0.1 crash-fix & battery-saving invariants verified!");
 
         // 8. Verify v1.0.2 Apple HIG Design System, Unified 4-Tab Architecture & Zero-Overlap State Sync!
-        if (!"1.1.5".equals(AppleHigUi.GBRAMS_VERSION)) {
-            throw new AssertionError("Expected GBRAMS_VERSION 1.1.5, got " + AppleHigUi.GBRAMS_VERSION);
+        if (!"1.1.6".equals(AppleHigUi.GBRAMS_VERSION)) {
+            throw new AssertionError("Expected GBRAMS_VERSION 1.1.6, got " + AppleHigUi.GBRAMS_VERSION);
         }
         AppleHigUi.HigPalette lightHig = AppleHigUi.HigPalette.forColors(false, 1.0f);
         AppleHigUi.HigPalette darkHig = AppleHigUi.HigPalette.forColors(true, 1.0f);
@@ -758,8 +758,8 @@ public final class TestCleanBrams {
         System.out.println("PASS TestCleanBrams v1.0.4: Brams Bare-Switch Entrance Animation, Android 13-16 SubPage Back Navigation, Vietnamese Function Search, and Verbatim Brams Spacebar Swipe & 2D Hold-Trackpad verified!");
 
         // 20. Verify v1.0.5+ Release — Version 1.0.9, Liquid Anti-Flicker Guards & Large-Font Update Popup Layout:
-        if (!"1.1.5".equals(AppleHigUi.GBRAMS_VERSION)) {
-            throw new AssertionError("Expected AppleHigUi.GBRAMS_VERSION == '1.1.5', got '" + AppleHigUi.GBRAMS_VERSION + "'");
+        if (!"1.1.6".equals(AppleHigUi.GBRAMS_VERSION)) {
+            throw new AssertionError("Expected AppleHigUi.GBRAMS_VERSION == '1.1.6', got '" + AppleHigUi.GBRAMS_VERSION + "'");
         }
 
         // 20a. Liquid anti-flicker guards:
@@ -2506,5 +2506,43 @@ public final class TestCleanBrams {
         }
 
         System.out.println("PASS TestCleanBrams v1.1.5: Numeric Keypad Labels, Multi-Language Globe Key, Vietnamese Method Picker, Liquid RGB Lighting & Full Backup/Restore verified!");
+
+        // 31. Verify v1.1.6 Fix — Raised Keyboard Bottom Gap Matches Active Keyboard Theme:
+        if (BramsThemes.ID_KEYBOARD_AREA != 0x7f0b05c5 || BramsThemes.ID_BOTTOM_FRAME != 0x7f0b05c9) {
+            throw new AssertionError("BramsThemes docked keyboard area / bottom frame resource IDs mismatch!");
+        }
+        if (!BramsThemes.isDockedKeyboardAreaTag(".keyboard-base-area.keyboard-outline")
+                || BramsThemes.isDockedKeyboardAreaTag(".keyboard-base-area")
+                || BramsThemes.isDockedKeyboardAreaTag(null)) {
+            throw new AssertionError("BramsThemes.isDockedKeyboardAreaTag failed docked vs floating tag classification!");
+        }
+        // Standard docked keyboard (bottom offset = 0dp):
+        if (!BramsThemes.shouldExtendChassisToInputBottom(952, 1000, 48, 3.0f, true, 952, 0)
+                // Raised docked keyboard dragged upward by 60dp (bottomFrame = 180px, maxB = 772 < 1000 - 48 - 84):
+                || !BramsThemes.shouldExtendChassisToInputBottom(772, 1000, 48, 3.0f, true, 952, 180)
+                // Live-dragging docked keyboard upward via translation before bottomFrame commit:
+                || !BramsThemes.shouldExtendChassisToInputBottom(720, 1000, 48, 3.0f, true, 720, 0)
+                // Raised keyboard via bottomFrame height even without tag:
+                || !BramsThemes.shouldExtendChassisToInputBottom(772, 1000, 48, 3.0f, false, Integer.MIN_VALUE, 180)
+                // Raised keyboard via baseArea paddingBottom reaching InputView bottom:
+                || !BramsThemes.shouldExtendChassisToInputBottom(772, 1000, 48, 3.0f, false, 952, 0)
+                // True floating keyboard positioned high above bottom must NOT fill screen below it:
+                || BramsThemes.shouldExtendChassisToInputBottom(600, 1000, 0, 3.0f, false, 600, 0)) {
+            throw new AssertionError("BramsThemes.shouldExtendChassisToInputBottom failed raised vs floating bounds gate!");
+        }
+        String[] allModes116 = new String[]{"light", "dark", "amoled"};
+        for (int ti = 0; ti < BramsThemeCatalog.COUNT; ti++) {
+            String tid = BramsThemeCatalog.IDS[ti];
+            for (String tm : allModes116) {
+                com.brams.orig.L1.q0 tPal = BramsThemes.resolvePalettePure(tid, tm, !"light".equals(tm));
+                int expectedBase = BramsThemes.resolveChassisBaseColor(tPal, tm);
+                int navCol = BramsThemes.resolveImeNavigationBarColor(tPal, tm);
+                if (navCol != expectedBase || ((navCol >>> 24) & 0xFF) != 0xFF) {
+                    throw new AssertionError("Bottom gap / IME nav bar color mismatch on " + tid + "/" + tm
+                            + ": expected " + Integer.toHexString(expectedBase) + " got " + Integer.toHexString(navCol));
+                }
+            }
+        }
+        System.out.println("PASS TestCleanBrams v1.1.6: Raised Keyboard Bottom Gap & IME Navigation Bar Theme Color Parity verified!");
     }
 }

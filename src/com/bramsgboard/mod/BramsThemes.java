@@ -104,6 +104,8 @@ public final class BramsThemes {
     public static final int IC_K_SEARCH = 0x7f0800b7;
 
     // Clean Gboard view & theme resource IDs
+    public static final int ID_KEYBOARD_AREA = 0x7f0b05c5;
+    public static final int ID_BOTTOM_FRAME = 0x7f0b05c9;
     public static final int ID_TOP_HEADER_HOLDER = 0x7f0b02ce;
     public static final int ID_HEADER_HOLDER = 0x7f0b05ea;
     public static final int ID_BODY_HOLDER = 0x7f0b05c8;
@@ -1352,6 +1354,10 @@ public final class BramsThemes {
         return compositeOverOpaque(fallback, pal.b);
     }
 
+    public static int resolveImeNavigationBarColor(q0 pal, String modeStr) {
+        return resolveChassisBaseColor(pal, modeStr);
+    }
+
     public static int resolveHeaderBackdropColor(q0 pal, String modeStr) {
         int base = resolveChassisBaseColor(pal, modeStr);
         if (pal == null || pal.Q == null) return base;
@@ -1855,21 +1861,44 @@ public final class BramsThemes {
         Object tag = iv.getTag(TAG_HOLDERS_CACHE);
         if (tag instanceof View[]) {
             View[] cached = (View[]) tag;
-            if (cached.length == 3
-                    && cached[0] != null && cached[0].getParent() != null
-                    && cached[1] != null && cached[1].getParent() != null
-                    && cached[2] != null && cached[2].getParent() != null) {
+            if (cached.length == 5
+                    && cached[0] != null && cached[0].isAttachedToWindow()
+                    && cached[1] != null && cached[1].isAttachedToWindow()
+                    && cached[2] != null && cached[2].isAttachedToWindow()
+                    && (cached[3] == null || cached[3].getParent() != null)) {
                 return cached;
             }
         }
         View topHdr = iv.findViewById(ID_TOP_HEADER_HOLDER);
         View hdr = iv.findViewById(ID_HEADER_HOLDER);
         View body = iv.findViewById(ID_BODY_HOLDER);
-        View[] resolved = new View[]{topHdr, hdr, body};
+        View baseArea = iv.findViewById(ID_KEYBOARD_AREA);
+        View bottomFrame = iv.findViewById(ID_BOTTOM_FRAME);
+        View[] resolved = new View[]{topHdr, hdr, body, baseArea, bottomFrame};
         if (topHdr != null && hdr != null && body != null) {
             iv.setTag(TAG_HOLDERS_CACHE, resolved);
         }
         return resolved;
+    }
+
+    public static boolean isDockedKeyboardAreaTag(Object tagObj) {
+        if (!(tagObj instanceof CharSequence)) return false;
+        return tagObj.toString().contains("keyboard-outline");
+    }
+
+    public static boolean shouldExtendChassisToInputBottom(
+            int maxB,
+            int inputHeight,
+            int inputPaddingBottom,
+            float dp,
+            boolean hasDockedOutlineTag,
+            int baseAreaBottom,
+            int bottomFrameHeight) {
+        int snapThreshold = inputHeight - inputPaddingBottom - Math.round(28f * dp);
+        return maxB >= snapThreshold
+                || hasDockedOutlineTag
+                || bottomFrameHeight > 0
+                || baseAreaBottom >= snapThreshold;
     }
 
     public static boolean computeChassisBounds(View inputView, RectF out, float[] hdrBotOut) {
@@ -1920,7 +1949,27 @@ public final class BramsThemes {
             sKeyboardTopHint = minT;
         }
 
-        if (maxB >= h - iv.getPaddingBottom() - Math.round(28f * dp)) {
+        View dockedBaseArea = holders.length > 3 ? holders[3] : null;
+        View bottomFrame = holders.length > 4 ? holders[4] : null;
+        boolean hasDockedOutlineTag = false;
+        int baseAreaBottom = Integer.MIN_VALUE;
+        if (dockedBaseArea != null && dockedBaseArea.getVisibility() == View.VISIBLE && dockedBaseArea.getHeight() > 0) {
+            hasDockedOutlineTag = isDockedKeyboardAreaTag(dockedBaseArea.getTag());
+            tmpRect.set(0, 0, dockedBaseArea.getWidth(), dockedBaseArea.getHeight());
+            iv.offsetDescendantRectToMyCoords(dockedBaseArea, tmpRect);
+            baseAreaBottom = tmpRect.bottom;
+        }
+        int bottomFrameHeight = 0;
+        if (bottomFrame != null && bottomFrame.getVisibility() != View.GONE) {
+            bottomFrameHeight = bottomFrame.getHeight();
+            ViewGroup.LayoutParams lp = bottomFrame.getLayoutParams();
+            if (lp != null && lp.height > bottomFrameHeight) {
+                bottomFrameHeight = lp.height;
+            }
+        }
+
+        if (shouldExtendChassisToInputBottom(
+                maxB, h, iv.getPaddingBottom(), dp, hasDockedOutlineTag, baseAreaBottom, bottomFrameHeight)) {
             maxB = h;
             if (minL <= Math.round(10f * dp) && maxR >= w - Math.round(10f * dp)) {
                 minL = 0;
@@ -2085,11 +2134,18 @@ public final class BramsThemes {
             syncGraphicIconSuppression(sCachedSoftKeys, suppressIcons);
         }
 
-        int save = canvas.save();
-        canvas.clipRect(tmpChassis.left, tmpChassis.top, tmpChassis.right, tmpChassis.bottom);
-        canvas.translate(chL, chT);
         synchronized (BRAMS_RENDER_LOCK) {
             int baseCol = resolveChassisBaseColor(pal, sThemeMode);
+            if (tmpChassis.bottom >= iv.getHeight() - 1f
+                    && (chL > 0.5f || tmpChassis.right < iv.getWidth() - 0.5f)) {
+                hdrStripPaint.setStyle(Paint.Style.FILL);
+                hdrStripPaint.setShader(null);
+                hdrStripPaint.setColor(baseCol);
+                canvas.drawRect(0f, chT, iv.getWidth(), iv.getHeight(), hdrStripPaint);
+            }
+            int save = canvas.save();
+            canvas.clipRect(tmpChassis.left, tmpChassis.top, tmpChassis.right, tmpChassis.bottom);
+            canvas.translate(chL, chT);
             float topR = sTopRadiusDp * dp;
             hdrStripPaint.setStyle(Paint.Style.FILL);
             hdrStripPaint.setShader(null);
@@ -2128,8 +2184,8 @@ public final class BramsThemes {
                 hdrStripPaint.setColor(blendOpaque(0.12f, hdrCol, legCol));
                 canvas.drawRect(8f * dp, hdrH - 0.5f * dp, cw - 8f * dp, hdrH + 0.5f * dp, hdrStripPaint);
             }
+            canvas.restoreToCount(save);
         }
-        canvas.restoreToCount(save);
 
         syncImeNavigationBar(iv, pal);
     }
@@ -3411,20 +3467,22 @@ public final class BramsThemes {
 
     private static void syncImeNavigationBar(View inputView, q0 pal) {
         try {
-            int navCol = "amoled".equals(sThemeMode) ? 0xFF000000 : (pal.b | 0xFF000000);
+            int navCol = resolveImeNavigationBarColor(pal, sThemeMode);
             View root = inputView.getRootView();
-            View prevRoot = sLastNavRootRef != null ? sLastNavRootRef.get() : null;
-            if (navCol == sLastNavColor && root == prevRoot) return;
             if (root instanceof ViewGroup && root != inputView) {
                 paintNavBarFrame((ViewGroup) root, navCol, 0);
             }
-            sLastNavRootRef = root != null ? new WeakReference<View>(root) : null;
-            if (navCol == sLastNavColor) return;
             Window win = BramsPrefs.findImeWindow(inputView);
             if (win != null) {
+                View prevRoot = sLastNavRootRef != null ? sLastNavRootRef.get() : null;
+                boolean winMismatch = (Build.VERSION.SDK_INT >= 21) && (win.getNavigationBarColor() != navCol);
+                if (navCol == sLastNavColor && root == prevRoot && !winMismatch) return;
                 win.setNavigationBarColor(navCol);
                 if (Build.VERSION.SDK_INT >= 29) {
                     win.setNavigationBarContrastEnforced(false);
+                }
+                if (Build.VERSION.SDK_INT >= 28) {
+                    win.setNavigationBarDividerColor(0);
                 }
                 View decor = win.getDecorView();
                 if (decor != null && Build.VERSION.SDK_INT >= 26) {
@@ -3437,6 +3495,7 @@ public final class BramsThemes {
                     decor.setSystemUiVisibility(vis);
                 }
                 sLastNavColor = navCol;
+                sLastNavRootRef = root != null ? new WeakReference<View>(root) : null;
             }
         } catch (Throwable ignore) {}
     }
