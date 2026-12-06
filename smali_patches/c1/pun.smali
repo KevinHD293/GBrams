@@ -2142,7 +2142,7 @@
 
     move-result v0
 
-    if-eqz v0, :cond_32
+    if-nez v0, :cond_32
 
     .line 1
     iget-boolean v0, p0, Lpun;->e:Z

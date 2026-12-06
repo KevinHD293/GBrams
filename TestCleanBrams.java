@@ -308,8 +308,8 @@ public final class TestCleanBrams {
                 + "and all v1.0.1 crash-fix & battery-saving invariants verified!");
 
         // 8. Verify v1.0.2 Apple HIG Design System, Unified 4-Tab Architecture & Zero-Overlap State Sync!
-        if (!"1.0.9".equals(AppleHigUi.GBRAMS_VERSION)) {
-            throw new AssertionError("Expected GBRAMS_VERSION 1.0.9, got " + AppleHigUi.GBRAMS_VERSION);
+        if (!"1.1.0".equals(AppleHigUi.GBRAMS_VERSION)) {
+            throw new AssertionError("Expected GBRAMS_VERSION 1.1.0, got " + AppleHigUi.GBRAMS_VERSION);
         }
         AppleHigUi.HigPalette lightHig = AppleHigUi.HigPalette.forColors(false, 1.0f);
         AppleHigUi.HigPalette darkHig = AppleHigUi.HigPalette.forColors(true, 1.0f);
@@ -885,8 +885,8 @@ public final class TestCleanBrams {
         System.out.println("PASS TestCleanBrams v1.0.4: Brams Bare-Switch Entrance Animation, Android 13-16 SubPage Back Navigation, Vietnamese Function Search, and Verbatim Brams Spacebar Swipe & 2D Hold-Trackpad verified!");
 
         // 20. Verify v1.0.5+ Release — Version 1.0.9, Liquid Anti-Flicker Guards & Large-Font Update Popup Layout:
-        if (!"1.0.9".equals(AppleHigUi.GBRAMS_VERSION)) {
-            throw new AssertionError("Expected AppleHigUi.GBRAMS_VERSION == '1.0.9', got '" + AppleHigUi.GBRAMS_VERSION + "'");
+        if (!"1.1.0".equals(AppleHigUi.GBRAMS_VERSION)) {
+            throw new AssertionError("Expected AppleHigUi.GBRAMS_VERSION == '1.1.0', got '" + AppleHigUi.GBRAMS_VERSION + "'");
         }
 
         // 20a. Liquid anti-flicker guards:
@@ -1392,5 +1392,204 @@ public final class TestCleanBrams {
         }
 
         System.out.println("PASS TestCleanBrams v1.0.9: 100% Opaque Live Translate Frame, Direct EditTextOnKeyboard Box Styling, and Full Header Backdrop Sync verified!");
+
+        // 25. Verify v1.1.0 Performance, Smali Sound Interception, Multi-Thumb Rollover & Exhaustive Telex Accuracy:
+        // 25a. Canonical uwow, open -uơ, toned oo, free-order circumflex, free-order d->đ, and English/URL phonotactic auto-restore:
+        String[][] v110TelexCases = new String[][]{
+            // Canonical full Telex uwow (u-w-o-w)
+            {"nuwowcs", "nước"},
+            {"dduwowcj", "được"},
+            {"thuwowng", "thương"},
+            {"nguwowif", "người"},
+            {"truwowngf", "trường"},
+            {"giuwowngf", "giường"},
+            {"huwowu", "hươu"},
+            {"ruwowuj", "rượu"},
+            {"uwowcs", "ước"},
+            {"uwow", "ươ"},
+            {"uoww", "uow"},
+            // Open -uơ syllables (thuở, huơ, khuơ) vs closed/triphthong -ươ-
+            {"thuowr", "thuở"},
+            {"thuorw", "thuở"},
+            {"huow", "huơ"},
+            {"khuow", "khuơ"},
+            {"huowu", "hươu"},
+            {"thuowng", "thương"},
+            // Toned double-oo Vietnamese words (moóc, soóc, goòng, boóng)
+            {"mooocs", "moóc"},
+            {"mooosc", "moóc"},
+            {"sooocs", "soóc"},
+            {"gooongf", "goòng"},
+            {"booongs", "boóng"},
+            // Delayed / free-order circumflex (aa->â, ee->ê, oo->ô) & modifier switching
+            {"quaya", "quây"},
+            {"quayar", "quẩy"},
+            {"giayas", "giấy"},
+            {"khuayas", "khuấy"},
+            {"daya", "dây"},
+            {"daua", "dâu"},
+            {"auas", "ấu"},
+            {"toio", "tôi"},
+            {"cuoios", "cuối"},
+            {"yeue", "yêu"},
+            {"nhieuef", "nhiều"},
+            {"gieue", "giêu"},
+            {"tienges", "tiếng"},
+            {"tiengse", "tiếng"},
+            {"vietej", "việt"},
+            {"vietje", "việt"},
+            {"quyenes", "quyến"},
+            {"quocos", "quốc"},
+            {"muonos", "muốn"},
+            {"khongo", "không"},
+            {"tawna", "tân"},
+            {"xuawan", "xuân"},
+            // Free-order trailing 'd' -> 'đ' + Vietnamese chat shorthand + English 'dad'/'did'/'darkd' safety
+            {"dangd", "đang"},
+            {"dend", "đen"},
+            {"daud", "đau"},
+            {"duocdwj", "được"},
+            {"ddc", "đc"},
+            {"ddk", "đk"},
+            {"ddt", "đt"},
+            {"dad", "dad"},
+            {"did", "did"},
+            {"darkd", "darkd"},
+            // Mixed English / URL / brand phonotactic auto-restore & Auto-Cap W+w escape
+            {"wifi", "wifi"},
+            {"Wwifi", "Wifi"},
+            {"Wweb", "Web"},
+            {"what", "what"},
+            {"when", "when"},
+            {"where", "where"},
+            {"web", "web"},
+            {"win", "win"},
+            {"with", "with"},
+            {"want", "want"},
+            {"wait", "wait"},
+            {"way", "way"},
+            {"work", "work"},
+            {"word", "word"},
+            {"text", "text"},
+            {"next", "next"},
+            {"left", "left"},
+            {"soft", "soft"},
+            {"gift", "gift"},
+            {"part", "part"},
+            {"sort", "sort"},
+            {"chart", "chart"},
+            {"march", "march"},
+            {"search", "search"},
+            {"heart", "heart"},
+            {"learn", "learn"},
+            {"your", "your"},
+            {"tour", "tour"},
+            {"house", "house"},
+            {"samsung", "samsung"},
+            {"google", "google"},
+            {"discord", "discord"},
+            {"book", "book"},
+            {"good", "good"},
+            {"cool", "cool"},
+            {"mark", "mark"},
+            {"card", "card"},
+            {"girl", "girl"}
+        };
+        for (String[] tc : v110TelexCases) {
+            String got = BramsTelex.typeWord(tc[0]);
+            if (!tc[1].equals(got)) {
+                throw new AssertionError("v1.1.0 Telex failed for '" + tc[0] + "': expected '" + tc[1] + "', got '" + got + "'");
+            }
+        }
+
+        // 25b. Backspace accuracy on 'quá', escaped words ('tass'), raw candidate sync ('tieengs'), and >64-char tokens:
+        BramsTelex btQu = new BramsTelex();
+        for (char c : "quas".toCharArray()) btQu.processChar(c);
+        if (!"quá".equals(btQu.getComposedText())) {
+            throw new AssertionError("Expected quá, got " + btQu.getComposedText());
+        }
+        btQu.backspace();
+        if (!"qu".equals(btQu.getComposedText())) {
+            throw new AssertionError("Backspace after 'quá' must clear tone to 'qu' (never 'qú'), got " + btQu.getComposedText());
+        }
+
+        BramsTelex btEsc = new BramsTelex();
+        for (char c : "tass".toCharArray()) btEsc.processChar(c);
+        if (!"tas".equals(btEsc.getComposedText())) {
+            throw new AssertionError("Expected tas, got " + btEsc.getComposedText());
+        }
+        btEsc.backspace(); // back to "ta" -> escaped must clear!
+        btEsc.processChar('s');
+        if (!"tá".equals(btEsc.getComposedText())) {
+            throw new AssertionError("Backspace past escaped char must re-enable Telex ('tá'), got " + btEsc.getComposedText());
+        }
+
+        BramsTelex btRaw = new BramsTelex();
+        for (char c : "tieengs".toCharArray()) btRaw.processChar(c);
+        btRaw.backspace(); // deletes 'g' -> composed "tiến"
+        if (!"tiến".equals(btRaw.getComposedText()) || btRaw.getRawText().endsWith("g")) {
+            throw new AssertionError("Expected 'tiến' and rawText without deleted 'g', got composed="
+                    + btRaw.getComposedText() + " raw=" + btRaw.getRawText());
+        }
+
+        BramsTelex btLong = new BramsTelex();
+        StringBuilder expLong = new StringBuilder();
+        for (int i = 0; i < 80; i++) {
+            char ch = (char) ('a' + (i % 20 == 0 ? 1 : 2)); // 'b' / 'c' consonants, 80 chars > 64
+            expLong.append(ch);
+            btLong.processChar(ch);
+        }
+        if (!expLong.toString().equals(btLong.getComposedText())) {
+            throw new AssertionError(">64-char token dropped characters! len=" + btLong.getComposedText().length());
+        }
+
+        // 25c. Two-thumb rollover, Row-3 re-clutch protection, and EditorInfo Telex field guards:
+        BramsSpacebarController.GestureEngine rolloverGe = new BramsSpacebarController.GestureEngine();
+        rolloverGe.onSpaceDown(0, 500f, 1800f, 3.0f, BramsSpacebarController.SWIPE_MODE_LANGUAGE);
+        rolloverGe.onOtherKeyPointerDown(); // Thumb 2 hits next letter 20ms later!
+        BramsSpacebarController.MoveOutcome rollMove = rolloverGe.onPointerMove(0, 560f, 1802f); // +60px (> 48px language slop)
+        if (rollMove.consumeEvent || rollMove.languageStep != 0 || rollMove.cancelDownstreamOnce) {
+            throw new AssertionError("Two-thumb rollover must NEVER trigger languageSwipe or cancel downstream keys!");
+        }
+        if (BramsHook.isReclutchEligibleKey(800, 610f, "key", "z")
+                || BramsHook.isReclutchEligibleKey(800, 680f, "key", "m")
+                || BramsHook.isReclutchEligibleKey(800, 680f, "key", "đ")
+                || BramsHook.isReclutchEligibleKey(800, 680f, "delete", "")
+                || !BramsHook.isReclutchEligibleKey(800, 700f, "key", ".")
+                || !BramsHook.isReclutchEligibleKey(800, 700f, "enter", "")) {
+            throw new AssertionError("BramsHook.isReclutchEligibleKey failed to protect Row-3 letters or allow bottom-row '.'/'Enter'!");
+        }
+        if (BramsTelex.shouldActivateForEditor(0 /* TYPE_NULL */, null)
+                || BramsTelex.shouldActivateForEditor(0x21 /* TEXT | EMAIL_ADDRESS */, null)
+                || BramsTelex.shouldActivateForEditor(0xd1 /* TEXT | WEB_EMAIL_ADDRESS */, null)
+                || BramsTelex.shouldActivateForEditor(0x81 /* TEXT | PASSWORD */, null)
+                || BramsTelex.shouldActivateForEditor(0x01, "com.google.android.inputmethod.latin.noDecoding")
+                || !BramsTelex.shouldActivateForEditor(0x01 /* TYPE_CLASS_TEXT */, null)
+                || !BramsTelex.shouldActivateForEditor(0x11 /* TEXT | URI (Chrome omnibox) */, null)) {
+            throw new AssertionError("BramsTelex.shouldActivateForEditor field gating failed!");
+        }
+
+        // 25d. Smali hot-path regression checks (pun.smali sound suppression & InputView.smali zero StringBuilder churn):
+        try {
+            String punSmali = new String(java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get("smali_patches/c1/pun.smali")), "UTF-8");
+            int hookPos = punSmali.indexOf("onPlayKeySound");
+            if (hookPos < 0) {
+                throw new AssertionError("Missing onPlayKeySound hook in pun.smali!");
+            }
+            String afterHook = punSmali.substring(hookPos, Math.min(punSmali.length(), hookPos + 200));
+            if (!afterHook.contains("if-nez v0, :cond_32")) {
+                throw new AssertionError("pun.smali onPlayKeySound branch is inverted (must be 'if-nez v0, :cond_32')!");
+            }
+            String ivSmali = new String(java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get("smali_patches/c5/com/google/android/libraries/inputmethod/inputview/InputView.smali")), "UTF-8");
+            if (ivSmali.contains("dispatchTouchEvent(action=")) {
+                throw new AssertionError("InputView.smali still allocates per-MotionEvent StringBuilder('dispatchTouchEvent(action=')!");
+            }
+        } catch (java.io.IOException ioe) {
+            throw new RuntimeException(ioe);
+        }
+
+        System.out.println("PASS TestCleanBrams v1.1.0: Canonical/Delayed Telex, Phonotactic Auto-Restore, Backspace Accuracy, Two-Thumb Rollover, and Zero-Lag Smali Hot Paths verified!");
     }
 }

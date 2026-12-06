@@ -463,58 +463,6 @@
     .line 7
     .line 8
     :cond_7
-    sget-object v0, Lcom/google/android/libraries/inputmethod/inputview/InputView;->j:Loae;
-
-    .line 9
-    .line 10
-    invoke-virtual {p1}, Landroid/view/MotionEvent;->getAction()I
-
-    .line 11
-    .line 12
-    .line 13
-    move-result v2
-
-    .line 14
-    new-instance v3, Ljava/lang/StringBuilder;
-
-    .line 15
-    .line 16
-    const-string v4, "dispatchTouchEvent(action="
-
-    .line 17
-    .line 18
-    invoke-direct {v3, v4}, Ljava/lang/StringBuilder;-><init>(Ljava/lang/String;)V
-
-    .line 19
-    .line 20
-    .line 21
-    invoke-virtual {v3, v2}, Ljava/lang/StringBuilder;->append(I)Ljava/lang/StringBuilder;
-
-    .line 22
-    .line 23
-    .line 24
-    const/16 v2, 0x29
-
-    .line 25
-    .line 26
-    invoke-virtual {v3, v2}, Ljava/lang/StringBuilder;->append(C)Ljava/lang/StringBuilder;
-
-    .line 27
-    .line 28
-    .line 29
-    invoke-virtual {v3}, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;
-
-    .line 30
-    .line 31
-    .line 32
-    move-result-object v2
-
-    .line 33
-    invoke-virtual {v0, v2}, Loae;->e(Ljava/lang/String;)V
-
-    .line 34
-    .line 35
-    .line 36
     iget-object v0, p0, Lcom/google/android/libraries/inputmethod/inputview/InputView;->i:Lkat;
 
     .line 37

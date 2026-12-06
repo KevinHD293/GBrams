@@ -11,6 +11,7 @@ import android.os.Bundle;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
+import android.widget.TextView;
 import com.liquidglass.kb.DarkMode;
 import com.liquidglass.kb.Glass;
 import com.liquidglass.kb.Haptics;
@@ -129,11 +130,14 @@ public final class BramsHook {
                     if (!liquid) {
                         BramsThemes.onKeyTouchDown(inputView, pid, key);
                     }
-                    if (!BramsPrefs.inHeader(key) && !BramsPrefs.isCandidate(key)) {
+                    if (action == MotionEvent.ACTION_DOWN
+                            && ev.getPointerCount() == 1
+                            && !BramsPrefs.inHeader(key)
+                            && !BramsPrefs.isCandidate(key)) {
                         String kind = BramsPrefs.classifyKeyKind(key);
                         if ("space".equals(kind)) {
                             BramsSpacebarController.onSpacePointerDown(inputView, ev.getDownTime(), pid, x, y);
-                        } else if (isBottomRowReclutchKey(inputView, y, kind)) {
+                        } else if (isBottomRowReclutchKey(inputView, key, y, kind)) {
                             if (!BramsSpacebarController.onReclutchKeyPointerDown(
                                     inputView, ev.getDownTime(), pid, x, y)) {
                                 BramsSpacebarController.onNonSpacePointerDown();
@@ -208,6 +212,16 @@ public final class BramsHook {
         return false;
     }
 
+    /** SoftKeyView.s(SoftKeyDef, long) no-op early exit (p1 == p2): only restores Brams state if switched to Liquid. */
+    public static void onSoftKeyBindUnchanged(View softKeyView) {
+        if (softKeyView == null) return;
+        try {
+            if (BramsThemes.isLiquidEngine(softKeyView.getContext())) {
+                BramsThemes.restoreViewIfBramsMutated(softKeyView);
+            }
+        } catch (Throwable ignore) {}
+    }
+
     /** SoftKeyView.s(SoftKeyDef, long): restores cached Brams state in Liquid mode; styles popups in Brams mode. */
     public static void onSoftKeyBind(View softKeyView) {
         if (softKeyView == null) return;
@@ -277,6 +291,8 @@ public final class BramsHook {
                 sImsRef = new WeakReference<InputMethodService>((InputMethodService) ctx);
             }
             GBramsPowerController.onImeWindowShown(ctx);
+            BramsHaptics.invalidateStrengthCache();
+            BramsSpacebarController.getSwipeMode(ctx);
             BramsSound.onKeyboardActivate(ctx);
             BramsThemes.onKeyboardWindowShown(ctx);
         } catch (Throwable ignore) {}
@@ -314,12 +330,37 @@ public final class BramsHook {
         } catch (Throwable ignore) {}
     }
 
-    private static boolean isBottomRowReclutchKey(View inputView, float touchY, String kind) {
-        if (inputView == null || "delete".equals(kind) || "shift".equals(kind)) {
+    public static boolean isReclutchEligibleKey(
+            int inputViewHeight, float touchY, String kind, CharSequence primaryLabel) {
+        if (inputViewHeight <= 0 || "delete".equals(kind) || "shift".equals(kind) || "space".equals(kind)) {
             return false;
         }
-        int h = inputView.getHeight();
-        return h > 0 && touchY >= h * 0.74f;
+        if (touchY < inputViewHeight * 0.80f) {
+            return false;
+        }
+        if (primaryLabel != null && primaryLabel.length() == 1) {
+            char c = primaryLabel.charAt(0);
+            if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '\u0111' || c == '\u0110') {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean isBottomRowReclutchKey(View inputView, View key, float touchY, String kind) {
+        if (inputView == null) return false;
+        CharSequence lbl = null;
+        if (key != null && "key".equals(kind)) {
+            TextView tv = BramsPrefs.findMainText(key);
+            if (tv != null) lbl = tv.getText();
+        }
+        return isReclutchEligibleKey(inputView.getHeight(), touchY, kind, lbl);
+    }
+
+    /** qin.y(): suppresses stock 300ms spacebar Input Method Picker only when spacebar gestures are active. */
+    public static boolean shouldSuppressSpaceLongPress() {
+        return !BramsSpacebarController.SWIPE_MODE_OFF.equals(
+                BramsSpacebarController.getCachedOrDefaultSwipeMode());
     }
 
     /** PressEffectPlayerImpl (pun): Suppresses stock click when Brams mechanical switch sound is active. */
@@ -335,7 +376,8 @@ public final class BramsHook {
     public static boolean onPerformKeyHaptic(
             Context ctx, View view, int effectOrConstant, boolean isDirectConstant) {
         try {
-            Context effCtx = ctx != null ? ctx : (view != null ? view.getContext() : null);
+            if (view == null) return false;
+            Context effCtx = ctx != null ? ctx : view.getContext();
             if (effCtx == null || BramsThemes.isLiquidEngine(effCtx)) {
                 return false;
             }

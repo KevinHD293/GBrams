@@ -80,6 +80,9 @@ public final class BramsSound {
     }
 
     private static final Object INIT_LOCK = new Object();
+    private static final Object THREAD_LOCK = new Object();
+    private static volatile Set<String> sBundledWavFiles;
+    private static volatile boolean sInitScheduled;
     private static final AtomicInteger RNG_STATE = new AtomicInteger((int) System.nanoTime() | 1);
     private static volatile boolean initialized;
     private static Context appCtx;
@@ -150,21 +153,24 @@ public final class BramsSound {
         stopEntranceFx();
         onAllPointersCancel();
         synchronized (INIT_LOCK) {
-            Handler h = audioHandler;
-            HandlerThread ht = audioThread;
-            audioHandler = null;
-            audioThread = null;
-            if (h != null) {
-                h.removeCallbacksAndMessages(null);
-            }
-            if (ht != null) {
-                try {
-                    if (Build.VERSION.SDK_INT >= 18) {
-                        ht.quitSafely();
-                    } else {
-                        ht.quit();
-                    }
-                } catch (Throwable ignore) {}
+            synchronized (THREAD_LOCK) {
+                Handler h = audioHandler;
+                HandlerThread ht = audioThread;
+                audioHandler = null;
+                audioThread = null;
+                sInitScheduled = false;
+                if (h != null) {
+                    h.removeCallbacksAndMessages(null);
+                }
+                if (ht != null) {
+                    try {
+                        if (Build.VERSION.SDK_INT >= 18) {
+                            ht.quitSafely();
+                        } else {
+                            ht.quit();
+                        }
+                    } catch (Throwable ignore) {}
+                }
             }
             unregisterRingerReceiverLocked();
             SoundPool sp = pool;
@@ -180,6 +186,45 @@ public final class BramsSound {
         }
     }
 
+    private static Handler ensureAudioHandler() {
+        Handler h = audioHandler;
+        if (h != null) return h;
+        synchronized (THREAD_LOCK) {
+            if (audioHandler == null) {
+                HandlerThread ht = new HandlerThread("brams-sound", Process.THREAD_PRIORITY_AUDIO);
+                ht.start();
+                audioThread = ht;
+                audioHandler = new Handler(ht.getLooper());
+            }
+            return audioHandler;
+        }
+    }
+
+    public static void ensureInitAsync(Context context) {
+        if (context == null) return;
+        if (initialized && pool != null) {
+            ProfileBank b = activeBank;
+            if (b != null && sWantedProfile.equals(b.profile)) {
+                return;
+            }
+        }
+        if (sInitScheduled) return;
+        final Context ac = context.getApplicationContext() != null ? context.getApplicationContext() : context;
+        sInitScheduled = true;
+        ensureAudioHandler().post(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    if (sEnabled) {
+                        ensureInit(ac);
+                    }
+                } finally {
+                    sInitScheduled = false;
+                }
+            }
+        });
+    }
+
     public static void onKeyboardActivate(final Context context) {
         sKeyboardActive = true;
         Handler h = audioHandler;
@@ -189,18 +234,8 @@ public final class BramsSound {
         if (context == null) return;
         syncPrefsFromStorage(context);
         if (!sEnabled) return;
-        if (pool == null) {
-            final Context ac = context.getApplicationContext() != null ? context.getApplicationContext() : context;
-            if (h != null) {
-                h.post(new Runnable() {
-                    @Override
-                    public void run() {
-                        if (sEnabled) ensureInit(ac);
-                    }
-                });
-            } else {
-                ensureInit(ac);
-            }
+        if (pool == null || activeBank == null || !sWantedProfile.equals(activeBank.profile)) {
+            ensureInitAsync(context);
         }
     }
 
@@ -390,12 +425,7 @@ public final class BramsSound {
         if (!sEnabled) {
             return;
         }
-        if (audioHandler == null) {
-            HandlerThread ht = new HandlerThread("brams-sound", Process.THREAD_PRIORITY_AUDIO);
-            ht.start();
-            audioThread = ht;
-            audioHandler = new Handler(ht.getLooper());
-        }
+        ensureAudioHandler();
         if (pool == null) {
             AudioAttributes attrs = new AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
@@ -502,10 +532,30 @@ public final class BramsSound {
         }
     }
 
+    private static Set<String> ensureBundledWavIndexLocked() {
+        Set<String> cached = sBundledWavFiles;
+        if (cached != null) return cached;
+        if (appCtx == null) return null;
+        try {
+            String[] names = appCtx.getAssets().list("brams_snd");
+            if (names != null && names.length > 0) {
+                HashSet<String> set = new HashSet<String>(names.length * 2);
+                Collections.addAll(set, names);
+                sBundledWavFiles = set;
+                return set;
+            }
+        } catch (Throwable ignore) {}
+        return null;
+    }
+
     private static int[] loadSeriesLocked(String profile, String kindName, String dir) {
+        Set<String> wavSet = ensureBundledWavIndexLocked();
         ArrayList<Integer> list = new ArrayList<Integer>(4);
         for (int idx = 1; idx <= 8; idx++) {
             String fn = "snd_" + profile + "_" + kindName + "_" + dir + "_" + idx + ".wav";
+            if (wavSet != null && !wavSet.contains(fn)) {
+                break;
+            }
             int id = loadAssetSampleLocked(fn);
             if (id == 0) {
                 break;
@@ -581,7 +631,7 @@ public final class BramsSound {
         try {
             syncPrefsFromStorage(context);
             if (sEnabled) {
-                ensureInit(context);
+                ensureInitAsync(context);
             }
         } catch (Throwable ignore) {}
     }
@@ -609,14 +659,23 @@ public final class BramsSound {
             if ("enter".equals(k)) return KIND_ENTER;
             if ("shift".equals(k) || "layout".equals(k)) return KIND_MOD;
             TextView tv = BramsPrefs.findMainText(view);
-            if (tv != null && tv.getText() != null) {
-                String txt = tv.getText().toString().trim();
-                if (txt.length() > 1) {
+            if (tv != null) {
+                CharSequence cs = tv.getText();
+                if (hasMoreThanOneTrimmedChar(cs)) {
                     return KIND_MOD;
                 }
             }
         }
         return KIND_LETTER;
+    }
+
+    private static boolean hasMoreThanOneTrimmedChar(CharSequence cs) {
+        if (cs == null) return false;
+        int start = 0;
+        int end = cs.length();
+        while (start < end && cs.charAt(start) <= ' ') start++;
+        while (end > start && cs.charAt(end - 1) <= ' ') end--;
+        return (end - start) > 1;
     }
 
     private static int pickVariant(int[] bank, int[] lastArr, int kind) {
@@ -690,8 +749,16 @@ public final class BramsSound {
     }
 
     private static float playDownInternal(Context context, int kind, boolean ignoreMute) {
-        if (!initialized && context != null) {
-            ensureInit(context);
+        if (!initialized || pool == null) {
+            if (context != null) {
+                syncPrefsFromStorage(context);
+                if (sEnabled || ignoreMute) {
+                    ensureInitAsync(context);
+                }
+            }
+            if (!initialized || pool == null) {
+                return 0f;
+            }
         }
         if (!ignoreMute) {
             if (!sEnabled || sVolume <= 0.001f) {
@@ -806,13 +873,16 @@ public final class BramsSound {
     public static boolean interceptStockKeySound(Context context, View view, int keyCode) {
         try {
             if (!initialized && context != null) {
-                ensureInit(context);
+                syncPrefsFromStorage(context);
+                if (sEnabled) {
+                    ensureInitAsync(context);
+                }
             }
             if (!sEnabled) {
                 return false;
             }
             long now = SystemClock.uptimeMillis();
-            if (now - lastTouchSoundAt > 95L) {
+            if (now - lastTouchSoundAt > 95L && initialized && pool != null) {
                 int kind = classifyKey(view, keyCode);
                 playDownInternal(context, kind, false);
             }

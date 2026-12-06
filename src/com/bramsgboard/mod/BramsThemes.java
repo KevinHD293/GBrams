@@ -194,6 +194,9 @@ public final class BramsThemes {
     private static final ArrayList<View> sCachedSoftKeys = new ArrayList<View>(64);
     private static q0 sCachedHdrPal;
     private static int sCachedHdrStamp = 0;
+    private static q0 sCachedTopHdrPal;
+    private static int sCachedTopHdrStamp = 0;
+    private static final int TAG_HOLDERS_CACHE = 0x62720099;
 
     private static final Rect tmpRect = new Rect();
     private static final Rect tmpChildRect = new Rect();
@@ -270,6 +273,7 @@ public final class BramsThemes {
         int rowIdx = -1;
         boolean keepGraphicIcon;
         TextView cachedMainTv;
+        ImageView cachedIconIv;
         Object cachedSoftKeyDef;
         Drawable cachedIconDrawable;
         String cachedRawMain = "";
@@ -1717,6 +1721,7 @@ public final class BramsThemes {
             public void onChildViewAdded(View parent, View child) {
                 if (!shouldRunBramsRenderer(sAppearanceEngine)) return;
                 sCachedHdrStamp = 0;
+                sCachedTopHdrStamp = 0;
                 sCachedSyncGen = -1;
                 if (child instanceof ViewGroup) {
                     q0 pal = getActiveBramsPalette(iv.getContext());
@@ -1733,6 +1738,7 @@ public final class BramsThemes {
             public void onChildViewRemoved(View parent, View child) {
                 if (!shouldRunBramsRenderer(sAppearanceEngine)) return;
                 sCachedHdrStamp = 0;
+                sCachedTopHdrStamp = 0;
                 sCachedSyncGen = -1;
                 iv.invalidate();
             }
@@ -1751,6 +1757,27 @@ public final class BramsThemes {
         });
     }
 
+    private static View[] resolveInputViewHolders(ViewGroup iv) {
+        Object tag = iv.getTag(TAG_HOLDERS_CACHE);
+        if (tag instanceof View[]) {
+            View[] cached = (View[]) tag;
+            if (cached.length == 3
+                    && cached[0] != null && cached[0].getParent() != null
+                    && cached[1] != null && cached[1].getParent() != null
+                    && cached[2] != null && cached[2].getParent() != null) {
+                return cached;
+            }
+        }
+        View topHdr = iv.findViewById(ID_TOP_HEADER_HOLDER);
+        View hdr = iv.findViewById(ID_HEADER_HOLDER);
+        View body = iv.findViewById(ID_BODY_HOLDER);
+        View[] resolved = new View[]{topHdr, hdr, body};
+        if (topHdr != null && hdr != null && body != null) {
+            iv.setTag(TAG_HOLDERS_CACHE, resolved);
+        }
+        return resolved;
+    }
+
     public static boolean computeChassisBounds(View inputView, RectF out, float[] hdrBotOut) {
         if (!(inputView instanceof ViewGroup)) return false;
         ViewGroup iv = (ViewGroup) inputView;
@@ -1762,9 +1789,10 @@ public final class BramsThemes {
         int[] lrtb = new int[]{Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE};
         float hdrBot = 0f;
 
-        hdrBot = expandHolderBounds(iv, iv.findViewById(ID_TOP_HEADER_HOLDER), lrtb, hdrBot, true);
-        hdrBot = expandHolderBounds(iv, iv.findViewById(ID_HEADER_HOLDER), lrtb, hdrBot, true);
-        expandHolderBounds(iv, iv.findViewById(ID_BODY_HOLDER), lrtb, hdrBot, false);
+        View[] holders = resolveInputViewHolders(iv);
+        hdrBot = expandHolderBounds(iv, holders[0], lrtb, hdrBot, true);
+        hdrBot = expandHolderBounds(iv, holders[1], lrtb, hdrBot, true);
+        expandHolderBounds(iv, holders[2], lrtb, hdrBot, false);
 
         int minL = lrtb[0], minT = lrtb[1], maxR = lrtb[2], maxB = lrtb[3];
 
@@ -1848,9 +1876,10 @@ public final class BramsThemes {
         int roundChL = Math.round(chL);
         int roundChT = Math.round(chT);
 
-        View topHdrHolder = iv.findViewById(ID_TOP_HEADER_HOLDER);
-        View hdrHolder = iv.findViewById(ID_HEADER_HOLDER);
-        View bodyHolder = iv.findViewById(ID_BODY_HOLDER);
+        View[] holders = resolveInputViewHolders(iv);
+        View topHdrHolder = holders[0];
+        View hdrHolder = holders[1];
+        View bodyHolder = holders[2];
         ensureHeaderHolderWatcher(iv, topHdrHolder);
         ensureHeaderHolderWatcher(iv, hdrHolder);
 
@@ -1915,14 +1944,19 @@ public final class BramsThemes {
         }
 
         if (topHdrHolder instanceof ViewGroup && topHdrHolder.getVisibility() == View.VISIBLE) {
-            styleHeaderTree((ViewGroup) topHdrHolder, pal, dp, 0);
+            int topStamp = computeHeaderStamp((ViewGroup) topHdrHolder, 0);
+            if (pal != sCachedTopHdrPal || topStamp != sCachedTopHdrStamp || topStamp == 0) {
+                styleHeaderTree((ViewGroup) topHdrHolder, pal, dp, 0);
+                sCachedTopHdrPal = pal;
+                sCachedTopHdrStamp = computeHeaderStamp((ViewGroup) topHdrHolder, 0);
+            }
         }
         if (hdrHolder instanceof ViewGroup && hdrHolder.getVisibility() == View.VISIBLE) {
             int hdrStamp = computeHeaderStamp((ViewGroup) hdrHolder, 0);
             if (pal != sCachedHdrPal || hdrStamp != sCachedHdrStamp || hdrStamp == 0) {
                 styleHeaderTree((ViewGroup) hdrHolder, pal, dp, 0);
                 sCachedHdrPal = pal;
-                sCachedHdrStamp = computeHeaderStamp((ViewGroup) hdrHolder, 0);
+                sCachedHdrStamp = (hdrStamp != 0) ? hdrStamp : computeHeaderStamp((ViewGroup) hdrHolder, 0);
             }
         }
 
@@ -2056,8 +2090,8 @@ public final class BramsThemes {
             if (BramsPrefs.extractSoftKeyDef(skv) != kb.cachedSoftKeyDef) {
                 return false;
             }
-            TextView curMainTv = BramsPrefs.findMainText(skv);
-            if (curMainTv != kb.cachedMainTv) {
+            TextView curMainTv = kb.cachedMainTv;
+            if (curMainTv != null && curMainTv.getVisibility() != View.VISIBLE) {
                 return false;
             }
             CharSequence curText = curMainTv != null ? curMainTv.getText() : null;
@@ -2067,7 +2101,10 @@ public final class BramsThemes {
             if (!charSeqEquals(skv.getContentDescription(), kb.cachedCd)) {
                 return false;
             }
-            ImageView curIconIv = findFirstVisibleIcon(skv);
+            ImageView curIconIv = kb.cachedIconIv;
+            if (curIconIv != null && curIconIv.getVisibility() != View.VISIBLE && kb.cachedIconDrawable != null) {
+                return false;
+            }
             Drawable curIconDr = curIconIv != null ? curIconIv.getDrawable() : null;
             if (curIconDr != kb.cachedIconDrawable) {
                 return false;
@@ -2109,10 +2146,10 @@ public final class BramsThemes {
                         || c.getTag(TAG_APPLIED_HINT_COL) == null) {
                     return 0;
                 }
-                h = h * 31 + ((EditText) c).length() + (c.isFocused() ? 7 : 0);
+                h = h * 31 + (c.isFocused() ? 7 : 3);
             } else if (c instanceof TextView) {
                 if (c.getTag(TAG_APPLIED_TXT_COL) == null) return 0;
-                h = h * 31 + ((TextView) c).length();
+                h = h * 31 + 5;
             } else if (c instanceof ImageView) {
                 if (c.getTag(TAG_APPLIED_ICON_TINT) == null) return 0;
                 h = h * 31 + c.getWidth();
@@ -2404,6 +2441,7 @@ public final class BramsThemes {
                         skv, action, bramsLabel, bramsHint, slot, r,
                         cellL, cellT, cellR, cellB, capL, capT, capR, capB, keepGraphicIcon);
                 kb.cachedMainTv = mainTv;
+                kb.cachedIconIv = iconIv;
                 kb.cachedSoftKeyDef = BramsPrefs.extractSoftKeyDef(skv);
                 kb.cachedIconDrawable = iconIv != null ? iconIv.getDrawable() : null;
                 kb.cachedRawMain = rawMainStr;
@@ -3056,6 +3094,7 @@ public final class BramsThemes {
                 false, skv.getTag(TAG_KEY_BINDING) != null, skv.getTag(TAG_BRAMS_MUTATED) != null)) {
             sCachedSyncGen = -1;
             sCachedHdrStamp = 0;
+            sCachedTopHdrStamp = 0;
             wakeLiveCanvas();
             View liveIv = sActiveInputViewRef != null ? sActiveInputViewRef.get() : null;
             if (liveIv != null) {

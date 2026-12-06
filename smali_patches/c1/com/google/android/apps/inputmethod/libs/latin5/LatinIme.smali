@@ -13835,8 +13835,6 @@
     .line 3
     move-object/from16 v1, p1
 
-    invoke-static {v0, v1}, LBramsLatinBridge;->onActivate(Lcom/google/android/apps/inputmethod/libs/latin5/LatinIme;Landroid/view/inputmethod/EditorInfo;)V
-
     .line 4
     .line 5
     move-object/from16 v2, p3
@@ -14021,6 +14019,12 @@
     .line 93
     :cond_5c
     invoke-super/range {p0 .. p3}, Lcom/google/android/libraries/inputmethod/ime/AbstractIme;->fw(Landroid/view/inputmethod/EditorInfo;ZLqch;)V
+
+    move-object/from16 v5, p0
+
+    move-object/from16 v9, p1
+
+    invoke-static {v5, v9}, LBramsLatinBridge;->onActivate(Lcom/google/android/apps/inputmethod/libs/latin5/LatinIme;Landroid/view/inputmethod/EditorInfo;)V
 
     .line 94
     .line 95
@@ -17286,6 +17290,23 @@
 .method public final l(IZ)V
     .registers 7
 
+    iget-object v0, p0, Lcom/google/android/apps/inputmethod/libs/latin5/LatinIme;->d:Loyv;
+
+    if-eqz v0, :brams_no_inline_af
+
+    invoke-virtual {v0}, Loyv;->d()Z
+
+    move-result v1
+
+    if-eqz v1, :brams_no_inline_af
+
+    const/4 v1, 0x0
+
+    const/4 v2, 0x0
+
+    goto :brams_inline_af_render
+
+    :brams_no_inline_af
     invoke-static {p0, p1}, LBramsLatinBridge;->onRequestCandidates(Lcom/google/android/apps/inputmethod/libs/latin5/LatinIme;I)Z
 
     move-result v0
@@ -17391,6 +17412,7 @@
     .line 46
     if-eqz v3, :cond_53
 
+    :brams_inline_af_render
     .line 47
     .line 48
     invoke-virtual {v0}, Loyv;->a()Lj$/util/Optional;
@@ -18018,6 +18040,17 @@
 
     move-object/from16 v0, p1
 
+    invoke-static {v1, v0}, LBramsLatinBridge;->onPreEvent(Lcom/google/android/apps/inputmethod/libs/latin5/LatinIme;Lohe;)Z
+
+    move-result v2
+
+    if-eqz v2, :brams_pre_cont
+
+    const/4 v2, 0x1
+
+    return v2
+
+    :brams_pre_cont
     const-string v2, "LatinIme.handle"
 
     invoke-static {v2}, Landroid/os/Trace;->beginSection(Ljava/lang/String;)V

@@ -41,6 +41,13 @@ public final class BramsHaptics {
             new HashSet<String>(Arrays.asList("thock", "cushioned", "silent", "magnetic", "spring")));
 
     private static volatile Vibrator sCachedVibrator;
+    private static volatile Boolean sHasVibrator;
+    private static volatile Boolean sHasAmplitudeControl;
+    private static volatile int sPrimCheckedMask;
+    private static volatile int sPrimSupportedMask;
+    private static volatile int sEffCheckedMask;
+    private static volatile int sEffSupportedMask;
+    private static volatile int sCachedStrength = -1;
     private static volatile Boolean sVivoFloor;
     private static volatile boolean sAttrHandlesResolved;
     private static Object sTouchVibrationAttributes;
@@ -48,6 +55,66 @@ public final class BramsHaptics {
     private static volatile long sLastCursorTickUptimeMs = -1000L;
 
     private BramsHaptics() {}
+
+    public static void invalidateStrengthCache() {
+        sCachedStrength = -1;
+    }
+
+    private static boolean hasVibratorCached(Vibrator vib) {
+        if (vib == null) return false;
+        Boolean b = sHasVibrator;
+        if (b != null) return b.booleanValue();
+        boolean ok = false;
+        try {
+            ok = vib.hasVibrator();
+        } catch (Throwable ignore) {}
+        sHasVibrator = Boolean.valueOf(ok);
+        return ok;
+    }
+
+    private static boolean hasAmplitudeControlCached(Vibrator vib) {
+        if (vib == null || Build.VERSION.SDK_INT < 26) return false;
+        Boolean b = sHasAmplitudeControl;
+        if (b != null) return b.booleanValue();
+        boolean ok = false;
+        try {
+            ok = vib.hasAmplitudeControl();
+        } catch (Throwable ignore) {}
+        sHasAmplitudeControl = Boolean.valueOf(ok);
+        return ok;
+    }
+
+    private static boolean isPrimitiveSupportedCached(Vibrator vib, int primId) {
+        int bit = 1 << (primId & 31);
+        if ((sPrimCheckedMask & bit) != 0) {
+            return (sPrimSupportedMask & bit) != 0;
+        }
+        boolean ok = false;
+        try {
+            ok = vib.areAllPrimitivesSupported(primId);
+        } catch (Throwable ignore) {}
+        if (ok) {
+            sPrimSupportedMask |= bit;
+        }
+        sPrimCheckedMask |= bit;
+        return ok;
+    }
+
+    private static boolean isEffectSupportedCached(Vibrator vib, int effId) {
+        int bit = 1 << (effId & 31);
+        if ((sEffCheckedMask & bit) != 0) {
+            return (sEffSupportedMask & bit) != 0;
+        }
+        boolean ok = false;
+        try {
+            ok = vib.areAllEffectsSupported(effId) == Vibrator.VIBRATION_EFFECT_SUPPORT_YES;
+        } catch (Throwable ignore) {}
+        if (ok) {
+            sEffSupportedMask |= bit;
+        }
+        sEffCheckedMask |= bit;
+        return ok;
+    }
 
     private static int clampInt(int v, int lo, int hi) {
         return v < lo ? lo : (v > hi ? hi : v);
@@ -178,12 +245,12 @@ public final class BramsHaptics {
         }
     }
 
-    /** Exact port of C0220d0.g(Vibrator, C0216b0). */
+    /** Exact port of C0220d0.g(Vibrator, C0216b0) with cached hardware capabilities (0 Binder IPC on keypress!). */
     private static VibrationEffect buildModernEffect(Vibrator vib, int kind, float scale) {
         if (Build.VERSION.SDK_INT < 29 || vib == null) return null;
         try {
             if (kind == KIND_THUD && Build.VERSION.SDK_INT >= 31) {
-                if (vib.areAllPrimitivesSupported(PRIMITIVE_THUD_ID)) {
+                if (isPrimitiveSupportedCached(vib, PRIMITIVE_THUD_ID)) {
                     return VibrationEffect.startComposition()
                             .addPrimitive(PRIMITIVE_THUD_ID, scale)
                             .compose();
@@ -200,11 +267,11 @@ public final class BramsHaptics {
                 } else {
                     effId = VibrationEffect.EFFECT_CLICK;
                 }
-                if (vib.areAllEffectsSupported(effId) == Vibrator.VIBRATION_EFFECT_SUPPORT_YES) {
+                if (isEffectSupportedCached(vib, effId)) {
                     return VibrationEffect.createPredefined(effId);
                 }
                 int prim = (kind == KIND_TICK) ? PRIMITIVE_TICK_ID : PRIMITIVE_CLICK_ID;
-                if (vib.areAllPrimitivesSupported(prim)) {
+                if (isPrimitiveSupportedCached(vib, prim)) {
                     return VibrationEffect.startComposition()
                             .addPrimitive(prim, scale)
                             .compose();
@@ -219,7 +286,7 @@ public final class BramsHaptics {
             Context ctx, int strength, float f4, int flags, int forceKindOrNeg) {
         if (strength <= 0 || ctx == null) return;
         Vibrator vib = getVibrator(ctx);
-        if (vib == null || !vib.hasVibrator()) return;
+        if (!hasVibratorCached(vib)) return;
 
         long extraMs = (flags & 2) != 0 ? 0L : 18L;
         float durMult = (flags & 4) != 0 ? 1.0f : 1.3f;
@@ -240,7 +307,7 @@ public final class BramsHaptics {
         boolean vivo = isVivoDevice();
         if (Build.VERSION.SDK_INT >= 26) {
             VibrationEffect oneShot;
-            if (vib.hasAmplitudeControl()) {
+            if (hasAmplitudeControlCached(vib)) {
                 long dur = computeOneShotDurationMs(strength, extraMs, durMult, profFactor, vivo);
                 int amp = computeOneShotAmplitude(strength, ampMult, vivo);
                 oneShot = VibrationEffect.createOneShot(dur, amp);
@@ -260,7 +327,7 @@ public final class BramsHaptics {
     private static void playEnterOrDelete(Context ctx, int strength, boolean isEnter) {
         if (strength <= 0 || ctx == null) return;
         Vibrator vib = getVibrator(ctx);
-        if (vib == null || !vib.hasVibrator()) return;
+        if (!hasVibratorCached(vib)) return;
         int g = clampInt(strength, 1, 100);
         long dur = (isEnter ? ((g * 12) / 100 + 26) : ((g * 10) / 100 + 20));
         boolean vivo = isVivoDevice();
@@ -268,7 +335,7 @@ public final class BramsHaptics {
         int amp = clampInt(((g * 135) / 100) + 120, vivo ? 140 : 1, 255);
         if (Build.VERSION.SDK_INT >= 26) {
             VibrationEffect ve = VibrationEffect.createOneShot(
-                    dur, vib.hasAmplitudeControl() ? amp : VibrationEffect.DEFAULT_AMPLITUDE);
+                    dur, hasAmplitudeControlCached(vib) ? amp : VibrationEffect.DEFAULT_AMPLITUDE);
             dispatchVibration(vib, ve);
         } else {
             vib.vibrate(dur);
@@ -277,9 +344,13 @@ public final class BramsHaptics {
 
     private static int currentEffectiveStrength(Context ctx) {
         if (ctx == null) return 0;
+        int cached = sCachedStrength;
+        if (cached >= 0) return cached;
         boolean enabled = GBramsEnginePrefs.getBool(ctx, GBramsEnginePrefs.KEY_VIBRATE_ON, true);
         int raw = GBramsEnginePrefs.getVibrationDurationMs(ctx);
-        return resolveEffectiveStrength(enabled, raw);
+        int resolved = resolveEffectiveStrength(enabled, raw);
+        sCachedStrength = resolved;
+        return resolved;
     }
 
     public static void playKeyPress(Context ctx, View keyView) {
@@ -329,7 +400,7 @@ public final class BramsHaptics {
         if (str <= 0) return;
         try {
             Vibrator vib = getVibrator(ctx);
-            if (vib != null && vib.hasVibrator()) {
+            if (hasVibratorCached(vib)) {
                 int holdStr = Math.max(12, (int) (str * 0.75f));
                 playH(ctx, holdStr, 0.9f, 6, KIND_CLICK);
                 return;

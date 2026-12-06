@@ -178,13 +178,10 @@ public final class BramsSpacebarController {
 
         public boolean onOtherKeyPointerDown() {
             lastCursorScrubUpMs = -10_000L;
-            if (activePid != -1 && reclutchCandidate && !quickSwipe) {
+            if (activePid != -1 && !quickSwipe && !languageSwipe && !holdTrackpad) {
+                boolean hadPendingHold = pendingHold;
                 reset();
-                return false;
-            }
-            if (activePid != -1 && pendingHold && !quickSwipe && !languageSwipe && !holdTrackpad) {
-                pendingHold = false;
-                return true;
+                return hadPendingHold;
             }
             return false;
         }
@@ -328,6 +325,7 @@ public final class BramsSpacebarController {
     private static final GboardSpacebarSwipeDirectionResolver DIRECTION_RESOLVER =
             new GboardSpacebarSwipeDirectionResolver();
     private static volatile Handler sMainHandler;
+    private static volatile String sCachedSwipeMode;
     private static WeakReference<View> sDownInputViewRef;
     private static boolean sDispatchingDownstreamCancel = false;
     private static long sActiveDownTimeMs = 0L;
@@ -379,28 +377,41 @@ public final class BramsSpacebarController {
         return 0;
     }
 
+    public static String getCachedOrDefaultSwipeMode() {
+        String c = sCachedSwipeMode;
+        return c != null ? c : SWIPE_MODE_LANGUAGE;
+    }
+
     public static String getSwipeMode(Context ctx) {
+        String cached = sCachedSwipeMode;
+        if (cached != null) return cached;
         if (ctx == null) return SWIPE_MODE_LANGUAGE;
         SharedPreferences sp = BramsPrefs.get(ctx);
         if (sp == null) return SWIPE_MODE_LANGUAGE;
         String stored = sp.getString(PREF_SPACE_SWIPE_MODE, null);
         if (stored != null && !stored.isEmpty()) {
-            return normalizeSwipeMode(stored);
+            String norm = normalizeSwipeMode(stored);
+            sCachedSwipeMode = norm;
+            return norm;
         }
         if (!sp.getBoolean(PREF_SPACE_CURSOR, true)) {
+            sCachedSwipeMode = SWIPE_MODE_OFF;
             return SWIPE_MODE_OFF;
         }
+        String resolved = SWIPE_MODE_LANGUAGE;
         try {
             if (!GboardSpacebarGestureSettings.isSpacebarLanguageSwipeEnabled(ctx)) {
-                return SWIPE_MODE_CURSOR;
+                resolved = SWIPE_MODE_CURSOR;
             }
         } catch (Throwable ignore) {}
-        return SWIPE_MODE_LANGUAGE;
+        sCachedSwipeMode = resolved;
+        return resolved;
     }
 
     public static void setSwipeMode(Context ctx, String mode) {
         if (ctx == null) return;
         String norm = normalizeSwipeMode(mode);
+        sCachedSwipeMode = norm;
         boolean enabled = !SWIPE_MODE_OFF.equals(norm);
         SharedPreferences sp = BramsPrefs.get(ctx);
         if (sp != null) {
@@ -456,7 +467,8 @@ public final class BramsSpacebarController {
             InputMethodService ims = BramsHook.resolveIms(ctx);
             if (ims != null) {
                 try {
-                    GboardSpacebarCursorSender.finishComposingText(ims.getCurrentInputConnection());
+                    GboardSpacebarCursorSender.finishComposingText(
+                            GBramsEnginePrefs.getActiveInputConnection(ims));
                 } catch (Throwable ignore) {}
             }
         } else {
@@ -631,17 +643,14 @@ public final class BramsSpacebarController {
         if (ims == null || rawDirection == 0) return false;
         BramsHook.finishComposingForSpacebar();
         try {
-            InputConnection ic = ims.getCurrentInputConnection();
+            InputConnection ic = GBramsEnginePrefs.getActiveInputConnection(ims);
             if (ic != null) ic.finishComposingText();
         } catch (Throwable ignore) {}
 
         try {
             String navMode = GboardSpacebarGestureSettings.getSpacebarLanguageSwipeMode(ctx);
             if (navMode == null || navMode.isEmpty()) navMode = "samsung";
-            EditorInfo ei = null;
-            try {
-                ei = ims.getCurrentInputEditorInfo();
-            } catch (Throwable ignore) {}
+            EditorInfo ei = GBramsEnginePrefs.getActiveEditorInfo(ims);
             String editorSig = ei != null
                     ? ((ei.packageName != null ? ei.packageName : "") + ":" + ei.fieldId + ":" + ei.inputType)
                     : "";
@@ -690,10 +699,7 @@ public final class BramsSpacebarController {
 
         InputMethodService ims = BramsHook.resolveIms(ctx);
         if (ims == null) return;
-        InputConnection ic = null;
-        try {
-            ic = ims.getCurrentInputConnection();
-        } catch (Throwable ignore) {}
+        InputConnection ic = GBramsEnginePrefs.getActiveInputConnection(ims);
         if (ic == null) return;
 
         if (shouldClearSuggestionsOnCursorMove(GBramsEnginePrefs.isHideWordSuggestions(ctx))) {
@@ -716,12 +722,8 @@ public final class BramsSpacebarController {
 
         InputMethodService ims = BramsHook.resolveIms(ctx);
         if (ims == null) return;
-        InputConnection ic = null;
-        EditorInfo ei = null;
-        try {
-            ic = ims.getCurrentInputConnection();
-            ei = ims.getCurrentInputEditorInfo();
-        } catch (Throwable ignore) {}
+        InputConnection ic = GBramsEnginePrefs.getActiveInputConnection(ims);
+        EditorInfo ei = GBramsEnginePrefs.getActiveEditorInfo(ims);
         if (ic == null) return;
 
         if (shouldClearSuggestionsOnCursorMove(GBramsEnginePrefs.isHideWordSuggestions(ctx))) {

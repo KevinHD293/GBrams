@@ -92,6 +92,47 @@ def generate(out_dir: str):
     with open(os.path.join(lat_dir, "LatinIme.class"), "wb") as f:
         f.write(lat_cls)
 
+    meta_dir = os.path.join(out_dir, "com/google/android/libraries/inputmethod/metadata")
+    wid_dir = os.path.join(out_dir, "com/google/android/libraries/inputmethod/widgets")
+    os.makedirs(meta_dir, exist_ok=True)
+    os.makedirs(wid_dir, exist_ok=True)
+
+    act_cls = build_class(
+        "com/google/android/libraries/inputmethod/metadata/ActionDef",
+        "java/lang/Object",
+        0x0031,
+        [(0x0011, "f", "Lwns;")],
+        [(0x0001, "<init>", "()V", 0xB1, 1)],
+    )
+    with open(os.path.join(meta_dir, "ActionDef.class"), "wb") as f:
+        f.write(act_cls)
+
+    skd_cls = build_class(
+        "com/google/android/libraries/inputmethod/metadata/SoftKeyDef",
+        "java/lang/Object",
+        0x0031,
+        [
+            (0x0011, "k", "Lwns;"),
+            (0x0011, "l", "[I"),
+        ],
+        [
+            (0x0001, "<init>", "()V", 0xB1, 1),
+            (0x0011, "g", "(Lqae;)Lcom/google/android/libraries/inputmethod/metadata/ActionDef;", 0xB0, 2),
+        ],
+    )
+    with open(os.path.join(meta_dir, "SoftKeyDef.class"), "wb") as f:
+        f.write(skd_cls)
+
+    skv_cls = build_class(
+        "com/google/android/libraries/inputmethod/widgets/SoftKeyView",
+        "android/widget/FrameLayout",
+        0x0021,
+        [(0x0001, "e", "Lcom/google/android/libraries/inputmethod/metadata/SoftKeyDef;")],
+        [],
+    )
+    with open(os.path.join(wid_dir, "SoftKeyView.class"), "wb") as f:
+        f.write(skv_cls)
+
 
 if __name__ == "__main__":
     base = os.path.dirname(os.path.abspath(__file__))

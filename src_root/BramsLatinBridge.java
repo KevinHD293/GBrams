@@ -1,4 +1,3 @@
-import android.text.InputType;
 import android.view.KeyEvent;
 import android.view.inputmethod.EditorInfo;
 import com.bramsgboard.mod.BramsHook;
@@ -52,22 +51,8 @@ public final class BramsLatinBridge {
         if (kg == null || !"telex".equals(kg.c)) return false;
 
         EditorInfo ei = ime.H;
-        if (ei != null) {
-            int it = ei.inputType;
-            int cls = it & InputType.TYPE_MASK_CLASS;
-            if (cls == InputType.TYPE_CLASS_NUMBER
-                    || cls == InputType.TYPE_CLASS_PHONE
-                    || cls == InputType.TYPE_CLASS_DATETIME) {
-                return false;
-            }
-            if (cls == InputType.TYPE_CLASS_TEXT) {
-                int var = it & InputType.TYPE_MASK_VARIATION;
-                if (var == InputType.TYPE_TEXT_VARIATION_PASSWORD
-                        || var == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
-                        || var == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD) {
-                    return false;
-                }
-            }
+        if (ei != null && !BramsTelex.shouldActivateForEditor(ei.inputType, ei.privateImeOptions)) {
+            return false;
         }
         return true;
     }
@@ -221,9 +206,14 @@ public final class BramsLatinBridge {
             ime.E.b();
             ime.E.t(chosen, 1);
             ime.E.j();
-            ime.E.d(" ", 1);
+            if (shouldAppendTrailingSpace(ime.H)) {
+                ime.E.d(" ", 1);
+            }
             ime.E.w(false);
             ime.C(true, gae.a, 4);
+            if (ime.y != null) {
+                ime.y.h();
+            }
             ime.E.i();
             return true;
         } catch (Throwable ignore) {
@@ -231,12 +221,66 @@ public final class BramsLatinBridge {
         }
     }
 
+    private static boolean shouldAppendTrailingSpace(EditorInfo ei) {
+        if (ei == null) return true;
+        int it = ei.inputType;
+        if ((it & InputType_CLASS_MASK) != InputType_CLASS_TEXT) return false;
+        int var = it & InputType_VARIATION_MASK;
+        return var != 0x10 /* URI */ && var != 0x20 /* EMAIL */ && var != 0xd0 /* WEB_EMAIL */;
+    }
+
+    private static final int InputType_CLASS_MASK = 0x0000000f;
+    private static final int InputType_CLASS_TEXT = 0x00000001;
+    private static final int InputType_VARIATION_MASK = 0x00000ff0;
+
+    /**
+     * Runs at the entry of LatinIme.p(ohe) BEFORE Gboard's scrub-delete, scrub-move, paste,
+     * voice, undo, emoji, and asyncPreemptiveDecode (-20003) handlers execute:
+     * - Skips wasted native Delight5 asyncPreemptiveDecode (-20003) while Telex is active & composing.
+     * - Commits active Telex composition cleanly before scrub-delete, scrub-move, undo, paste, or emoji!
+     */
+    public static boolean onPreEvent(LatinIme ime, ohe ev) {
+        try {
+            if (ime == null || ev == null || ev.b == null || ev.b.length == 0 || ime.E == null) {
+                return false;
+            }
+            qbc kd = ev.b[0];
+            if (kd == null) return false;
+            int code = kd.c;
+
+            // Skip wasted native JNI asyncPreemptiveDecode (-0x4e23 == -20003) when Telex owns composition
+            if (code == -20003) {
+                return isTelexActive(ime) && TELEX.isComposing();
+            }
+
+            if (!TELEX.isComposing()) {
+                return false;
+            }
+            if (!isTelexActive(ime)) {
+                TELEX.reset();
+                return false;
+            }
+
+            // Scrub-delete (-10050..-10054), scrub-move (-10061..-10063), undo/delete-word/inline/replace (-10133..-10141),
+            // emoji/rich commit (-101116), voice/dictation (-10042, -700005), or multi-character paste/toolbar string:
+            if ((code <= -10050 && code >= -10054)
+                    || (code <= -10061 && code >= -10063)
+                    || (code <= -10133 && code >= -10141)
+                    || code == -101116
+                    || code == -10042
+                    || code == -700005
+                    || (kd.e instanceof String && ((String) kd.e).length() > 1)) {
+                commitActiveComposing(ime);
+            }
+        } catch (Throwable ignore) {}
+        return false;
+    }
+
     public static boolean onKeyEvent(LatinIme ime, ohe ev) {
         try {
             if (ime == null || ev == null || ev.b == null || ev.b.length == 0 || ime.E == null) {
                 return false;
             }
-            BramsThemes.wakeLiveCanvas();
             if (!isTelexActive(ime)) {
                 if (TELEX.isComposing()) {
                     TELEX.reset();
@@ -248,14 +292,27 @@ public final class BramsLatinBridge {
             if (kd == null) return false;
             int code = kd.c;
 
+            // Ignore hardware keyboard ACTION_UP; commit active composing before Ctrl/Alt/Meta shortcuts
+            if (ev.u != null) {
+                if (ev.u.getAction() == KeyEvent.ACTION_UP) {
+                    return false;
+                }
+                if (ev.u.isCtrlPressed() || ev.u.isAltPressed() || ev.u.isMetaPressed()) {
+                    commitActiveComposing(ime);
+                    return false;
+                }
+            }
+
             // Glide typing gesture: commit active Telex word first, then hand off to native Delight5 decoder
             if ((ev.t != null && ev.t.length > 0) || code == -10028 || code == -10029) {
+                BramsThemes.wakeLiveCanvas();
                 commitActiveComposing(ime);
                 return false;
             }
 
             // Backspace (KEYCODE_DEL = 67)
             if (code == KeyEvent.KEYCODE_DEL) {
+                BramsThemes.wakeLiveCanvas();
                 if (!TELEX.isComposing()) {
                     return false;
                 }
@@ -266,6 +323,9 @@ public final class BramsLatinBridge {
                 if (after.length() == 0) {
                     ime.E.w(false);
                     ime.C(true, gae.a, 4);
+                    if (ime.y != null) {
+                        ime.y.h();
+                    }
                 } else {
                     ime.E.w(!isWordSuggestionsHidden(ime));
                 }
@@ -273,8 +333,9 @@ public final class BramsLatinBridge {
                 return true;
             }
 
-            // Character / text / keycode events (ALPHABET=-10043, SHORT_TEXT=-10027, COMMIT_TEXT=-10009, or positive Android KeyEvent)
+            // Character / text / keycode events
             if (code >= 0 || code == -10043 || code == -10027 || code == -10009 || code == -10012 || code == -10013) {
+                BramsThemes.wakeLiveCanvas();
                 char ch = 0;
                 if (kd.e instanceof String) {
                     String s = (String) kd.e;
@@ -293,7 +354,8 @@ public final class BramsLatinBridge {
                     ime.E.b();
                     ime.E.t(composed, 1);
                     if (ime.y != null && ime.y.x() == 2) {
-                        ime.y.y(1, true);
+                        // Pass false so auto-cap unshifts cleanly even on the 1st Telex letter when gbc.b == false!
+                        ime.y.y(1, false);
                         ime.y.h();
                     }
                     ime.E.w(!isWordSuggestionsHidden(ime));
@@ -301,27 +363,43 @@ public final class BramsLatinBridge {
                     return true;
                 }
 
-                // Non-letter text/punctuation/space/enter/digit commits active Telex word before native handling
-                if ((kd.e instanceof CharSequence)
-                        || code == KeyEvent.KEYCODE_SPACE
-                        || code == KeyEvent.KEYCODE_ENTER
-                        || code == KeyEvent.KEYCODE_NUMPAD_ENTER
-                        || (code >= KeyEvent.KEYCODE_0 && code <= KeyEvent.KEYCODE_POUND)) {
+                // Any non-letter text/punctuation/space/enter/digit/navigation key commits active Telex word first
+                if ((kd.e instanceof CharSequence) || isCommitBoundaryKeycode(code)) {
                     commitActiveComposing(ime);
                 }
                 return false;
             }
 
-            // Scrub-delete / scrub-move / IME action / voice-commit: finish active Telex word first
-            if ((code <= -10050 && code >= -10054) || code == -10018 || code == -10024 || code == -700005) {
+            // Any negative keycode carrying text payload (emoji, symbols, snippets) or IME action commits active Telex word
+            if ((kd.e instanceof CharSequence)
+                    || (code <= -10050 && code >= -10054)
+                    || code == -10018
+                    || code == -10024
+                    || code == -700005) {
                 commitActiveComposing(ime);
             }
-            // All other internal negative state notifications (-10044 UPDATE_KEYBOARD_LAYOUT, -10032/-10033 SHIFT, -10055 DELETE_FINISH, etc.)
-            // leave active Telex composition untouched!
             return false;
         } catch (Throwable ignore) {
             return false;
         }
+    }
+
+    private static boolean isCommitBoundaryKeycode(int code) {
+        return code == KeyEvent.KEYCODE_SPACE
+                || code == KeyEvent.KEYCODE_ENTER
+                || code == KeyEvent.KEYCODE_NUMPAD_ENTER
+                || code == KeyEvent.KEYCODE_TAB
+                || (code >= KeyEvent.KEYCODE_0 && code <= KeyEvent.KEYCODE_POUND)
+                || (code >= KeyEvent.KEYCODE_DPAD_UP && code <= KeyEvent.KEYCODE_DPAD_RIGHT)
+                || (code >= KeyEvent.KEYCODE_COMMA && code <= KeyEvent.KEYCODE_SLASH)
+                || code == KeyEvent.KEYCODE_MINUS
+                || code == KeyEvent.KEYCODE_EQUALS
+                || code == KeyEvent.KEYCODE_LEFT_BRACKET
+                || code == KeyEvent.KEYCODE_RIGHT_BRACKET
+                || code == KeyEvent.KEYCODE_BACKSLASH
+                || code == KeyEvent.KEYCODE_SEMICOLON
+                || code == KeyEvent.KEYCODE_APOSTROPHE
+                || code == KeyEvent.KEYCODE_GRAVE;
     }
 
     private static void commitActiveComposing(LatinIme ime) {
@@ -331,6 +409,9 @@ public final class BramsLatinBridge {
         ime.E.j();
         ime.E.w(false);
         ime.C(true, gae.a, 4);
+        if (ime.y != null) {
+            ime.y.h();
+        }
         ime.E.i();
     }
 
@@ -341,9 +422,6 @@ public final class BramsLatinBridge {
         if (ch == '\u0111' || ch == '\u0110') {
             return true;
         }
-        if (ch >= 0x00C0 && ch <= 0x1EF9) {
-            return Character.isLetter(ch);
-        }
-        return false;
+        return ch >= '\u00c0' && ch <= '\u1ef9';
     }
 }

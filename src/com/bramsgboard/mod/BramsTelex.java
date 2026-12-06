@@ -1,19 +1,22 @@
 package com.bramsgboard.mod;
 
+import android.text.InputType;
+import java.util.Arrays;
+
 /**
  * Standard Vietnamese Telex composition engine (UniKey / EVKey / Bộ GD&ĐT NFC standard) for GBrams.
  *
  * Supports:
- *   - Vowel modifiers: aa -> â, aw -> ă, ee -> ê, oo -> ô, ow -> ơ, uw -> ư
+ *   - Vowel modifiers: aa -> â, aw -> ă, ee -> ê, oo -> ô, ow -> ơ, uw -> ư (both immediate & free-order delayed)
  *   - Standalone w -> ư (W -> Ư) at word start or after valid Vietnamese consonant onset (tw -> tư, nhw -> như)
- *   - Compound horn: uo + w -> ươ (immediate uow -> ươ, delayed uocw -> ươc, thuowng / thuongw -> thương,
- *     huowu / huouw -> hươu, nguowif / nguoiwf -> người), plus automatic ư + o -> ươ (woc -> ươc, uwoc -> ươc)
+ *   - Compound horn: uo + w / uw + o + w -> ươ (uow -> ươ, nuwowcs -> nước, uocw -> ươc, thuowng / thuongw -> thương,
+ *     huowu / huouw -> hươu, nguowif / nguoiwf -> người), plus open -uơ syllables (thuở, huơ, khuơ)
  *   - Context-aware qu / gi onsets: quow -> quơ, quaw -> quă, gias -> giá, giaw -> giă, gif -> gì, gif + a -> già
  *   - Diphthong w: ua + w -> ưa (muaw -> mưa, chuaw -> chưa), oa + w -> oă (hoawcj -> hoặc, xoawn -> xoăn)
- *   - Consonant stroke: dd -> đ (and trailing d on accented d-onset syllables: duowcdj -> được)
+ *   - Consonant stroke: dd -> đ and free-order trailing d on valid Vietnamese d-onset syllables (dangd -> đang, duocdwj -> được)
  *   - Tones: s (sắc), f (huyền), r (hỏi), x (ngã), j (nặng), z (xóa dấu), dynamic tone repositioning,
- *     entering-coda phonotactic guard (p/t/c/ch accept only s/j/z once coda is typed)
- *   - Double-key undo/escape: ww -> w (wwifi -> wifi), aaa -> aa, eee -> ee, ooo -> oo, ddd -> dd,
+ *     toned double-oo syllables (moóc, soóc, goòng, boóng), and phonotactic English/URL auto-restore
+ *   - Double-key undo/escape: ww -> w (wwifi / Wwifi -> wifi / Wifi), aaa -> aa, eee -> ee, ooo -> oo, ddd -> dd,
  *     uoww -> uow, tass -> tas, marrk -> mark
  *   - Preserves per-letter case (Ước, ƯỚC, Được, ĐƯỢC, Việt, VIỆT)
  */
@@ -62,27 +65,31 @@ public final class BramsTelex {
         {'\u0059', '\u00dd', '\u1ef2', '\u1ef6', '\u1ef8', '\u1ef4'}  // Y
     };
 
-    private static final int MAX_LEN = 64;
+    private static final int INITIAL_CAP = 64;
+    private static final int MAX_CAP = 512;
 
     // Current syllable state:
     // For vowels: vBase[i] in 0..11, cLower[i] = 0, upper[i] = isUpper
     // For consonants: vBase[i] = -1, cLower[i] = lowercase char ('b'..'z' or 'đ'), upper[i] = isUpper
     private int len;
-    private final int[] vBase = new int[MAX_LEN];
-    private final char[] cLower = new char[MAX_LEN];
-    private final boolean[] upper = new boolean[MAX_LEN];
+    private int[] vBase = new int[INITIAL_CAP];
+    private char[] cLower = new char[INITIAL_CAP];
+    private boolean[] upper = new boolean[INITIAL_CAP];
     private int tone; // 0=ngang, 1=sắc, 2=huyền, 3=hỏi, 4=ngã, 5=nặng
     private boolean escaped;
+    private int escapedAtLen;
+    private boolean autoHornO;
+    private boolean doubleOResolved;
 
     // Undo snapshot for immediate double-key undo (ww, aa+a, ee+e, oo+o, dd+d, ss, ff, rr, xx, jj, zz)
     private char lastTriggerLower;
     private int snapLen;
-    private final int[] snapVBase = new int[MAX_LEN];
-    private final char[] snapCLower = new char[MAX_LEN];
-    private final boolean[] snapUpper = new boolean[MAX_LEN];
+    private int[] snapVBase = new int[INITIAL_CAP];
+    private char[] snapCLower = new char[INITIAL_CAP];
+    private boolean[] snapUpper = new boolean[INITIAL_CAP];
     private int snapTone;
 
-    private final StringBuilder rawBuf = new StringBuilder(MAX_LEN);
+    private final StringBuilder rawBuf = new StringBuilder(INITIAL_CAP);
 
     public BramsTelex() {
         reset();
@@ -92,9 +99,24 @@ public final class BramsTelex {
         len = 0;
         tone = 0;
         escaped = false;
+        escapedAtLen = 0;
+        autoHornO = false;
+        doubleOResolved = false;
         lastTriggerLower = 0;
         snapLen = 0;
         rawBuf.setLength(0);
+    }
+
+    private void ensureCapacity(int needed) {
+        if (needed <= vBase.length) return;
+        int next = Math.min(MAX_CAP, Math.max(needed, vBase.length * 2));
+        if (next <= vBase.length) return;
+        vBase = Arrays.copyOf(vBase, next);
+        cLower = Arrays.copyOf(cLower, next);
+        upper = Arrays.copyOf(upper, next);
+        snapVBase = Arrays.copyOf(snapVBase, next);
+        snapCLower = Arrays.copyOf(snapCLower, next);
+        snapUpper = Arrays.copyOf(snapUpper, next);
     }
 
     public boolean isComposing() {
@@ -126,6 +148,32 @@ public final class BramsTelex {
         return new String(out);
     }
 
+    /**
+     * Pure editor-field eligibility check for Vietnamese Telex composition:
+     * - Rejects Live Translate foreign source fields carrying "noDecoding" in privateImeOptions
+     * - Rejects InputType.TYPE_NULL (raw terminal/SSH/game views), NUMBER, PHONE, DATETIME
+     * - Rejects PASSWORD, VISIBLE_PASSWORD, WEB_PASSWORD, EMAIL_ADDRESS, WEB_EMAIL_ADDRESS
+     * - Keeps normal TYPE_CLASS_TEXT and TYPE_TEXT_VARIATION_URI (Chrome search/address omnibox) active
+     */
+    public static boolean shouldActivateForEditor(int inputType, String privateImeOptions) {
+        if (privateImeOptions != null && privateImeOptions.contains("noDecoding")) {
+            return false;
+        }
+        int cls = inputType & InputType.TYPE_MASK_CLASS;
+        if (cls != InputType.TYPE_CLASS_TEXT) {
+            return false;
+        }
+        int var = inputType & InputType.TYPE_MASK_VARIATION;
+        if (var == InputType.TYPE_TEXT_VARIATION_PASSWORD
+                || var == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                || var == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD
+                || var == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+                || var == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS) {
+            return false;
+        }
+        return true;
+    }
+
     /** Convenience helper for unit testing a whole word typed key-by-key. */
     public static String typeWord(String keys) {
         BramsTelex t = new BramsTelex();
@@ -137,27 +185,66 @@ public final class BramsTelex {
 
     public boolean backspace() {
         if (len <= 0) return false;
+        int deletedVb = vBase[len - 1];
+        char deletedC = cLower[len - 1];
         len--;
         lastTriggerLower = 0;
-        if (rawBuf.length() > 0) {
-            rawBuf.setLength(rawBuf.length() - 1);
-        }
+        autoHornO = false;
         if (len == 0) {
             reset();
             return true;
         }
-        // Clear tone if no vowel remains in syllable
-        boolean anyVowel = false;
-        for (int i = 0; i < len; i++) {
-            if (vBase[i] >= 0) {
-                anyVowel = true;
-                break;
-            }
+        if (escaped && len < escapedAtLen) {
+            escaped = false;
+            escapedAtLen = 0;
         }
-        if (!anyVowel) {
+        trimRawBufOnBackspace(deletedVb, deletedC);
+
+        // If backspacing a closed -ươ- syllable back to an open C + ươ, demote to open C + uơ (e.g. "thương" -> BSx2 -> "thuơ")
+        Syllable rem = parseSyllable();
+        if (rem != null && rem.onsetEnd > 0 && rem.codaLen == 0 && (rem.nucEnd - rem.nucStart) == 2
+                && vBase[rem.nucStart] == V_UW && vBase[rem.nucStart + 1] == V_OW) {
+            vBase[rem.nucStart] = V_U;
+        }
+
+        // Clear tone if no toneable vowel remains (fixes "quá" -> Backspace -> "qu", never "qú"!)
+        if (rem == null || !hasToneableVowel(rem)) {
             tone = 0;
         }
         return true;
+    }
+
+    private void trimRawBufOnBackspace(int deletedVb, char deletedC) {
+        int rLen = rawBuf.length();
+        if (rLen <= 0) return;
+        char targetLo = 0;
+        if (deletedVb < 0) {
+            targetLo = (deletedC == '\u0111') ? 'd' : deletedC;
+        } else {
+            targetLo = baseAsciiForVowel(deletedVb);
+        }
+        if (targetLo != 0) {
+            for (int i = rLen - 1; i >= 0; i--) {
+                char rc = Character.toLowerCase(rawBuf.charAt(i));
+                if (rc == targetLo || (deletedVb == V_UW && rc == 'w')) {
+                    rawBuf.deleteCharAt(i);
+                    return;
+                }
+            }
+        }
+        rawBuf.setLength(rLen - 1);
+    }
+
+    private static char baseAsciiForVowel(int vb) {
+        switch (vb) {
+            case V_A: case V_AW: case V_AA: return 'a';
+            case V_E: case V_EE: return 'e';
+            case V_I: return 'i';
+            case V_O: case V_OO: case V_OW: return 'o';
+            case V_U: case V_UW: return 'u';
+            case V_Y: return 'y';
+            default: return 0;
+        }
     }
 
     /**
@@ -165,7 +252,8 @@ public final class BramsTelex {
      * Returns the updated composed string.
      */
     public String processChar(char ch) {
-        if (len >= MAX_LEN - 2) {
+        ensureCapacity(len + 2);
+        if (len >= MAX_CAP - 1) {
             return getComposedText() + ch;
         }
         rawBuf.append(ch);
@@ -174,6 +262,7 @@ public final class BramsTelex {
         int[] pre = lookupPrecomposed(ch);
         if (pre != null) {
             lastTriggerLower = 0;
+            autoHornO = false;
             if (pre[0] == -2) {
                 appendConsonant('\u0111', pre[2] == 1);
             } else {
@@ -182,86 +271,214 @@ public final class BramsTelex {
                     tone = pre[1];
                 }
             }
+            promoteOpenUowIfClosed();
             return getComposedText();
         }
 
         boolean isUp = Character.isUpperCase(ch);
         char lo = Character.toLowerCase(ch);
 
-        // 1. Immediate double-key undo/escape (ww -> w, aa+a -> aa, dd+d -> dd, tass -> tas, uoww -> uow, etc.)
+        // 1. Immediate double-key undo/escape (ww -> w, Ww -> W, aa+a -> aa, dd+d -> dd, tass -> tas, uoww -> uow, ooo -> oo)
         if (lastTriggerLower != 0 && lastTriggerLower == lo) {
+            boolean preserveInitialUpper = (snapLen == 0 && len > 0 && upper[0]);
             restoreSnapshot();
-            appendLiteralAscii(lo, isUp);
-            escaped = true;
+            appendLiteralAscii(lo, preserveInitialUpper || isUp);
             lastTriggerLower = 0;
+            autoHornO = false;
+            if (lo == 'o' && len >= 2 && vBase[len - 1] == V_O && vBase[len - 2] == V_O) {
+                // Allow Vietnamese toned double-oo words (moóc, soóc, goòng, boóng) to still accept tones!
+                doubleOResolved = true;
+            } else {
+                escaped = true;
+                escapedAtLen = len;
+            }
             return getComposedText();
         }
 
         // 2. If word is already escaped, append literal character with no Telex transforms
         if (escaped) {
             lastTriggerLower = 0;
+            autoHornO = false;
             appendLiteralAscii(lo, isUp);
             return getComposedText();
         }
 
-        // 3. Adjacent dd -> đ (at index 0: "d" + 'd' -> "đ")
+        // 3. Adjacent dd -> đ (at index 0: "d" + 'd' -> "đ") & free-order trailing 'd'
         if (lo == 'd') {
+            autoHornO = false;
             if (len == 1 && vBase[0] == -1 && cLower[0] == 'd') {
                 saveSnapshot('d');
                 cLower[0] = '\u0111';
                 return getComposedText();
             }
-            // Free-order trailing 'd' ONLY when onset is single 'd', syllable structure is valid Vietnamese,
-            // AND syllable already carries a Vietnamese vowel modifier or tone (protects English "dad", "did", "dead")
+            // Free-order trailing 'd' when onset is single 'd', syllable structure & coda are valid Vietnamese,
+            // and word is not a 3-letter unmarked English word like "dad", "did", "dod", "dud".
             Syllable syl = parseSyllable();
-            if (syl != null && syl.onsetEnd == 1 && cLower[0] == 'd' && syl.nucStart < syl.nucEnd && hasVietnameseMark()) {
+            if (syl != null && syl.onsetEnd == 1 && cLower[0] == 'd'
+                    && syl.nucStart < syl.nucEnd
+                    && isValidVietnameseCoda(syl)
+                    && isValidVietnameseNucleusForTone(syl)
+                    && (hasVietnameseMark() || len >= 3)) {
                 saveSnapshot('d');
                 cLower[0] = '\u0111';
                 return getComposedText();
             }
             lastTriggerLower = 0;
             appendConsonant('d', isUp);
+            maybeAutoRestoreImpossibleForeignWord();
             return getComposedText();
         }
 
         // 4. Parse current syllable before processing vowel modifiers / w / tones
         Syllable syl = parseSyllable();
 
-        // 5. Vowel doubling: aa -> â (or ă+a -> â), ee -> ê, oo -> ô (or ơ+o -> ô), plus automatic ư + o -> ươ!
+        // 5. Vowel doubling & delayed circumflex: aa -> â, ee -> ê, oo -> ô, plus automatic ư + o -> ươ / uơ!
         if (lo == 'a' || lo == 'e' || lo == 'o') {
-            if (syl != null && isValidVietnameseOnset(syl) && syl.codaLen == 0 && len > syl.nucStart) {
-                int lastIdx = len - 1;
-                int lastVb = vBase[lastIdx];
-                if (lo == 'a' && (lastVb == V_A || lastVb == V_AW)) {
-                    saveSnapshot('a');
-                    vBase[lastIdx] = V_AA;
-                    return getComposedText();
-                }
-                if (lo == 'e' && lastVb == V_E) {
-                    saveSnapshot('e');
-                    vBase[lastIdx] = V_EE;
-                    return getComposedText();
-                }
-                if (lo == 'o' && (lastVb == V_O || lastVb == V_OW)) {
-                    // Note: if preceded by ư ("ư" + 'o' + 'o', e.g. hươu vs xoong), check if lastIdx-1 is V_UW:
-                    // "ư" + 'o' became "ươ" without setting lastTriggerLower='o', so typing another 'o' after "ươ"
-                    // turns "ươ" into "uô" (e.g. "uô")!
-                    saveSnapshot('o');
-                    if (lastVb == V_OW && lastIdx > syl.nucStart && vBase[lastIdx - 1] == V_UW) {
-                        vBase[lastIdx - 1] = V_U;
+            autoHornO = false;
+            if (syl != null && isValidVietnameseOnset(syl)) {
+                // 5a. Adjacent vowel doubling (codaLen == 0)
+                if (syl.codaLen == 0 && len > syl.nucStart && !(lo == 'o' && doubleOResolved)) {
+                    int lastIdx = len - 1;
+                    int lastVb = vBase[lastIdx];
+                    if (lo == 'a' && (lastVb == V_A || lastVb == V_AW)) {
+                        saveSnapshot('a');
+                        if (lastIdx > syl.nucStart && vBase[lastIdx - 1] == V_UW) {
+                            vBase[lastIdx - 1] = V_U;
+                        }
+                        vBase[lastIdx] = V_AA;
+                        return getComposedText();
                     }
-                    vBase[lastIdx] = V_OO;
-                    return getComposedText();
+                    if (lo == 'e' && lastVb == V_E) {
+                        saveSnapshot('e');
+                        vBase[lastIdx] = V_EE;
+                        return getComposedText();
+                    }
+                    if (lo == 'o' && (lastVb == V_O || lastVb == V_OW)) {
+                        saveSnapshot('o');
+                        if (lastVb == V_OW && lastIdx > syl.nucStart && vBase[lastIdx - 1] == V_UW) {
+                            vBase[lastIdx - 1] = V_U;
+                        }
+                        vBase[lastIdx] = V_OO;
+                        return getComposedText();
+                    }
+                    // Automatic ư + o -> ươ (onsetless w+o+c -> ươc, uw+o+c -> ươc) or open C + uơ (upgraded to ươ when closed!)
+                    if (lo == 'o' && lastVb == V_UW && lastIdx == syl.nucStart) {
+                        lastTriggerLower = 0;
+                        if (syl.onsetEnd > 0) {
+                            vBase[lastIdx] = V_U;
+                        }
+                        appendVowel(V_OW, isUp);
+                        autoHornO = true;
+                        return getComposedText();
+                    }
                 }
-                // Automatic ư + o -> ươ (so w+o+c -> ươc, uw+o+c -> ươc, th+w+o+ng -> thương, dd+w+o+c+j -> được!)
-                if (lo == 'o' && lastVb == V_UW && (lastIdx == syl.nucStart)) {
-                    lastTriggerLower = 0;
-                    appendVowel(V_OW, isUp);
-                    return getComposedText();
+
+                // 5b. Free-order / delayed circumflex after off-glide (-y, -u, -i) or valid Vietnamese consonant coda
+                if (isValidVietnameseCoda(syl) && !(lo == 'o' && doubleOResolved)) {
+                    int ns = syl.nucStart;
+                    int ne = syl.nucEnd;
+                    int nLen = ne - ns;
+                    if (syl.codaLen == 0) {
+                        if (lo == 'a') {
+                            if (nLen == 2 && (vBase[ns] == V_A || vBase[ns] == V_AW)
+                                    && (vBase[ns + 1] == V_Y || vBase[ns + 1] == V_U)) {
+                                saveSnapshot('a');
+                                vBase[ns] = V_AA;
+                                return getComposedText();
+                            }
+                            if (nLen == 3 && (vBase[ns] == V_U || vBase[ns] == V_UW)
+                                    && (vBase[ns + 1] == V_A || vBase[ns + 1] == V_AW)
+                                    && vBase[ns + 2] == V_Y) {
+                                saveSnapshot('a');
+                                vBase[ns] = V_U;
+                                vBase[ns + 1] = V_AA;
+                                return getComposedText();
+                            }
+                        } else if (lo == 'e') {
+                            if (nLen == 2 && vBase[ns] == V_E && vBase[ns + 1] == V_U) {
+                                saveSnapshot('e');
+                                vBase[ns] = V_EE;
+                                return getComposedText();
+                            }
+                            if (nLen == 3 && (vBase[ns] == V_I || vBase[ns] == V_Y)
+                                    && vBase[ns + 1] == V_E && vBase[ns + 2] == V_U) {
+                                saveSnapshot('e');
+                                vBase[ns + 1] = V_EE;
+                                return getComposedText();
+                            }
+                        } else { // lo == 'o'
+                            if (nLen == 2 && (vBase[ns] == V_O || vBase[ns] == V_OW) && vBase[ns + 1] == V_I) {
+                                saveSnapshot('o');
+                                vBase[ns] = V_OO;
+                                return getComposedText();
+                            }
+                            if (nLen == 3 && (vBase[ns] == V_U || vBase[ns] == V_UW)
+                                    && (vBase[ns + 1] == V_O || vBase[ns + 1] == V_OW)
+                                    && vBase[ns + 2] == V_I) {
+                                saveSnapshot('o');
+                                vBase[ns] = V_U;
+                                vBase[ns + 1] = V_OO;
+                                return getComposedText();
+                            }
+                        }
+                    } else { // syl.codaLen > 0
+                        if (nLen == 2) {
+                            if (lo == 'a' && (vBase[ns] == V_U || vBase[ns] == V_UW)
+                                    && (vBase[ns + 1] == V_A || vBase[ns + 1] == V_AW)) {
+                                saveSnapshot('a');
+                                vBase[ns] = V_U;
+                                vBase[ns + 1] = V_AA;
+                                return getComposedText();
+                            }
+                            if (lo == 'e' && (vBase[ns] == V_I || vBase[ns] == V_Y || vBase[ns] == V_U)
+                                    && vBase[ns + 1] == V_E) {
+                                saveSnapshot('e');
+                                vBase[ns + 1] = V_EE;
+                                return getComposedText();
+                            }
+                            if (lo == 'o' && (vBase[ns] == V_U || vBase[ns] == V_UW)
+                                    && (vBase[ns + 1] == V_O || vBase[ns + 1] == V_OW)) {
+                                saveSnapshot('o');
+                                vBase[ns] = V_U;
+                                vBase[ns + 1] = V_OO;
+                                return getComposedText();
+                            }
+                        } else if (nLen == 3) {
+                            if (lo == 'e' && vBase[ns] == V_U && vBase[ns + 1] == V_Y && vBase[ns + 2] == V_E) {
+                                saveSnapshot('e');
+                                vBase[ns + 2] = V_EE;
+                                return getComposedText();
+                            }
+                        } else if (nLen == 1) {
+                            boolean quOrGi = (syl.onsetEnd == 2 && vBase[1] >= 0);
+                            int vb0 = vBase[ns];
+                            boolean alreadyMod = (vb0 == V_AW || vb0 == V_OW);
+                            // Guard 1-char coda with plain vowel & tone==0 so English "photo", "data", "theme", "meme", "solo" stay intact!
+                            if (quOrGi || alreadyMod || tone != 0 || syl.codaLen == 2) {
+                                if (lo == 'a' && (vb0 == V_A || vb0 == V_AW)) {
+                                    saveSnapshot('a');
+                                    vBase[ns] = V_AA;
+                                    return getComposedText();
+                                }
+                                if (lo == 'e' && vb0 == V_E) {
+                                    saveSnapshot('e');
+                                    vBase[ns] = V_EE;
+                                    return getComposedText();
+                                }
+                                if (lo == 'o' && (vb0 == V_O || vb0 == V_OW)) {
+                                    saveSnapshot('o');
+                                    vBase[ns] = V_OO;
+                                    return getComposedText();
+                                }
+                            }
+                        }
+                    }
                 }
             }
             lastTriggerLower = 0;
             appendLiteralAscii(lo, isUp);
+            promoteOpenUowIfClosed();
+            maybeAutoRestoreImpossibleForeignWord();
             return getComposedText();
         }
 
@@ -272,9 +489,18 @@ public final class BramsTelex {
                 int ne = syl.nucEnd;
                 int nLen = ne - ns;
 
+                // Canonical uwow (u-w-o-w): 'o' after 'ư' already auto-inserted V_OW; consume this confirming 'w'!
+                if (autoHornO && nLen == 2 && (vBase[ns] == V_U || vBase[ns] == V_UW) && vBase[ns + 1] == V_OW) {
+                    autoHornO = false;
+                    saveSnapshot('w');
+                    snapVBase[ns] = V_U;
+                    snapVBase[ns + 1] = V_O;
+                    return getComposedText();
+                }
+                autoHornO = false;
+
                 if (nLen == 0) {
-                    // Word start ("w" -> "ư") or after valid Vietnamese consonant onset ("tw" -> "tư", "nhw" -> "như", "giw" -> "giư")
-                    // Exclude bare "q" + "w" (Vietnamese never has "qư")
+                    // Word start ("w" -> "ư") or after valid Vietnamese consonant onset ("tw" -> "tư", "nhw" -> "như")
                     if (!(syl.onsetEnd == 1 && cLower[0] == 'q')) {
                         saveSnapshot('w');
                         appendVowel(V_UW, isUp);
@@ -287,14 +513,19 @@ public final class BramsTelex {
                         appendVowel(V_UW, isUp);
                         return getComposedText();
                     }
-                    // Case 6a: Nucleus starts with uo / uô / ưo / uơ -> ươ (handles uow -> ươ, uocw -> ươc, thuongw -> thương, nguoiw -> ngươi, huouw -> hươu!)
+                    // Case 6a: Nucleus starts with uo / uô / ưo / uơ ->
+                    //   - Open syllable with consonant onset (thuở, huơ, khuơ): C + uơ (upgrades to ươ if closed/glide added later!)
+                    //   - Onsetless ("uow" -> "ươ") or closed/triphthong (uocw -> ươc, thuongw -> thương, nguoiw -> ngươi, huouw -> hươu): ươ
                     if (nLen >= 2 && (vBase[ns] == V_U || vBase[ns] == V_UW)
-                            && (vBase[ns + 1] == V_O || vBase[ns + 1] == V_OO || vBase[ns + 1] == V_OW)
-                            && !(vBase[ns] == V_UW && vBase[ns + 1] == V_OW)) {
-                        saveSnapshot('w');
-                        vBase[ns] = V_UW;
-                        vBase[ns + 1] = V_OW;
-                        return getComposedText();
+                            && (vBase[ns + 1] == V_O || vBase[ns + 1] == V_OO || vBase[ns + 1] == V_OW)) {
+                        boolean openConsonantOnset = (syl.onsetEnd > 0 && nLen == 2 && syl.codaLen == 0);
+                        int targetU = openConsonantOnset ? V_U : V_UW;
+                        if (!(vBase[ns] == targetU && vBase[ns + 1] == V_OW)) {
+                            saveSnapshot('w');
+                            vBase[ns] = targetU;
+                            vBase[ns + 1] = V_OW;
+                            return getComposedText();
+                        }
                     }
                     // Case 6b: Diphthong oa / oâ -> oă (hoawcj / hoacwj -> hoặc, xoawn / xoanw -> xoăn)
                     if (nLen == 2 && vBase[ns] == V_O && (vBase[ns + 1] == V_A || vBase[ns + 1] == V_AA) && isValidBreveCoda(syl)) {
@@ -302,7 +533,7 @@ public final class BramsTelex {
                         vBase[ns + 1] = V_AW;
                         return getComposedText();
                     }
-                    // Case 6c: Diphthong ua -> ưa (muaw -> mưa, chuaw -> chưa, cuawr -> cửa; note "qu" is in onset so "quaw" hits 6e -> "quă"!)
+                    // Case 6c: Diphthong ua -> ưa (muaw -> mưa, chuaw -> chưa, cuawr -> cửa; "qu" is in onset so "quaw" hits 6e -> "quă")
                     if (nLen == 2 && vBase[ns] == V_U && vBase[ns + 1] == V_A && syl.codaLen == 0) {
                         saveSnapshot('w');
                         vBase[ns] = V_UW;
@@ -331,17 +562,20 @@ public final class BramsTelex {
                     }
                 }
             }
+            autoHornO = false;
             lastTriggerLower = 0;
             appendConsonant('w', isUp);
+            maybeAutoRestoreImpossibleForeignWord();
             return getComposedText();
         }
+
+        autoHornO = false;
 
         // 7. Tone keys: s (1), f (2), r (3), x (4), j (5), z (0)
         int newTone = toneForKey(lo);
         if (newTone >= 0) {
             if (syl != null && isValidVietnameseOnset(syl) && isValidVietnameseCoda(syl) && hasToneableVowel(syl)) {
                 if (newTone == 0) {
-                    // 'z' clears an active tone; if tone is already 0, 'z' is literal 'z'
                     if (tone != 0) {
                         saveSnapshot('z');
                         tone = 0;
@@ -352,6 +586,7 @@ public final class BramsTelex {
                     tone = 0;
                     appendConsonant(lo, isUp);
                     escaped = true;
+                    escapedAtLen = len;
                     lastTriggerLower = 0;
                     return getComposedText();
                 } else if (allowsToneForCoda(syl, newTone)) {
@@ -362,13 +597,106 @@ public final class BramsTelex {
             }
             lastTriggerLower = 0;
             appendConsonant(lo, isUp);
+            maybeAutoRestoreImpossibleForeignWord();
             return getComposedText();
         }
 
         // 8. All other vowels (i, u, y) & consonants
         lastTriggerLower = 0;
         appendLiteralAscii(lo, isUp);
+        promoteOpenUowIfClosed();
+        maybeAutoRestoreImpossibleForeignWord();
         return getComposedText();
+    }
+
+    private void promoteOpenUowIfClosed() {
+        Syllable cur = parseSyllable();
+        if (cur != null && cur.onsetEnd > 0) {
+            int ns = cur.nucStart;
+            int nLen = cur.nucEnd - ns;
+            if (nLen >= 2 && vBase[ns] == V_U && vBase[ns + 1] == V_OW
+                    && (nLen >= 3 || cur.codaLen > 0)) {
+                vBase[ns] = V_UW;
+            }
+        }
+    }
+
+    private boolean hasAnyVowel() {
+        for (int i = 0; i < len; i++) {
+            if (vBase[i] >= 0) return true;
+        }
+        return false;
+    }
+
+    /**
+     * If a non-escaped buffer with speculative Vietnamese diacritics hits a 100% phonotactically
+     * impossible state in Vietnamese (multi-syllable foreign word like "samsung"/"wifi"/"google",
+     * invalid coda like "book"/"good"/"mark"/"work", invalid nucleus like "web"/"way"/"wait",
+     * or f/r/x tone followed by stop coda p/t/c/ch like "text"/"soft"/"part"), restore literal rawBuf!
+     */
+    private void maybeAutoRestoreImpossibleForeignWord() {
+        if (escaped || !hasVietnameseMark()) return;
+        // Preserve Vietnamese vowel-less chat shorthands starting with dd -> đ ("đc", "đk", "đt", "đh", "đm")
+        if (len >= 1 && vBase[0] == -1 && cLower[0] == '\u0111' && !hasAnyVowel()) {
+            return;
+        }
+        Syllable s = parseSyllable();
+        boolean impossible = false;
+        if (s == null || !isValidVietnameseOnset(s)) {
+            impossible = true;
+        } else if (s.codaLen > 0) {
+            if (!isValidVietnameseCoda(s)
+                    || !isValidVietnameseNucleusForTone(s)
+                    || (tone != 0 && !allowsToneForCoda(s, tone))) {
+                impossible = true;
+            }
+        } else if ((s.nucEnd - s.nucStart) >= 2 && !isValidVietnameseNucleusForTone(s)) {
+            impossible = true;
+        }
+        if (impossible) {
+            restoreToLiteralRaw();
+        }
+    }
+
+    private void restoreToLiteralRaw() {
+        int rLen = rawBuf.length();
+        ensureCapacity(rLen + 2);
+        int outIdx = 0;
+        for (int i = 0; i < rLen && outIdx < vBase.length; i++) {
+            char ch = rawBuf.charAt(i);
+            int[] pre = lookupPrecomposed(ch);
+            if (pre != null) {
+                if (pre[0] == -2) {
+                    vBase[outIdx] = -1;
+                    cLower[outIdx] = '\u0111';
+                    upper[outIdx] = (pre[2] == 1);
+                } else {
+                    vBase[outIdx] = pre[0];
+                    cLower[outIdx] = 0;
+                    upper[outIdx] = (pre[2] == 1);
+                }
+            } else {
+                boolean isUp = Character.isUpperCase(ch);
+                char lo = Character.toLowerCase(ch);
+                int vb = asciiVowelBase(lo);
+                if (vb >= 0) {
+                    vBase[outIdx] = vb;
+                    cLower[outIdx] = 0;
+                    upper[outIdx] = isUp;
+                } else {
+                    vBase[outIdx] = -1;
+                    cLower[outIdx] = lo;
+                    upper[outIdx] = isUp;
+                }
+            }
+            outIdx++;
+        }
+        len = outIdx;
+        tone = 0;
+        lastTriggerLower = 0;
+        autoHornO = false;
+        escaped = true;
+        escapedAtLen = len;
     }
 
     private void saveSnapshot(char triggerLo) {
@@ -474,7 +802,7 @@ public final class BramsTelex {
 
     /**
      * Parses current buffer into Onset + Contiguous Vowel Nucleus + Coda.
-     * Returns null if buffer has multiple separated vowel clusters (multi-syllable English word like "video", "hello").
+     * Returns null if buffer has >3 vowels or multiple separated vowel clusters (e.g. "video", "samsung", "google").
      */
     private Syllable parseSyllable() {
         int i = 0;
@@ -499,14 +827,14 @@ public final class BramsTelex {
         }
         int nucEnd = i;
         if (nucEnd - onsetEnd > 3) {
-            return null; // Vietnamese nuclei have at most 3 vowels
+            return null;
         }
 
         while (i < len && vBase[i] == -1) {
             i++;
         }
         if (i < len) {
-            return null; // Second vowel cluster after consonant -> multi-syllable foreign word!
+            return null;
         }
         return new Syllable(onsetEnd, nucEnd, len);
     }
@@ -522,7 +850,6 @@ public final class BramsTelex {
         }
         if (n == 2) {
             if (vBase[1] >= 0) {
-                // "qu" or "gi" parsed into onset
                 return (cLower[0] == 'q' && vBase[1] == V_U) || (cLower[0] == 'g' && vBase[1] == V_I);
             }
             char c0 = cLower[0], c1 = cLower[1];
@@ -585,23 +912,64 @@ public final class BramsTelex {
 
     private boolean allowsToneForCoda(Syllable s, int newTone) {
         if (isStopCoda(s)) {
-            // Stop codas (p, t, c, ch) in Vietnamese only allow sắc (1) or nặng (5)
             return newTone == 1 || newTone == 5;
         }
         return true;
     }
 
-    private boolean hasToneableVowel(Syllable s) {
-        if (s.onsetEnd == 1 && cLower[0] == 'q' && s.nucEnd - s.nucStart == 1 && vBase[1] == V_U) {
+    private boolean isValidVietnameseNucleusForTone(Syllable s) {
+        int ns = s.nucStart;
+        int nLen = s.nucEnd - ns;
+        if (nLen <= 0) return false;
+        if (s.onsetEnd == 1 && cLower[0] == 'q' && nLen == 1 && vBase[1] == V_U) {
             return false;
         }
-        return s.nucEnd > s.nucStart;
+        if (nLen == 1) {
+            return true;
+        }
+        if (nLen == 2) {
+            int v0 = vBase[ns], v1 = vBase[ns + 1];
+            if (s.codaLen > 0) {
+                return ((v0 == V_I || v0 == V_Y) && (v1 == V_E || v1 == V_EE))
+                    || (v0 == V_O && (v1 == V_A || v1 == V_AW || v1 == V_E || v1 == V_O))
+                    || (v0 == V_U && (v1 == V_A || v1 == V_AA || v1 == V_E || v1 == V_EE || v1 == V_O || v1 == V_OO || v1 == V_OW || v1 == V_Y))
+                    || (v0 == V_UW && (v1 == V_O || v1 == V_OO || v1 == V_OW || v1 == V_AA));
+            }
+            if (v0 == V_Y) {
+                // Bare onsetless open "ye" + 's' is English "yes"; Vietnamese requires "yê" (or "quye..." prefix with qu onset)
+                return v1 == V_EE || s.onsetEnd > 0 && v1 == V_E;
+            }
+            return ((v0 == V_A || v0 == V_AA) && (v1 == V_I || v1 == V_O || v1 == V_U || v1 == V_Y))
+                || (v0 == V_E && (v1 == V_O || v1 == V_U))
+                || (v0 == V_EE && v1 == V_U)
+                || (v0 == V_I && (v1 == V_A || v1 == V_E || v1 == V_EE || v1 == V_U))
+                || (v0 == V_O && (v1 == V_A || v1 == V_AW || v1 == V_AA || v1 == V_E || v1 == V_I || v1 == V_O))
+                || ((v0 == V_OO || v0 == V_OW) && v1 == V_I)
+                || (v0 == V_U && (v1 == V_A || v1 == V_AA || v1 == V_E || v1 == V_EE || v1 == V_I || v1 == V_O || v1 == V_OO || v1 == V_OW || v1 == V_U || v1 == V_Y))
+                || (v0 == V_UW && (v1 == V_A || v1 == V_I || v1 == V_O || v1 == V_OO || v1 == V_OW || v1 == V_U));
+        }
+        if (nLen == 3) {
+            int v0 = vBase[ns], v1 = vBase[ns + 1], v2 = vBase[ns + 2];
+            if (s.codaLen > 0) {
+                return v0 == V_U && v1 == V_Y && (v2 == V_E || v2 == V_EE);
+            }
+            return ((v0 == V_I || v0 == V_Y) && (v1 == V_E || v1 == V_EE) && v2 == V_U)
+                || (v0 == V_O && v1 == V_A && (v2 == V_I || v2 == V_Y || v2 == V_O))
+                || (v0 == V_O && v1 == V_E && v2 == V_O)
+                || (v0 == V_U && (v1 == V_A || v1 == V_AA) && v2 == V_Y)
+                || ((v0 == V_U || v0 == V_UW) && (v1 == V_O || v1 == V_OO || v1 == V_OW) && (v2 == V_I || v2 == V_U))
+                || (v0 == V_U && v1 == V_Y && (v2 == V_A || v2 == V_E || v2 == V_EE || v2 == V_U));
+        }
+        return false;
     }
 
-    private int findToneIndex() {
+    private boolean hasToneableVowel(Syllable s) {
+        return isValidVietnameseNucleusForTone(s);
+    }
+
+    public int findToneIndex() {
         Syllable s = parseSyllable();
         if (s == null || s.nucEnd <= s.nucStart) {
-            // Fallback: last modified vowel, else first vowel
             for (int i = len - 1; i >= 0; i--) {
                 int vb = vBase[i];
                 if (vb == V_AW || vb == V_AA || vb == V_EE || vb == V_OO || vb == V_OW || vb == V_UW) return i;
@@ -620,9 +988,9 @@ public final class BramsTelex {
             return ns;
         }
 
-        // 1. Compound "ươ" (e.g. ước, người, hươu, thương): tone ALWAYS sits on 'ơ'
+        // 1. Compound "ươ" / "uơ" (e.g. ước, người, hươu, thương, thuở): tone ALWAYS sits on 'ơ'
         for (int i = ns; i + 1 < ne; i++) {
-            if (vBase[i] == V_UW && vBase[i + 1] == V_OW) {
+            if ((vBase[i] == V_UW || vBase[i] == V_U) && vBase[i + 1] == V_OW) {
                 return i + 1;
             }
         }
@@ -641,8 +1009,8 @@ public final class BramsTelex {
         }
 
         // 4. Two unmodified vowels (nLen == 2):
-        //    - If closed syllable (has coda, e.g. toán, hoàn, hoàng): 2nd vowel (ns + 1)
-        //    - If open syllable oa, oe, uy (hoà, khoẻ, tuỳ, thuỷ — matching Gboard's own Vietnamese strings): 2nd vowel (ns + 1)
+        //    - Closed syllable (toán, hoàn, hoàng, moóc, soóc, goòng): 2nd vowel (ns + 1)
+        //    - Open syllable oa, oe, uy (hoà, khoẻ, tuỳ, thuỷ): 2nd vowel (ns + 1)
         //    - All other open diphthongs (mái, sáo, sáu, máy, mèo, mía, múa, túi): 1st vowel (ns)
         if (s.codaLen > 0) {
             return ns + 1;

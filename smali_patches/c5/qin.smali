@@ -6993,6 +6993,12 @@
 
     if-ne v0, v1, :cond_gbrams_not_space
 
+    invoke-static {}, Lcom/bramsgboard/mod/BramsHook;->shouldSuppressSpaceLongPress()Z
+
+    move-result v0
+
+    if-eqz v0, :cond_gbrams_not_space
+
     return-void
 
     :cond_gbrams_not_space

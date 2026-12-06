@@ -5,11 +5,15 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.inputmethodservice.InputMethodService;
 import android.os.Build;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.preference.PreferenceManager;
 import android.provider.Settings;
+import android.view.View;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.view.inputmethod.InputMethodSubtype;
@@ -26,6 +30,12 @@ public final class GBramsEnginePrefs {
         int getStringInt(Context ctx, String key, int defVal);
         void putStringInt(Context ctx, String key, int val);
         void remove(Context ctx, String key);
+        InputConnection getActiveInputConnection(InputMethodService ims);
+        EditorInfo getActiveEditorInfo(InputMethodService ims);
+        Object extractSoftKeyDef(View v);
+        int extractPrimaryIconResId(Object skd, int primaryIconLocId);
+        int extractFirstPressKeycode(Object skd);
+        String extractFirstPressPayload(Object skd);
     }
 
     // Exact Gboard preference keys from res/0CM.xml, res/OjD.xml, res/J_u.xml
@@ -121,6 +131,9 @@ public final class GBramsEnginePrefs {
 
     public static void putBool(Context ctx, String key, boolean val) {
         if (ctx == null) return;
+        if (KEY_VIBRATE_ON.equals(key)) {
+            BramsHaptics.invalidateStrengthCache();
+        }
         try {
             Backend b = backend();
             if (b != null) {
@@ -275,11 +288,68 @@ public final class GBramsEnginePrefs {
     }
 
     public static void setVibrationDurationMs(Context ctx, int ms) {
+        BramsHaptics.invalidateStrengthCache();
         if (ms <= 0) {
             removeKey(ctx, KEY_VIBRATION_MS);
         } else {
             putStringInt(ctx, KEY_VIBRATION_MS, Math.min(100, ms));
         }
+    }
+
+    public static InputConnection getActiveInputConnection(InputMethodService ims) {
+        if (ims == null) return null;
+        try {
+            Backend b = backend();
+            if (b != null) {
+                InputConnection ic = b.getActiveInputConnection(ims);
+                if (ic != null) return ic;
+            }
+        } catch (Throwable ignore) {}
+        try {
+            return ims.getCurrentInputConnection();
+        } catch (Throwable ignore) {
+            return null;
+        }
+    }
+
+    public static EditorInfo getActiveEditorInfo(InputMethodService ims) {
+        if (ims == null) return null;
+        try {
+            Backend b = backend();
+            if (b != null) {
+                EditorInfo ei = b.getActiveEditorInfo(ims);
+                if (ei != null) return ei;
+            }
+        } catch (Throwable ignore) {}
+        try {
+            return ims.getCurrentInputEditorInfo();
+        } catch (Throwable ignore) {
+            return null;
+        }
+    }
+
+    public static Object extractSoftKeyDefFast(View v) {
+        if (v == null) return null;
+        Backend b = backend();
+        return b != null ? b.extractSoftKeyDef(v) : null;
+    }
+
+    public static int extractPrimaryIconResIdFast(Object skd, int primaryIconLocId) {
+        if (skd == null) return 0;
+        Backend b = backend();
+        return b != null ? b.extractPrimaryIconResId(skd, primaryIconLocId) : 0;
+    }
+
+    public static int extractFirstPressKeycodeFast(Object skd) {
+        if (skd == null) return 0;
+        Backend b = backend();
+        return b != null ? b.extractFirstPressKeycode(skd) : 0;
+    }
+
+    public static String extractFirstPressPayloadFast(Object skd) {
+        if (skd == null) return null;
+        Backend b = backend();
+        return b != null ? b.extractFirstPressPayload(skd) : null;
     }
 
     public static void previewHapticTick(Context ctx, int ms) {

@@ -1,3 +1,6 @@
+## 1.1.0
+- Tối ưu hiệu suất và sửa lỗi.
+
 ## 1.0.9
 - **Sửa triệt để lỗi khung "Nhập vào đây để dịch" bị trong suốt ở Dịch trực tiếp trên bàn phím Brams**: gắn trực tiếp lớp nền đặc 100% (`HeaderBoxDrawable`, `alpha = 255`) vào chính ô nhập `EditTextOnKeyboard` (`0x7f0b29e1` / `0x7f0b00e9`) cùng nền khung bao `HeaderBackdropDrawable` trên toàn vùng tiêu đề Dịch trực tiếp (`0x7f0b29d8`, `0x7f0b02ce`, `0x7f0b05ea`), tự khoá chống ghi đè bán trong suốt từ stylesheet Gboard và bắt tức thì sự kiện gắn/ẩn hiện của `KeyboardViewHolder` ngay từ khung hình đầu tiên — bảo đảm chữ `"Nhập vào đây để dịch"` và nội dung gõ luôn nổi bật rõ nét tuyệt đối trên mọi nền ứng dụng trắng hoặc tối phía sau bàn phím.
 

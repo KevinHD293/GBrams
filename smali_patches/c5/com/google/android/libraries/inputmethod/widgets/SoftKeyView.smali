@@ -4206,7 +4206,7 @@
     .line 15
     invoke-static {}, Landroid/os/Trace;->endSection()V
 
-    invoke-static {p0}, Lcom/bramsgboard/mod/BramsHook;->onSoftKeyBind(Landroid/view/View;)V
+    invoke-static {p0}, Lcom/bramsgboard/mod/BramsHook;->onSoftKeyBindUnchanged(Landroid/view/View;)V
 
     .line 16
     return p3

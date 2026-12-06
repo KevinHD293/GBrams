@@ -30,6 +30,7 @@ public final class BramsPrefs {
     static final int TAG_KIND_CACHE = 0x62720090;
     private static final int TAG_IS_SOFTKEY = 0x62720091;
     private static final int TAG_RES_ENTRY_NAME = 0x62720092;
+    private static final int TAG_LOC_CACHE = 0x62720093;
     private static volatile SharedPreferences sPrefs;
 
     private static volatile boolean sSkdHandlesInit;
@@ -150,7 +151,31 @@ public final class BramsPrefs {
         }
     }
 
+    private static int resolveLocationFlags(View v) {
+        if (v == null) return 0;
+        ViewParent curParent = v.getParent();
+        Object cached = v.getTag(TAG_LOC_CACHE);
+        if (cached instanceof Object[]) {
+            Object[] pair = (Object[]) cached;
+            if (pair.length == 2 && pair[0] == curParent && pair[1] instanceof Integer) {
+                return ((Integer) pair[1]).intValue();
+            }
+        }
+        boolean header = computeInHeaderSlow(v);
+        boolean cand = computeIsCandidateSlow(v);
+        boolean popup = computeInPopupOrFloatingSlow(v);
+        int flags = (header ? 1 : 0) | (cand ? 2 : 0) | (popup ? 4 : 0);
+        if (curParent != null) {
+            v.setTag(TAG_LOC_CACHE, new Object[]{curParent, Integer.valueOf(flags)});
+        }
+        return flags;
+    }
+
     public static boolean inHeader(View v) {
+        return (resolveLocationFlags(v) & 1) != 0;
+    }
+
+    private static boolean computeInHeaderSlow(View v) {
         ViewParent p = v != null ? v.getParent() : null;
         int guard = 0;
         while (p instanceof View && guard++ < 20) {
@@ -172,6 +197,10 @@ public final class BramsPrefs {
     }
 
     public static boolean isCandidate(View v) {
+        return (resolveLocationFlags(v) & 2) != 0;
+    }
+
+    private static boolean computeIsCandidateSlow(View v) {
         ViewParent p = v != null ? v.getParent() : null;
         int guard = 0;
         while (p instanceof View && guard++ < 20) {
@@ -191,6 +220,10 @@ public final class BramsPrefs {
     }
 
     public static boolean inPopupOrFloating(View v) {
+        return (resolveLocationFlags(v) & 4) != 0;
+    }
+
+    private static boolean computeInPopupOrFloatingSlow(View v) {
         ViewParent p = v != null ? v.getParent() : null;
         boolean insideInputView = false;
         int guard = 0;
@@ -252,9 +285,11 @@ public final class BramsPrefs {
         }
     }
 
-    /** Returns Gboard's bound SoftKeyDef object on a SoftKeyView (null if unbound or non-SoftKeyView). */
+    /** Returns Gboard's bound SoftKeyDef object on a SoftKeyView via 0-reflection static bridge (with fallback). */
     public static Object extractSoftKeyDef(View v) {
         if (v == null || !isSoftKeyView(v)) return null;
+        Object fast = GBramsEnginePrefs.extractSoftKeyDefFast(v);
+        if (fast != null) return fast;
         try {
             ensureSoftKeyHandles(v.getClass().getClassLoader());
             Field f = sSoftKeyDefField;
@@ -386,16 +421,21 @@ public final class BramsPrefs {
         int iconResId = 0;
         Object skd = extractSoftKeyDef(skv);
         if (skd != null) {
-            iconResId = extractPrimaryIconResId(skd);
-            Object qbc = extractFirstPressKeyData(skd);
-            if (qbc != null) {
-                try {
-                    if (sKeyDataCodeField != null) code = sKeyDataCodeField.getInt(qbc);
-                    if (sKeyDataPayloadField != null) {
-                        Object p = sKeyDataPayloadField.get(qbc);
-                        if (p instanceof CharSequence) payloadStr = p.toString();
-                    }
-                } catch (Throwable ignore) {}
+            iconResId = GBramsEnginePrefs.extractPrimaryIconResIdFast(skd, ID_PRIMARY_ICON);
+            code = GBramsEnginePrefs.extractFirstPressKeycodeFast(skd);
+            payloadStr = GBramsEnginePrefs.extractFirstPressPayloadFast(skd);
+            if (iconResId == 0 && code == 0 && payloadStr == null) {
+                iconResId = extractPrimaryIconResId(skd);
+                Object qbc = extractFirstPressKeyData(skd);
+                if (qbc != null) {
+                    try {
+                        if (sKeyDataCodeField != null) code = sKeyDataCodeField.getInt(qbc);
+                        if (sKeyDataPayloadField != null) {
+                            Object p = sKeyDataPayloadField.get(qbc);
+                            if (p instanceof CharSequence) payloadStr = p.toString();
+                        }
+                    } catch (Throwable ignore) {}
+                }
             }
         }
         return resolveSpecialKeyRoleWithIcon(
@@ -471,15 +511,15 @@ public final class BramsPrefs {
             return "key";
         }
         CharSequence cdCs = v.getContentDescription();
-        String cd = cdCs != null ? cdCs.toString().toLowerCase(Locale.ROOT) : "";
         Object skd = extractSoftKeyDef(v);
         Object cached = v.getTag(TAG_KIND_CACHE);
         if (cached instanceof Object[]) {
             Object[] triple = (Object[]) cached;
-            if (triple.length == 3 && cd.equals(triple[1]) && skd == triple[2]) {
+            if (triple.length == 3 && skd == triple[2] && charSeqRefOrTextEquals(cdCs, triple[1])) {
                 return (String) triple[0];
             }
         }
+        String cd = cdCs != null ? cdCs.toString().toLowerCase(Locale.ROOT) : "";
         String id = resourceEntryNameLower(v);
         boolean hasPrimaryIcon = false;
         View pIcon = v.findViewById(ID_PRIMARY_ICON);
@@ -511,8 +551,22 @@ public final class BramsPrefs {
         } else {
             kind = "key";
         }
-        v.setTag(TAG_KIND_CACHE, new Object[]{kind, cd, skd});
+        v.setTag(TAG_KIND_CACHE, new Object[]{kind, cdCs, skd});
         return kind;
+    }
+
+    private static boolean charSeqRefOrTextEquals(CharSequence a, Object bObj) {
+        if (a == bObj) return true;
+        if (!(bObj instanceof CharSequence)) return a == null || a.length() == 0;
+        CharSequence b = (CharSequence) bObj;
+        if (a == null) return b.length() == 0;
+        int n = a.length();
+        if (n != b.length()) return false;
+        if (a instanceof String && b instanceof String) return a.equals(b);
+        for (int i = 0; i < n; i++) {
+            if (a.charAt(i) != b.charAt(i)) return false;
+        }
+        return true;
     }
 
     /**
@@ -528,8 +582,8 @@ public final class BramsPrefs {
             if (child == null || child.getVisibility() != View.VISIBLE || child.getAlpha() <= 0.01f) {
                 continue;
             }
-            float cx = x + vg.getScrollX() - child.getLeft();
-            float cy = y + vg.getScrollY() - child.getTop();
+            float cx = x + vg.getScrollX() - child.getLeft() - child.getTranslationX();
+            float cy = y + vg.getScrollY() - child.getTop() - child.getTranslationY();
             if (cx < 0f || cy < 0f || cx > child.getWidth() || cy > child.getHeight()) {
                 continue;
             }
