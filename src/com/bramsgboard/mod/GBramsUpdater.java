@@ -1,8 +1,10 @@
 package com.bramsgboard.mod;
 
 import android.app.Activity;
+import android.app.ActivityOptions;
 import android.app.Dialog;
 import android.app.PendingIntent;
+import android.content.ClipData;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
@@ -12,6 +14,7 @@ import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -59,6 +62,7 @@ public final class GBramsUpdater {
     public static final String LATEST_URL =
             "https://api.github.com/repos/" + OWNER + "/" + REPO + "/releases/latest";
     public static final String ACTION_INSTALL_STATUS = "com.bramsgboard.mod.ACTION_INSTALL_STATUS";
+    public static final String FILE_PROVIDER_ROOT = "gbrams_updates";
     public static final long MAX_APK_BYTES = 250L * 1024L * 1024L;
 
     private static final int CONNECT_TIMEOUT_MS = 12000;
@@ -69,8 +73,11 @@ public final class GBramsUpdater {
     private static volatile boolean sCheckInFlight = false;
     private static volatile String sDismissedVersionInSession = null;
     private static volatile ReleaseInfo sCachedLatest = null;
+    private static volatile Activity sResumedActivity = null;
+    private static volatile boolean sActivityPaused = false;
     private static volatile File sPendingInstallFile = null;
     private static volatile String sPendingFallbackUrl = null;
+    private static volatile boolean sAwaitingUnknownSourcesGrant = false;
     private static volatile Dialog sActiveDialog = null;
     private static volatile boolean sCancelDownload = false;
 
@@ -458,6 +465,50 @@ public final class GBramsUpdater {
         return dir;
     }
 
+    /** Builds strict FileProvider content:// URI for an OTA APK stored in cache/updates/. */
+    public static String buildUpdateProviderUriString(String packageName, String apkFileName) {
+        if (packageName == null || apkFileName == null) return null;
+        String pkg = packageName.trim();
+        if (pkg.isEmpty() || pkg.indexOf('/') >= 0 || pkg.indexOf('\\') >= 0) return null;
+        if (!apkFileName.startsWith("GBrams-") || !apkFileName.endsWith(".apk")) return null;
+        if (apkFileName.indexOf('/') >= 0
+                || apkFileName.indexOf('\\') >= 0
+                || apkFileName.indexOf('%') >= 0
+                || apkFileName.contains("..")) {
+            return null;
+        }
+        return "content://" + pkg + ".fileprovider/" + FILE_PROVIDER_ROOT + "/" + apkFileName;
+    }
+
+    /** Removes older cached GBrams-*.apk / .part files so cache/updates/ stays lean. */
+    public static void pruneStaleApks(File updatesDir, String keepFileName) {
+        if (updatesDir == null || !updatesDir.isDirectory()) return;
+        File[] files = updatesDir.listFiles();
+        if (files == null) return;
+        for (int i = 0; i < files.length; i++) {
+            File f = files[i];
+            if (f == null || !f.isFile()) continue;
+            String n = f.getName();
+            if (keepFileName != null && keepFileName.equals(n)) continue;
+            if (n.startsWith("GBrams-") && (n.endsWith(".apk") || n.endsWith(".part"))) {
+                f.delete();
+            }
+        }
+    }
+
+    /** True when onResume should auto-launch a pending downloaded APK without causing an Unknown-Sources loop. */
+    public static boolean shouldAutoResumeInstall(
+            boolean hasPendingFile, boolean canInstallPackages, boolean awaitingPermissionGrant) {
+        if (!hasPendingFile) return false;
+        return canInstallPackages || !awaitingPermissionGrant;
+    }
+
+    /** True when installApk was triggered while the host Activity is unavailable or backgrounded (e.g. screen off). */
+    public static boolean shouldDeferInstallUntilResume(
+            boolean activityNull, boolean finishing, boolean destroyed, boolean backgrounded) {
+        return activityNull || finishing || destroyed || backgrounded;
+    }
+
     private static String computeSha256Hex(File f) throws Exception {
         MessageDigest md = MessageDigest.getInstance("SHA-256");
         InputStream in = new BufferedInputStream(new FileInputStream(f));
@@ -500,6 +551,7 @@ public final class GBramsUpdater {
                 try {
                     if (dest.isFile() && dest.length() == rel.apkSize) {
                         if (rel.sha256 == null || rel.sha256.equalsIgnoreCase(computeSha256Hex(dest))) {
+                            pruneStaleApks(dir, dest.getName());
                             ui.post(new Runnable() {
                                 @Override
                                 public void run() { cb.onSuccess(dest); }
@@ -558,6 +610,7 @@ public final class GBramsUpdater {
                         if (!part.renameTo(dest)) {
                             throw new IOException("Không thể lưu tệp cập nhật");
                         }
+                        pruneStaleApks(dir, dest.getName());
                         ui.post(new Runnable() {
                             @Override
                             public void run() { cb.onSuccess(dest); }
@@ -584,13 +637,30 @@ public final class GBramsUpdater {
         t.start();
     }
 
-    /** Resumes pending PackageInstaller session automatically once Unknown Sources permission is granted. */
+    /** Resumes pending APK installation once Activity returns to foreground or Unknown Sources is granted. */
     public static void onActivityResume(Activity act) {
+        if (act == null) return;
+        sResumedActivity = act;
+        sActivityPaused = false;
         File pending = sPendingInstallFile;
-        if (pending == null || act == null) return;
-        if (Build.VERSION.SDK_INT < 26 || act.getPackageManager().canRequestPackageInstalls()) {
+        boolean hasPending = pending != null && pending.isFile();
+        if (!hasPending) {
             sPendingInstallFile = null;
+            sAwaitingUnknownSourcesGrant = false;
+            return;
+        }
+        boolean canInstall = Build.VERSION.SDK_INT < 26 || act.getPackageManager().canRequestPackageInstalls();
+        if (shouldAutoResumeInstall(true, canInstall, sAwaitingUnknownSourcesGrant)) {
+            sPendingInstallFile = null;
+            sAwaitingUnknownSourcesGrant = false;
             installApk(act, pending, sPendingFallbackUrl);
+        }
+    }
+
+    public static void onActivityPause(Activity act) {
+        if (act != null && sResumedActivity == act) {
+            sResumedActivity = null;
+            sActivityPaused = true;
         }
     }
 
@@ -633,11 +703,22 @@ public final class GBramsUpdater {
         } catch (Throwable ignore) {}
     }
 
-    public static void installApk(Activity act, File apkFile, String fallbackUrl) {
-        if (act == null || apkFile == null || !apkFile.isFile()) return;
+    public static void installApk(final Activity act, final File apkFile, final String fallbackUrl) {
+        if (apkFile == null || !apkFile.isFile()) return;
         sPendingFallbackUrl = fallbackUrl;
+        boolean actNull = act == null;
+        boolean finishing = !actNull && act.isFinishing();
+        boolean destroyed = !actNull && Build.VERSION.SDK_INT >= 17 && act.isDestroyed();
+        boolean backgrounded = !actNull && sActivityPaused && sResumedActivity != act;
+        if (shouldDeferInstallUntilResume(actNull, finishing, destroyed, backgrounded)) {
+            sPendingInstallFile = apkFile;
+            sAwaitingUnknownSourcesGrant = false;
+            return;
+        }
+
         if (Build.VERSION.SDK_INT >= 26 && !act.getPackageManager().canRequestPackageInstalls()) {
             sPendingInstallFile = apkFile;
+            sAwaitingUnknownSourcesGrant = true;
             Toast.makeText(
                     act,
                     "Hãy bật \"Cho phép từ nguồn này\" rồi bấm Quay lại để cài GBrams mới.",
@@ -648,49 +729,103 @@ public final class GBramsUpdater {
                         Uri.parse("package:" + act.getPackageName()));
                 act.startActivity(perm);
                 return;
-            } catch (Throwable ignore) {}
+            } catch (Throwable ignore) {
+                sAwaitingUnknownSourcesGrant = false;
+            }
         }
 
-        PackageInstaller installer = act.getPackageManager().getPackageInstaller();
-        PackageInstaller.SessionParams params =
-                new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
-        params.setAppPackageName(act.getPackageName());
-        params.setSize(apkFile.length());
+        sPendingInstallFile = null;
+        sAwaitingUnknownSourcesGrant = false;
 
-        PackageInstaller.Session session = null;
-        try {
-            int sessionId = installer.createSession(params);
-            session = installer.openSession(sessionId);
-            InputStream in = new BufferedInputStream(new FileInputStream(apkFile), 65536);
-            OutputStream out = session.openWrite("gbrams_update.apk", 0, apkFile.length());
+        // Primary path: direct foreground system PackageInstaller via CrashResistantFileProvider
+        // (0ms UI-thread I/O, zero PendingIntent/Android 14-16 BAL blocks, universal across OneUI/HyperOS/Pixel)
+        String providerUriStr = buildUpdateProviderUriString(act.getPackageName(), apkFile.getName());
+        if (providerUriStr != null) {
             try {
-                byte[] buf = new byte[65536];
-                int n;
-                while ((n = in.read(buf)) >= 0) {
-                    out.write(buf, 0, n);
-                }
-                session.fsync(out);
-            } finally {
-                try { out.close(); } catch (Throwable ignore) {}
-                try { in.close(); } catch (Throwable ignore) {}
-            }
-
-            Intent cbIntent = new Intent(act, BramsSettingsActivity.class);
-            cbIntent.setAction(ACTION_INSTALL_STATUS);
-            cbIntent.setPackage(act.getPackageName());
-            int flags = PendingIntent.FLAG_UPDATE_CURRENT;
-            if (Build.VERSION.SDK_INT >= 31) {
-                flags |= PendingIntent.FLAG_MUTABLE;
-            }
-            PendingIntent pi = PendingIntent.getActivity(act, 0x6762, cbIntent, flags);
-            session.commit(pi.getIntentSender());
-            session.close();
-        } catch (Throwable t) {
-            if (session != null) {
-                try { session.abandon(); } catch (Throwable ignore) {}
-            }
-            openBrowserFallback(act, fallbackUrl);
+                Uri contentUri = Uri.parse(providerUriStr);
+                Intent viewIntent = new Intent(Intent.ACTION_VIEW);
+                viewIntent.setDataAndType(contentUri, "application/vnd.android.package-archive");
+                viewIntent.setClipData(ClipData.newRawUri("", contentUri));
+                viewIntent.putExtra(Intent.EXTRA_NOT_UNKNOWN_SOURCE, true);
+                viewIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                        | Intent.FLAG_ACTIVITY_NEW_TASK
+                        | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                act.startActivity(viewIntent);
+                return;
+            } catch (Throwable ignoreAndTrySession) {}
         }
+
+        commitSessionAsync(act, apkFile, fallbackUrl);
+    }
+
+    private static void commitSessionAsync(final Activity act, final File apkFile, final String fallbackUrl) {
+        final Context appCtx = act.getApplicationContext();
+        final Handler ui = new Handler(Looper.getMainLooper());
+        Thread t = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                PackageInstaller installer = appCtx.getPackageManager().getPackageInstaller();
+                PackageInstaller.SessionParams params =
+                        new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+                params.setAppPackageName(appCtx.getPackageName());
+                params.setSize(apkFile.length());
+
+                PackageInstaller.Session session = null;
+                try {
+                    int sessionId = installer.createSession(params);
+                    session = installer.openSession(sessionId);
+                    InputStream in = new BufferedInputStream(new FileInputStream(apkFile), 65536);
+                    OutputStream out = session.openWrite("gbrams_update.apk", 0, apkFile.length());
+                    try {
+                        byte[] buf = new byte[65536];
+                        int n;
+                        while ((n = in.read(buf)) >= 0) {
+                            out.write(buf, 0, n);
+                        }
+                        session.fsync(out);
+                    } finally {
+                        try { out.close(); } catch (Throwable ignore) {}
+                        try { in.close(); } catch (Throwable ignore) {}
+                    }
+
+                    Intent cbIntent = new Intent(appCtx, BramsSettingsActivity.class);
+                    cbIntent.setAction(ACTION_INSTALL_STATUS);
+                    cbIntent.setPackage(appCtx.getPackageName());
+                    cbIntent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                    int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+                    if (Build.VERSION.SDK_INT >= 31) {
+                        flags |= PendingIntent.FLAG_MUTABLE;
+                    }
+                    PendingIntent pi = null;
+                    if (Build.VERSION.SDK_INT >= 34) {
+                        try {
+                            Bundle opts = ActivityOptions.makeBasic()
+                                    .setPendingIntentCreatorBackgroundActivityStartMode(
+                                            ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
+                                    .toBundle();
+                            pi = PendingIntent.getActivity(appCtx, 0x6762, cbIntent, flags, opts);
+                        } catch (Throwable ignore) {}
+                    }
+                    if (pi == null) {
+                        pi = PendingIntent.getActivity(appCtx, 0x6762, cbIntent, flags);
+                    }
+                    session.commit(pi.getIntentSender());
+                    session.close();
+                } catch (Throwable err) {
+                    if (session != null) {
+                        try { session.abandon(); } catch (Throwable ignore) {}
+                    }
+                    ui.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            openBrowserFallback(act, fallbackUrl);
+                        }
+                    });
+                }
+            }
+        }, "gbrams-pkg-session");
+        t.setDaemon(true);
+        t.start();
     }
 
     private static String formatMb(long bytes) {
@@ -867,7 +1002,9 @@ public final class GBramsUpdater {
             public void onClick(View v) {
                 if (downloading[0]) return;
                 if (readyApk[0] != null && readyApk[0].isFile()) {
-                    dlg.dismiss();
+                    progWrap.setVisibility(View.VISIBLE);
+                    statusTv.setTextColor(p.secondaryLabel);
+                    statusTv.setText("Đang mở trình cài đặt Android…");
                     installApk(act, readyApk[0], rel.apkUrl);
                     return;
                 }
@@ -901,11 +1038,11 @@ public final class GBramsUpdater {
                         ViewGroup.LayoutParams lp = barFill.getLayoutParams();
                         lp.width = barTrack.getWidth() > 0 ? barTrack.getWidth() : AppleHigUi.MATCH;
                         barFill.setLayoutParams(lp);
-                        statusTv.setText("Đã tải & xác thực SHA-256 thành công!");
+                        statusTv.setTextColor(p.secondaryLabel);
+                        statusTv.setText("Đã tải xong — đang mở trình cài đặt Android…");
                         updateBtn.setAlpha(1.0f);
                         updateBtn.setText("Cài đặt ngay");
                         laterBtn.setText("Đóng");
-                        dlg.dismiss();
                         installApk(act, verifiedApk, rel.apkUrl);
                     }
 

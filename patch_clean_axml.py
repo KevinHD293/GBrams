@@ -384,7 +384,8 @@ def patch_manifest(data: bytes, target_version: str = "1.0.3") -> bytes:
     )
 
     # 2. Clone com.google.android.apps.inputmethod.latin.preference.SettingsActivity -> BramsSettingsActivity
-    #    keeping exported=true, label=@0x7f140c9c, theme=@0x7f150433, configChanges=0x30, and shared taskAffinity!
+    #    keeping exported=true, singleTop launchMode, label=@0x7f140c9c, theme=@0x7f150433, configChanges=0x30, and shared taskAffinity!
+    a_launch_mode = ensure_attr("launchMode", 0x0101001D)
     old_cls = strings.index(GBOARD_SETTINGS_CLASS)
     new_cls = add_str(ACT_CLASS)
     liq_cls = add_str("com.liquidglass.kb.SettingsActivity")
@@ -409,17 +410,19 @@ def patch_manifest(data: bytes, target_version: str = "1.0.3") -> bytes:
     act_end = find_element_end(chunks, act_start)
     assert act_end == act_start + 1, "Expected SettingsActivity to have no child intent-filters"
 
-    def clone_activity(target_cls_idx: int, exported_bool: bool):
+    def clone_activity(target_cls_idx: int, exported_bool: bool, single_top: bool = False):
         out = []
         for ct, buf in chunks[act_start:act_end + 1]:
             nb = bytearray(buf)
             if ct == RES_XML_START_ELEMENT_TYPE:
-                attr_start, attr_size, attr_count = struct.unpack_from("<HHH", nb, 24)
+                attr_start, attr_size, attr_count, id_idx, cls_idx, sty_idx = struct.unpack_from("<HHHHHH", nb, 24)
                 base = 16 + attr_start
+                launch_off = None
+                insert_pos = attr_count
                 for i in range(attr_count):
                     ao = base + i * attr_size
                     ans, aname, raw_v, tv_sz, tv_z, tv_type, tv_data = struct.unpack_from("<IIIHBBI", nb, ao)
-                    rid = res_ids[aname] if aname < len(res_ids) else 0
+                    rid = res_ids[aname] if aname < len(res_ids) else 0x7FFFFFFF
                     if rid == 0x01010003:
                         if raw_v == old_cls:
                             raw_v = target_cls_idx
@@ -429,10 +432,29 @@ def patch_manifest(data: bytes, target_version: str = "1.0.3") -> bytes:
                     elif rid == 0x01010010 and tv_type == TYPE_INT_BOOLEAN:
                         struct.pack_into("<IIIHBBI", nb, ao, ans, aname, 0xFFFFFFFF, tv_sz, tv_z, TYPE_INT_BOOLEAN,
                                          0xFFFFFFFF if exported_bool else 0)
+                    elif rid == 0x0101001D:
+                        launch_off = ao
+                    elif rid > 0x0101001D and insert_pos == attr_count:
+                        insert_pos = i
+                if single_top:
+                    if launch_off is not None:
+                        struct.pack_into("<IIIHBBI", nb, launch_off, ns_android, a_launch_mode, 0xFFFFFFFF, 8, 0, 0x10, 1)
+                    else:
+                        ins_byte_off = base + insert_pos * attr_size
+                        new_attr = struct.pack("<IIIHBBI", ns_android, a_launch_mode, 0xFFFFFFFF, 8, 0, 0x10, 1)
+                        nb = bytearray(nb[:ins_byte_off]) + new_attr + bytearray(nb[ins_byte_off:])
+                        if id_idx > insert_pos:
+                            id_idx += 1
+                        if cls_idx > insert_pos:
+                            cls_idx += 1
+                        if sty_idx > insert_pos:
+                            sty_idx += 1
+                        struct.pack_into("<I", nb, 4, len(nb))
+                        struct.pack_into("<HHHHHH", nb, 24, attr_start, attr_size, attr_count + 1, id_idx, cls_idx, sty_idx)
             out.append((ct, nb))
         return out
 
-    cloned = clone_activity(new_cls, True) + clone_activity(liq_cls, False)
+    cloned = clone_activity(new_cls, True, True) + clone_activity(liq_cls, False, False)
     new_chunks = chunks[:act_end + 1] + cloned + chunks[act_end + 1:]
     return build_axml(strings, res_ids, flags, new_chunks)
 
@@ -668,6 +690,30 @@ def patch_vietnamese_cond_xml(data: bytes) -> bytes:
     return build_axml(strings, res_ids, flags, out_chunks)
 
 
+def patch_file_provider_paths_xml(data: bytes) -> bytes:
+    """Add <cache-path name='gbrams_updates' path='updates/'/> to res/7Yf1.xml for OTA APK installation."""
+    strings, res_ids, flags, chunks = parse_axml(data)
+    assert len(res_ids) == 0, "Expected 0 res_ids in res/7Yf1.xml"
+    _, add_str = make_attr_helper(strings, res_ids, chunks)
+    NO_NS = 0xFFFFFFFF
+    s_cache_path = add_str("cache-path")
+    s_name = add_str("name")
+    s_path = add_str("path")
+    s_upd_name = add_str("gbrams_updates")
+    s_upd_path = add_str("updates/")
+
+    upd_elem = [
+        make_start_element(NO_NS, s_cache_path, [
+            (NO_NS, s_name, s_upd_name, TYPE_STRING, s_upd_name, 1),
+            (NO_NS, s_path, s_upd_path, TYPE_STRING, s_upd_path, 2),
+        ]),
+        make_end_element(NO_NS, s_cache_path),
+    ]
+    paths_end = find_element_end(chunks, 0)
+    new_chunks = chunks[:paths_end] + upd_elem + chunks[paths_end:]
+    return build_axml(strings, res_ids, flags, new_chunks)
+
+
 def main():
     base_dir = os.path.dirname(os.path.abspath(__file__))
     target_ver = read_target_version(base_dir)
@@ -685,6 +731,7 @@ def main():
         c8q = patch_vietnamese_cond_xml(zf.read("res/8Cq.xml"))
         aa5 = patch_vietnamese_cond_xml(zf.read("res/aa5.xml"))
         nbm = patch_vietnamese_cond_xml(zf.read("res/nBM.xml"))
+        fp_paths = patch_file_provider_paths_xml(zf.read("res/7Yf1.xml"))
         adaptive_icon_xml = zf.read("res/mipmap-anydpi-v26/ic_gboardsamsung_app.xml")
 
     os.makedirs(os.path.join(out_dir, "res"), exist_ok=True)
@@ -698,6 +745,7 @@ def main():
         ("res/8Cq.xml", c8q),
         ("res/aa5.xml", aa5),
         ("res/nBM.xml", nbm),
+        ("res/7Yf1.xml", fp_paths),
         ("res/Ki_.xml", adaptive_icon_xml),
         ("res/31D.xml", adaptive_icon_xml),
     ):

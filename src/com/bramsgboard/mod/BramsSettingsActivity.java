@@ -1266,6 +1266,7 @@ public class BramsSettingsActivity extends Activity {
 
     @Override
     protected void onPause() {
+        GBramsUpdater.onActivityPause(this);
         if (liquidBackdrop != null) {
             liquidBackdrop.setRunning(false);
         }

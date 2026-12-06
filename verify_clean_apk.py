@@ -55,10 +55,16 @@ assert 'android:name(0x01010003)="android.permission.REQUEST_INSTALL_PACKAGES"' 
 assert 'android:name(0x01010003)="com.bramsgboard.mod.BramsSettingsActivity"' in manifest_tree
 assert 'android:name(0x01010003)="com.liquidglass.kb.SettingsActivity"' in manifest_tree
 brams_act_pos = manifest_tree.index('android:name(0x01010003)="com.bramsgboard.mod.BramsSettingsActivity"')
-brams_act_block = manifest_tree[max(0, brams_act_pos - 260):brams_act_pos + 380]
+brams_act_block = manifest_tree[max(0, brams_act_pos - 260):brams_act_pos + 560]
 assert "android:exported(0x01010010)=true" in brams_act_block, f"BramsSettingsActivity must be exported=true:\n{brams_act_block}"
+assert "android:launchMode(0x0101001d)=1" in brams_act_block, f"BramsSettingsActivity must have launchMode=singleTop(1):\n{brams_act_block}"
 assert 'android:taskAffinity(0x01010012)="com.google.android.apps.inputmethod.latin.preference.SettingsActivity"' in brams_act_block, (
     f"BramsSettingsActivity must share taskAffinity with SettingsActivity:\n{brams_act_block}"
+)
+
+fp_tree = run([f"{BT}/aapt2", "dump", "xmltree", APK, "--file", "res/7Yf1.xml"])
+assert 'name="gbrams_updates"' in fp_tree and 'path="updates/"' in fp_tree, (
+    f"Missing gbrams_updates cache-path in res/7Yf1.xml:\n{fp_tree}"
 )
 
 for disabled_feat in (
@@ -315,7 +321,7 @@ subprocess.run([
     f"{CLEAN}/verify_dex/classes9.dex",
 ], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 for rel_src, syms in [
-    ("com/bramsgboard/mod/GBramsUpdater.java", ("parseRelease", "compareVersions", "validApkUrl", "checkOnAppOpen", "showUpdatePopup", "installApk", "computePopupWidthPx", "shouldStackPopupButtons", "computePopupNotesMaxHeightPx")),
+    ("com/bramsgboard/mod/GBramsUpdater.java", ("parseRelease", "compareVersions", "validApkUrl", "checkOnAppOpen", "showUpdatePopup", "installApk", "buildUpdateProviderUriString", "pruneStaleApks", "shouldAutoResumeInstall", "shouldDeferInstallUntilResume", "computePopupWidthPx", "shouldStackPopupButtons", "computePopupNotesMaxHeightPx")),
     ("com/bramsgboard/mod/AppleHigUi.java", ("HigSwitchView", "createSegmentedControl", "createInsetCard", "addSwitchRow", "computeHeaderTopInsetPx", "shouldShowStickyTop", "shouldKeepBackdropBehindIme")),
     ("com/bramsgboard/mod/GBramsEnginePrefs.java", ("setDigitHintsUnified", "setSwitchKeyMode", "openGboardSubPage", "openAdvancedExtensions")),
     ("com/bramsgboard/mod/GBramsTypingUi.java", ("populateTypingTab", "setDigitHintsUnified", "setSwitchKeyMode", "checkManual")),

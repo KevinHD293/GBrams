@@ -327,6 +327,7 @@ def main():
         "res/8Cq.xml": open(os.path.join(CLEAN, "patched_xml", "res", "8Cq.xml"), "rb").read(),
         "res/aa5.xml": open(os.path.join(CLEAN, "patched_xml", "res", "aa5.xml"), "rb").read(),
         "res/nBM.xml": open(os.path.join(CLEAN, "patched_xml", "res", "nBM.xml"), "rb").read(),
+        "res/7Yf1.xml": open(os.path.join(CLEAN, "patched_xml", "res", "7Yf1.xml"), "rb").read(),
         "res/Ki_.xml": open(os.path.join(CLEAN, "patched_xml", "res", "Ki_.xml"), "rb").read(),
         "res/31D.xml": open(os.path.join(CLEAN, "patched_xml", "res", "31D.xml"), "rb").read(),
         "res/drawable-nodpi/ic_gboardsamsung_launcher_layer.png": layer_png,

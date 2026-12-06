@@ -181,8 +181,8 @@ public final class TestCleanBrams {
                 + "and all v1.0.1 crash-fix & battery-saving invariants verified!");
 
         // 8. Verify v1.0.2 Apple HIG Design System, Unified 4-Tab Architecture & Zero-Overlap State Sync!
-        if (!"1.1.2".equals(AppleHigUi.GBRAMS_VERSION)) {
-            throw new AssertionError("Expected GBRAMS_VERSION 1.1.2, got " + AppleHigUi.GBRAMS_VERSION);
+        if (!"1.1.3".equals(AppleHigUi.GBRAMS_VERSION)) {
+            throw new AssertionError("Expected GBRAMS_VERSION 1.1.3, got " + AppleHigUi.GBRAMS_VERSION);
         }
         AppleHigUi.HigPalette lightHig = AppleHigUi.HigPalette.forColors(false, 1.0f);
         AppleHigUi.HigPalette darkHig = AppleHigUi.HigPalette.forColors(true, 1.0f);
@@ -758,8 +758,8 @@ public final class TestCleanBrams {
         System.out.println("PASS TestCleanBrams v1.0.4: Brams Bare-Switch Entrance Animation, Android 13-16 SubPage Back Navigation, Vietnamese Function Search, and Verbatim Brams Spacebar Swipe & 2D Hold-Trackpad verified!");
 
         // 20. Verify v1.0.5+ Release — Version 1.0.9, Liquid Anti-Flicker Guards & Large-Font Update Popup Layout:
-        if (!"1.1.2".equals(AppleHigUi.GBRAMS_VERSION)) {
-            throw new AssertionError("Expected AppleHigUi.GBRAMS_VERSION == '1.1.2', got '" + AppleHigUi.GBRAMS_VERSION + "'");
+        if (!"1.1.3".equals(AppleHigUi.GBRAMS_VERSION)) {
+            throw new AssertionError("Expected AppleHigUi.GBRAMS_VERSION == '1.1.3', got '" + AppleHigUi.GBRAMS_VERSION + "'");
         }
 
         // 20a. Liquid anti-flicker guards:
@@ -2168,6 +2168,57 @@ public final class TestCleanBrams {
             throw new AssertionError("Missing GBramsLanguageUi / BramsSettingsActivity language sub-page bindings: " + e);
         }
 
+        // 28. Verify OTA Installer Fix (CrashResistantFileProvider content:// URI, resume gate & cache pruning):
+        String expectedProviderUri =
+                "content://gboardsamsung.com.google.android.inputmethod.latin.fileprovider/gbrams_updates/GBrams-1.1.3-vi.apk";
+        if (!expectedProviderUri.equals(GBramsUpdater.buildUpdateProviderUriString(
+                "gboardsamsung.com.google.android.inputmethod.latin", "GBrams-1.1.3-vi.apk"))
+                || GBramsUpdater.buildUpdateProviderUriString("gboardsamsung.com.google.android.inputmethod.latin", "../evil.apk") != null
+                || GBramsUpdater.buildUpdateProviderUriString("gboardsamsung.com.google.android.inputmethod.latin", "sub/GBrams-1.1.3-vi.apk") != null
+                || GBramsUpdater.buildUpdateProviderUriString("gboardsamsung.com.google.android.inputmethod.latin", "notes.txt") != null
+                || GBramsUpdater.buildUpdateProviderUriString("", "GBrams-1.1.3-vi.apk") != null) {
+            throw new AssertionError("GBramsUpdater.buildUpdateProviderUriString validation failed!");
+        }
+        if (GBramsUpdater.shouldAutoResumeInstall(false, true, false)
+                || !GBramsUpdater.shouldAutoResumeInstall(true, true, true)
+                || !GBramsUpdater.shouldAutoResumeInstall(true, true, false)
+                || !GBramsUpdater.shouldAutoResumeInstall(true, false, false)
+                || GBramsUpdater.shouldAutoResumeInstall(true, false, true)) {
+            throw new AssertionError("GBramsUpdater.shouldAutoResumeInstall state machine failed!");
+        }
+        if (!GBramsUpdater.shouldDeferInstallUntilResume(true, false, false, false)
+                || !GBramsUpdater.shouldDeferInstallUntilResume(false, true, false, false)
+                || !GBramsUpdater.shouldDeferInstallUntilResume(false, false, true, false)
+                || !GBramsUpdater.shouldDeferInstallUntilResume(false, false, false, true)
+                || GBramsUpdater.shouldDeferInstallUntilResume(false, false, false, false)) {
+            throw new AssertionError("GBramsUpdater.shouldDeferInstallUntilResume gate failed!");
+        }
+        java.io.File tmpUpdDir = new java.io.File(System.getProperty("java.io.tmpdir"), "gbrams_upd_test_" + System.nanoTime());
+        if (!tmpUpdDir.mkdirs()) {
+            throw new AssertionError("Failed to create temp dir for pruneStaleApks test");
+        }
+        try {
+            java.io.File oldApk = new java.io.File(tmpUpdDir, "GBrams-1.1.1-vi.apk");
+            java.io.File oldPart = new java.io.File(tmpUpdDir, "GBrams-1.1.2-vi.apk.part");
+            java.io.File curApk = new java.io.File(tmpUpdDir, "GBrams-1.1.3-vi.apk");
+            if (!oldApk.createNewFile() || !oldPart.createNewFile() || !curApk.createNewFile()) {
+                throw new AssertionError("Failed to create temp test APK files");
+            }
+            GBramsUpdater.pruneStaleApks(tmpUpdDir, curApk.getName());
+            if (oldApk.exists() || oldPart.exists() || !curApk.isFile()) {
+                throw new AssertionError("GBramsUpdater.pruneStaleApks failed to clean stale APKs while keeping current APK!");
+            }
+        } catch (java.io.IOException ioEx) {
+            throw new AssertionError("Temp file error in pruneStaleApks test: " + ioEx);
+        } finally {
+            java.io.File[] rem = tmpUpdDir.listFiles();
+            if (rem != null) {
+                for (java.io.File rf : rem) rf.delete();
+            }
+            tmpUpdDir.delete();
+        }
+
         System.out.println("PASS TestCleanBrams v1.1.2: Native VietIme Composer, Subtype Routing, Smart Auto-Correction, Habit Learning & Language UI verified!");
+        System.out.println("PASS TestCleanBrams v1.1.3: FileProvider OTA Installer, Android 14-16 BAL Guard, Resume State Machine & Cache Pruning verified!");
     }
 }
