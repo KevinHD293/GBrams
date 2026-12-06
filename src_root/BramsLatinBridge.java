@@ -402,22 +402,24 @@ public final class BramsLatinBridge {
             if (kd == null) return false;
             int code = kd.c;
 
-            // Globe key: honor 1-language lock, or toggle VI <-> EN when bilingual on a single Gboard subtype
+            // Globe key: honor 1-language lock, or step cleanly across all enabled languages
             if ((code == KEYCODE_GLOBE_NEXT_LANG || code == KEYCODE_GLOBE_NEXT_LANG_ALL)
                     && ime.C != null) {
+                commitLiteralComposing(ime);
                 if (GBramsSmartEngine.isSingleLanguageLocked(ime.C)) {
-                    commitLiteralComposing(ime);
                     return true;
                 }
-                if (GBramsEnginePrefs.countEnabledGboardSubtypes(ime.C) <= 1
-                        && !GBramsEnginePrefs.stepGboardLanguage(ime.C, true)) {
-                    commitLiteralComposing(ime);
-                    int nextLang = GBramsSmartEngine.toggleActiveTypingLang(ime.C);
-                    sLastActiveLang = nextLang;
+                GBramsSmartEngine.ensureGboardLanguagesSynced(ime.C);
+                if (GBramsEnginePrefs.stepGboardLanguage(ime.C, true)) {
                     BramsHaptics.playLanguageSwipePulse(ime.C);
                     BramsThemes.onAppearancePrefsChanged();
                     return true;
                 }
+                GBramsSmartEngine.stepActiveEnabledLanguage(ime.C, true);
+                sLastActiveLang = GBramsSmartEngine.getActiveTypingLang(ime.C);
+                BramsHaptics.playLanguageSwipePulse(ime.C);
+                BramsThemes.onAppearancePrefsChanged();
+                return true;
             }
 
             int lang = resolveSmartLang(ime);

@@ -1,10 +1,12 @@
 package com.bramsgboard.mod;
 
+import android.app.Activity;
 import android.app.Dialog;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
 import android.provider.Settings;
 import android.util.DisplayMetrics;
 import android.view.Gravity;
@@ -13,6 +15,10 @@ import android.view.Window;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.Toast;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.lang.ref.WeakReference;
 
 /**
@@ -424,7 +430,7 @@ public final class GBramsTypingUi {
         AppleHigUi.addNavigationRow(
                 p, toolsCard, AppleHigUi.IOS_PURPLE, AppleHigUi.ICON_PUZZLE,
                 "Tiện ích mở rộng nâng cao",
-                "Máy tính nhanh, gõ tắt mở rộng, thanh công cụ & sao lưu",
+                "Máy tính nhanh, gõ tắt mở rộng & thanh công cụ",
                 null,
                 new Runnable() {
                     @Override
@@ -447,7 +453,40 @@ public final class GBramsTypingUi {
 
         AppleHigUi.mountInsetCard(p, host, toolsCard);
 
-        // 5. HỆ THỐNG & QUYỀN RIÊNG TƯ
+        // 5. SAO LƯU & KHÔI PHỤC CÀI ĐẶT (100% Full GBrams + Liquid + Engine State)
+        AppleHigUi.addSectionHeader(p, host, "Sao lưu & Khôi phục cài đặt");
+        LinearLayout backupCard = AppleHigUi.createInsetCard(p);
+
+        AppleHigUi.addNavigationRow(
+                p, backupCard, AppleHigUi.IOS_BLUE, AppleHigUi.ICON_CLOUD_DOWNLOAD,
+                "Sao lưu cài đặt ra tệp",
+                "Lưu chủ đề, âm phím, LED RGB, ngôn ngữ, kiểu gõ & bố cục (.json)",
+                "Xuất tệp",
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        act.startBackupExport();
+                    }
+                });
+
+        AppleHigUi.addNavigationRow(
+                p, backupCard, AppleHigUi.IOS_GREEN, AppleHigUi.ICON_SPARKLE,
+                "Khôi phục cài đặt từ tệp",
+                "Nhập tệp sao lưu (.json) và áp dụng ngay không cần khởi động lại",
+                "Nhập tệp",
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        act.startBackupImport();
+                    }
+                });
+
+        AppleHigUi.mountInsetCard(p, host, backupCard);
+        AppleHigUi.addSectionFooter(
+                p, host,
+                "Tệp sao lưu chứa trọn vẹn cài đặt Brams 3D, kính lỏng Liquid, bộ switch, đèn RGB, kiểu gõ Tiếng Việt và bố cục phím.");
+
+        // 6. HỆ THỐNG & QUYỀN RIÊNG TƯ
         AppleHigUi.addSectionHeader(p, host, "Hệ thống & Quyền riêng tư");
         LinearLayout sysCard = AppleHigUi.createInsetCard(p);
 
@@ -649,6 +688,217 @@ public final class GBramsTypingUi {
         btnRow.addView(cancelBtn, lpCancel);
         btnRow.addView(confirmBtn, new LinearLayout.LayoutParams(0, AppleHigUi.WRAP, 1f));
         card.addView(btnRow, new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP));
+
+        dlg.setContentView(card);
+        Window w = dlg.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(0));
+            w.setLayout(targetW, AppleHigUi.WRAP);
+        }
+        dlg.show();
+    }
+
+    public static void handleBackupActivityResult(
+            final BramsSettingsActivity act, int requestCode, int resultCode, Intent data) {
+        if (act == null || act.isFinishing() || resultCode != Activity.RESULT_OK || data == null) {
+            return;
+        }
+        Uri uri = data.getData();
+        if (uri == null) return;
+
+        if (requestCode == BramsSettingsActivity.REQ_EXPORT_BACKUP) {
+            try {
+                String json = GBramsBackupManager.exportToJson(act);
+                byte[] utf8 = json.getBytes("UTF-8");
+                OutputStream os = act.getContentResolver().openOutputStream(uri, "wt");
+                if (os == null) {
+                    os = act.getContentResolver().openOutputStream(uri);
+                }
+                if (os == null) {
+                    throw new IllegalStateException("Không thể ghi vào tệp đích");
+                }
+                try {
+                    os.write(utf8);
+                    os.flush();
+                } finally {
+                    try { os.close(); } catch (Throwable ignore) {}
+                }
+                GBramsBackupManager.ParsedBackup check = GBramsBackupManager.decodeJsonToStores(json);
+                BramsSound.playFx(act, BramsSound.FX_SWITCH);
+                showBackupStatusDialog(
+                        act,
+                        "Đã sao lưu thành công",
+                        "Đã xuất trọn vẹn " + check.totalEntries
+                                + " mục cài đặt (Giao diện Brams & Liquid, Âm phím, Đèn RGB, Ngôn ngữ, Kiểu gõ & Bố cục) ra tệp JSON.",
+                        false,
+                        null);
+            } catch (Throwable err) {
+                showBackupStatusDialog(
+                        act,
+                        "Sao lưu thất bại",
+                        "Không thể ghi tệp sao lưu: " + (err.getMessage() != null ? err.getMessage() : err.getClass().getSimpleName()),
+                        false,
+                        null);
+            }
+        } else if (requestCode == BramsSettingsActivity.REQ_IMPORT_BACKUP) {
+            try {
+                InputStream is = act.getContentResolver().openInputStream(uri);
+                if (is == null) {
+                    throw new IllegalStateException("Không thể đọc tệp đã chọn");
+                }
+                ByteArrayOutputStream bos = new ByteArrayOutputStream(8192);
+                try {
+                    byte[] buf = new byte[8192];
+                    int total = 0;
+                    int n;
+                    while ((n = is.read(buf)) >= 0) {
+                        total += n;
+                        if (total > 8 * 1024 * 1024) {
+                            throw new IllegalArgumentException("Tệp vượt quá giới hạn 8 MB");
+                        }
+                        bos.write(buf, 0, n);
+                    }
+                } finally {
+                    try { is.close(); } catch (Throwable ignore) {}
+                }
+                final String rawJson = new String(bos.toByteArray(), "UTF-8");
+                final GBramsBackupManager.ParsedBackup preview = GBramsBackupManager.decodeJsonToStores(rawJson);
+                String body = preview.isLegacyPatchesFormat
+                        ? "Tệp sao lưu định dạng tiện ích mở rộng đã sẵn sàng khôi phục."
+                        : ("Phiên bản tệp: GBrams " + (!preview.appVersion.isEmpty() ? preview.appVersion : "1.x")
+                                + "\nSố mục cài đặt: " + preview.totalEntries
+                                + "\n\nToàn bộ chủ đề, kính lỏng Liquid, âm phím, LED RGB, ngôn ngữ, kiểu gõ và bố cục sẽ được áp dụng ngay lập tức.");
+                showBackupStatusDialog(
+                        act,
+                        "Khôi phục cài đặt GBrams?",
+                        body,
+                        true,
+                        new Runnable() {
+                            @Override
+                            public void run() {
+                                try {
+                                    GBramsBackupManager.RestoreSummary res =
+                                            GBramsBackupManager.restoreFromJson(act, rawJson);
+                                    BramsSound.playFx(act, BramsSound.FX_SWITCH);
+                                    act.refreshCurrentTab();
+                                    Toast.makeText(
+                                            act,
+                                            "Đã khôi phục " + res.restoredEntries + " mục cài đặt thành công!",
+                                            Toast.LENGTH_SHORT).show();
+                                } catch (Throwable restoreErr) {
+                                    showBackupStatusDialog(
+                                            act,
+                                            "Khôi phục thất bại",
+                                            "Không thể áp dụng tệp sao lưu: "
+                                                    + (restoreErr.getMessage() != null
+                                                            ? restoreErr.getMessage()
+                                                            : restoreErr.getClass().getSimpleName()),
+                                            false,
+                                            null);
+                                }
+                            }
+                        });
+            } catch (Throwable err) {
+                showBackupStatusDialog(
+                        act,
+                        "Tệp sao lưu không hợp lệ",
+                        "Vui lòng chọn đúng tệp sao lưu (.json) được xuất từ GBrams.\nChi tiết: "
+                                + (err.getMessage() != null ? err.getMessage() : err.getClass().getSimpleName()),
+                        false,
+                        null);
+            }
+        }
+    }
+
+    private static void showBackupStatusDialog(
+            final BramsSettingsActivity act,
+            String titleText,
+            String bodyText,
+            boolean confirmRestore,
+            final Runnable onConfirm) {
+        if (act == null || act.isFinishing()) return;
+        final AppleHigUi.HigPalette p = act.hig != null ? act.hig : AppleHigUi.HigPalette.fromContext(act);
+        final Dialog dlg = new Dialog(act);
+        dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        dlg.setCanceledOnTouchOutside(!confirmRestore);
+
+        DisplayMetrics dm = act.getResources().getDisplayMetrics();
+        float fontScale = act.getResources().getConfiguration() != null
+                ? act.getResources().getConfiguration().fontScale
+                : 1.0f;
+        int targetW = GBramsUpdater.computePopupWidthPx(dm.widthPixels, p.dp, fontScale);
+
+        LinearLayout card = new LinearLayout(act);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(p.px(20f), p.px(18f), p.px(20f), p.px(16f));
+        GradientDrawable cardBg = new GradientDrawable();
+        cardBg.setCornerRadius(p.dp * 20f);
+        cardBg.setColor(p.dark ? 0xFF1E1E22 : 0xFFFFFFFF);
+        cardBg.setStroke(Math.max(1, Math.round(p.dp * 0.7f)), p.separator);
+        card.setBackground(cardBg);
+
+        TextView title = AppleHigUi.label(act, titleText, 17f, p.label, 1);
+        card.addView(title);
+
+        TextView body = AppleHigUi.label(act, bodyText, 13.5f, p.secondaryLabel, 0);
+        body.setLineSpacing(p.px(2f), 1.0f);
+        body.setPadding(0, p.px(8f), 0, p.px(16f));
+        card.addView(body);
+
+        if (confirmRestore) {
+            LinearLayout btnRow = new LinearLayout(act);
+            btnRow.setOrientation(LinearLayout.HORIZONTAL);
+
+            TextView cancelBtn = AppleHigUi.label(act, "Huỷ", 15f, p.label, 1);
+            cancelBtn.setGravity(Gravity.CENTER);
+            cancelBtn.setPadding(p.px(12f), p.px(11f), p.px(12f), p.px(11f));
+            GradientDrawable cancelBg = new GradientDrawable();
+            cancelBg.setCornerRadius(p.dp * 12f);
+            cancelBg.setColor(p.dark ? 0xFF2C2C30 : 0xFFEFEFF4);
+            cancelBtn.setBackground(cancelBg);
+            cancelBtn.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    dlg.dismiss();
+                }
+            });
+
+            TextView okBtn = AppleHigUi.label(act, "Khôi phục ngay", 15f, 0xFFFFFFFF, 1);
+            okBtn.setGravity(Gravity.CENTER);
+            okBtn.setPadding(p.px(12f), p.px(11f), p.px(12f), p.px(11f));
+            GradientDrawable okBg = new GradientDrawable();
+            okBg.setCornerRadius(p.dp * 12f);
+            okBg.setColor(p.blue);
+            okBtn.setBackground(okBg);
+            okBtn.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    dlg.dismiss();
+                    if (onConfirm != null) onConfirm.run();
+                }
+            });
+
+            LinearLayout.LayoutParams lpCancel = new LinearLayout.LayoutParams(0, AppleHigUi.WRAP, 1f);
+            lpCancel.rightMargin = p.px(8f);
+            btnRow.addView(cancelBtn, lpCancel);
+            btnRow.addView(okBtn, new LinearLayout.LayoutParams(0, AppleHigUi.WRAP, 1f));
+            card.addView(btnRow, new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP));
+        } else {
+            TextView doneBtn = AppleHigUi.label(act, "Đóng", 15f, 0xFFFFFFFF, 1);
+            doneBtn.setGravity(Gravity.CENTER);
+            doneBtn.setPadding(p.px(12f), p.px(11f), p.px(12f), p.px(11f));
+            GradientDrawable doneBg = new GradientDrawable();
+            doneBg.setCornerRadius(p.dp * 12f);
+            doneBg.setColor(p.blue);
+            doneBtn.setBackground(doneBg);
+            doneBtn.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    dlg.dismiss();
+                }
+            });
+            card.addView(doneBtn, new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP));
+        }
 
         dlg.setContentView(card);
         Window w = dlg.getWindow();

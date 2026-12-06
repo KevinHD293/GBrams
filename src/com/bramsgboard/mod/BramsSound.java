@@ -318,6 +318,14 @@ public final class BramsSound {
         return PROFILE_LABELS_VI[idx] + " · âm lượng " + currentVolumePct(context) + "%";
     }
 
+    public static void reloadPrefsAfterRestore(Context context) {
+        if (context == null) return;
+        syncPrefsFromStorage(context);
+        if (sEnabled) {
+            ensureInitAsync(context);
+        }
+    }
+
     private static void syncPrefsFromStorage(Context context) {
         try {
             SharedPreferences sp = BramsPrefs.get(context);

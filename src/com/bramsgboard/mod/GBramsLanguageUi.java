@@ -1,11 +1,15 @@
 package com.bramsgboard.mod;
 
+import android.app.Dialog;
 import android.content.Context;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.text.Editable;
 import android.text.TextWatcher;
+import android.util.DisplayMetrics;
 import android.view.Gravity;
 import android.view.View;
+import android.view.Window;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -13,12 +17,14 @@ import android.widget.TextView;
 import android.widget.Toast;
 import java.lang.ref.WeakReference;
 import java.util.List;
+import java.util.Locale;
 
 /**
- * Apple HIG "Ngôn ngữ & Kiểu gõ" sub-page for GBrams 1.1.4:
- * Supports flexible 1-language (locked single-language) OR multi-language (2..N languages)
- * selection, instant tap-to-activate language switching, 16-language built-in catalog +
- * 500+ language Gboard subtype picker, and Vietnamese Telex / Simple Telex / VNI rules.
+ * Apple HIG "Ngôn ngữ & Kiểu gõ" sub-page for GBrams 1.1.5:
+ * - Flexible 1-language (locked single-language) OR multi-language (2..N languages) mode
+ * - Instant Vietnamese Input Method chooser (Telex / Telex đơn giản / VNI) right when enabling
+ *   or tapping Tiếng Việt, plus inline top segmented bar
+ * - Automatic Globe switch-key restoration notice when 2+ languages are enabled
  */
 public final class GBramsLanguageUi {
     private static WeakReference<Runnable> sResumeRefresh;
@@ -28,6 +34,19 @@ public final class GBramsLanguageUi {
     public static void onActivityResume() {
         Runnable r = sResumeRefresh != null ? sResumeRefresh.get() : null;
         if (r != null) r.run();
+    }
+
+    public static boolean shouldOfferViMethodPicker(String tag) {
+        if (tag == null) return false;
+        String t = tag.trim().toLowerCase(Locale.ROOT);
+        return "vi-vn".equals(t) || "vi".equals(t) || t.startsWith("vi-") || t.startsWith("vi_");
+    }
+
+    public static String formatViMethodBadgeLabel(String viMethodLabel) {
+        String lbl = (viMethodLabel != null && !viMethodLabel.trim().isEmpty())
+                ? viMethodLabel.trim()
+                : "Telex";
+        return lbl + " \u25be";
     }
 
     public static String describeViInputMethod(int methodId) {
@@ -42,8 +61,8 @@ public final class GBramsLanguageUi {
     }
 
     private static String subtitleForLangTag(Context ctx, String tag) {
-        if ("vi-VN".equalsIgnoreCase(tag)) {
-            return "Kiểu gõ: " + GBramsSmartEngine.getViInputMethodLabel(ctx);
+        if (shouldOfferViMethodPicker(tag)) {
+            return "Kiểu gõ: " + GBramsSmartEngine.getViInputMethodLabel(ctx) + " · Chạm để đổi kiểu gõ";
         }
         int idx = GBramsSmartEngine.findCatalogLangIndex(tag);
         if (idx >= 0) {
@@ -52,12 +71,126 @@ public final class GBramsLanguageUi {
         return tag;
     }
 
+    public static void showVietnameseMethodDialog(
+            final BramsSettingsActivity act, final Runnable onSelectedCallback) {
+        if (act == null || act.isFinishing()) return;
+        final AppleHigUi.HigPalette p = act.hig != null ? act.hig : AppleHigUi.HigPalette.fromContext(act);
+        final Dialog dlg = new Dialog(act);
+        dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        dlg.setCanceledOnTouchOutside(true);
+
+        DisplayMetrics dm = act.getResources().getDisplayMetrics();
+        float fontScale = act.getResources().getConfiguration() != null
+                ? act.getResources().getConfiguration().fontScale
+                : 1.0f;
+        int targetW = GBramsUpdater.computePopupWidthPx(dm.widthPixels, p.dp, fontScale);
+
+        LinearLayout card = new LinearLayout(act);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(p.px(18f), p.px(18f), p.px(18f), p.px(14f));
+        GradientDrawable cardBg = new GradientDrawable();
+        cardBg.setCornerRadius(p.dp * 20f);
+        cardBg.setColor(p.dark ? 0xFF1E1E22 : 0xFFFFFFFF);
+        cardBg.setStroke(Math.max(1, Math.round(p.dp * 0.7f)), p.separator);
+        card.setBackground(cardBg);
+
+        TextView title = AppleHigUi.label(act, "Chọn kiểu gõ Tiếng Việt", 17.5f, p.label, 1);
+        card.addView(title);
+
+        TextView sub = AppleHigUi.label(
+                act,
+                "Chọn phương thức bỏ dấu áp dụng ngay cho bàn phím Tiếng Việt:",
+                13f, p.secondaryLabel, 0);
+        sub.setPadding(0, p.px(4f), 0, p.px(12f));
+        card.addView(sub);
+
+        final int curMethod = GBramsSmartEngine.getViInputMethod(act);
+        for (int i = 0; i < GBramsSmartEngine.VI_METHOD_IDS.length; i++) {
+            final int methodId = GBramsSmartEngine.VI_METHOD_IDS[i];
+            final String methodLabel = GBramsSmartEngine.VI_METHOD_LABELS_VI[i];
+            final boolean chosen = (methodId == curMethod);
+
+            LinearLayout optRow = new LinearLayout(act);
+            optRow.setOrientation(LinearLayout.HORIZONTAL);
+            optRow.setGravity(Gravity.CENTER_VERTICAL);
+            optRow.setPadding(p.px(12f), p.px(11f), p.px(12f), p.px(11f));
+            optRow.setClickable(true);
+
+            GradientDrawable optBg = new GradientDrawable();
+            optBg.setCornerRadius(p.dp * 12f);
+            optBg.setColor(chosen
+                    ? ((p.blue & 0x00FFFFFF) | (p.dark ? 0x2E000000 : 0x16000000))
+                    : (p.dark ? 0xFF28282D : 0xFFF2F2F7));
+            if (chosen) {
+                optBg.setStroke(Math.max(1, p.px(1.5f)), p.blue);
+            }
+            optRow.setBackground(optBg);
+
+            LinearLayout col = new LinearLayout(act);
+            col.setOrientation(LinearLayout.VERTICAL);
+            col.addView(AppleHigUi.label(
+                    act, methodLabel, 15.5f, chosen ? p.blue : p.label, chosen ? 1 : 0));
+            TextView descTv = AppleHigUi.label(
+                    act, describeViInputMethod(methodId), 12f, p.secondaryLabel, 0);
+            descTv.setPadding(0, p.px(2f), p.px(6f), 0);
+            col.addView(descTv);
+            optRow.addView(col, new LinearLayout.LayoutParams(0, AppleHigUi.WRAP, 1f));
+
+            if (chosen) {
+                AppleHigUi.VectorGlyphView chk = new AppleHigUi.VectorGlyphView(
+                        act, AppleHigUi.ICON_CHECK, p.blue);
+                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(p.px(18f), p.px(18f));
+                clp.leftMargin = p.px(8f);
+                optRow.addView(chk, clp);
+            }
+
+            optRow.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    BramsSound.playFx(act, BramsSound.FX_SWITCH);
+                    GBramsSmartEngine.setViInputMethod(act, methodId);
+                    GBramsSmartEngine.selectActiveLanguageTag(act, "vi-VN");
+                    dlg.dismiss();
+                    if (onSelectedCallback != null) onSelectedCallback.run();
+                    GBramsTypingUi.onActivityResume();
+                    Toast.makeText(act, "Đã chọn kiểu gõ Tiếng Việt: " + methodLabel, Toast.LENGTH_SHORT).show();
+                }
+            });
+
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP);
+            if (i > 0) rlp.topMargin = p.px(8f);
+            card.addView(optRow, rlp);
+        }
+
+        TextView closeBtn = AppleHigUi.label(act, "Đóng", 15f, p.blue, 1);
+        closeBtn.setGravity(Gravity.CENTER);
+        closeBtn.setPadding(p.px(12f), p.px(12f), p.px(12f), p.px(4f));
+        closeBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                dlg.dismiss();
+            }
+        });
+        LinearLayout.LayoutParams closeLp = new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP);
+        closeLp.topMargin = p.px(6f);
+        card.addView(closeBtn, closeLp);
+
+        dlg.setContentView(card);
+        Window w = dlg.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(0));
+            w.setLayout(targetW, AppleHigUi.WRAP);
+        }
+        dlg.show();
+    }
+
     public static void populateLanguagePage(final BramsSettingsActivity act, final LinearLayout host) {
         final AppleHigUi.HigPalette p = act.hig;
         final Context ctx = act;
 
         // Ensure Gboard's live InputMethodEntryManager is synced on entry
         GBramsSmartEngine.syncFromGboardSubtypesIfAdded(ctx);
+        GBramsSmartEngine.ensureGboardLanguagesSynced(ctx);
 
         // 1. NGÔN NGỮ ĐANG BẬT (1 ngôn ngữ cố định hoặc N ngôn ngữ xoay vòng)
         AppleHigUi.addSectionHeader(p, host, "Ngôn ngữ đang bật");
@@ -69,7 +202,19 @@ public final class GBramsLanguageUi {
         modeFooter.setPadding(p.px(16f), p.px(2f), p.px(16f), p.px(6f));
         host.addView(modeFooter, new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP));
 
-        // 2. CHỌN NGÔN NGỮ BÀN PHÍM (Tìm nhanh + Bật/tắt 1 hoặc nhiều ngôn ngữ)
+        // 2. KIỂU GÕ TIẾNG VIỆT (TELEX / TELEX ĐƠN GIẢN / VNI) — placed right below active languages!
+        final LinearLayout viMethodWrap = new LinearLayout(ctx);
+        viMethodWrap.setOrientation(LinearLayout.VERTICAL);
+        AppleHigUi.addSectionHeader(p, viMethodWrap, "Kiểu gõ Tiếng Việt");
+        final LinearLayout methodCard = AppleHigUi.createInsetCard(p);
+        final LinearLayout methodBox = new LinearLayout(ctx);
+        methodBox.setOrientation(LinearLayout.VERTICAL);
+        methodBox.setPadding(p.px(16f), p.px(12f), p.px(14f), p.px(12f));
+        methodCard.addView(methodBox, new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP));
+        AppleHigUi.mountInsetCard(p, viMethodWrap, methodCard);
+        host.addView(viMethodWrap, new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP));
+
+        // 3. CHỌN NGÔN NGỮ BÀN PHÍM (Tìm nhanh + Bật/tắt 1 hoặc nhiều ngôn ngữ)
         AppleHigUi.addSectionHeader(p, host, "Chọn ngôn ngữ bàn phím");
         LinearLayout catalogCard = AppleHigUi.createInsetCard(p);
 
@@ -107,11 +252,12 @@ public final class GBramsLanguageUi {
         final int catCount = GBramsSmartEngine.CATALOG_LANG_TAGS.length;
         final LinearLayout[] catRows = new LinearLayout[catCount];
         final View[] catSeps = new View[catCount];
+        final TextView[] catSubViews = new TextView[catCount];
         final AppleHigUi.HigSwitchView[] catSwitches = new AppleHigUi.HigSwitchView[catCount];
         final String[] catNormSearch = new String[catCount];
         final boolean[] suppressSwitchCallbacks = new boolean[]{false};
 
-        final Runnable[] rebuildEnabledRef = new Runnable[1];
+        final Runnable[] rebuildAllRef = new Runnable[1];
 
         for (int i = 0; i < catCount; i++) {
             final int idx = i;
@@ -149,11 +295,13 @@ public final class GBramsLanguageUi {
             TextView subTv = AppleHigUi.label(ctx, subVi, 12.5f, p.secondaryLabel, 0);
             subTv.setPadding(0, p.px(2f), p.px(8f), 0);
             textCol.addView(subTv);
+            catSubViews[i] = subTv;
             row.addView(textCol, new LinearLayout.LayoutParams(0, AppleHigUi.WRAP, 1f));
 
             boolean initOn = GBramsSmartEngine.getEnabledLanguages(ctx).contains(tag);
             final AppleHigUi.HigSwitchView sw = new AppleHigUi.HigSwitchView(p, initOn);
             catSwitches[i] = sw;
+            sw.setClickable(true);
             sw.setListener(new AppleHigUi.ToggleListener() {
                 @Override
                 public void onToggle(boolean checked) {
@@ -170,8 +318,17 @@ public final class GBramsLanguageUi {
                         return;
                     }
                     GBramsSmartEngine.setEnabledLanguages(ctx, updated, checked ? tag : null);
-                    if (rebuildEnabledRef[0] != null) rebuildEnabledRef[0].run();
+                    if (rebuildAllRef[0] != null) rebuildAllRef[0].run();
                     GBramsTypingUi.onActivityResume();
+                    if (checked && shouldOfferViMethodPicker(tag)) {
+                        showVietnameseMethodDialog(act, rebuildAllRef[0]);
+                    }
+                }
+            });
+            sw.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    sw.toggleFromUser();
                 }
             });
             LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(p.px(51f), p.px(31f));
@@ -181,7 +338,13 @@ public final class GBramsLanguageUi {
             row.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
-                    sw.toggleFromUser();
+                    if (shouldOfferViMethodPicker(tag) && GBramsSmartEngine.getEnabledLanguages(ctx).contains(tag)) {
+                        BramsSound.playFx(ctx, BramsSound.FX_SWITCH);
+                        GBramsSmartEngine.selectActiveLanguageTag(ctx, tag);
+                        showVietnameseMethodDialog(act, rebuildAllRef[0]);
+                    } else {
+                        sw.toggleFromUser();
+                    }
                 }
             });
             catalogCard.addView(row, new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP));
@@ -216,157 +379,10 @@ public final class GBramsLanguageUi {
             }
         });
 
-        rebuildEnabledRef[0] = new Runnable() {
-            @Override
-            public void run() {
-                List<String> enabled = GBramsSmartEngine.syncFromGboardSubtypesIfAdded(ctx);
-                String activeTag = GBramsSmartEngine.getActiveLanguageTag(ctx);
-
-                suppressSwitchCallbacks[0] = true;
-                for (int i = 0; i < catCount; i++) {
-                    catSwitches[i].setChecked(enabled.contains(GBramsSmartEngine.CATALOG_LANG_TAGS[i]), false);
-                }
-                suppressSwitchCallbacks[0] = false;
-
-                enabledCard.removeAllViews();
-                final boolean multi = enabled.size() >= 2;
-                for (int i = 0; i < enabled.size(); i++) {
-                    final String tag = enabled.get(i);
-                    final boolean isActive = tag.equalsIgnoreCase(activeTag);
-                    if (i > 0) {
-                        AppleHigUi.addInsetSeparator(p, enabledCard, true);
-                    }
-                    LinearLayout row = new LinearLayout(ctx);
-                    row.setOrientation(LinearLayout.HORIZONTAL);
-                    row.setGravity(Gravity.CENTER_VERTICAL);
-                    row.setMinimumHeight(p.px(50f));
-                    row.setPadding(p.px(16f), p.px(10f), p.px(14f), p.px(10f));
-                    row.setClickable(true);
-                    AppleHigUi.applyRowRipple(ctx, row, p);
-
-                    FrameLayout badge = AppleHigUi.createSquircleBadge(
-                            p,
-                            isActive ? AppleHigUi.IOS_BLUE : AppleHigUi.IOS_GRAY,
-                            isActive ? AppleHigUi.ICON_CHECK : AppleHigUi.ICON_GLOBE);
-                    LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(p.px(29f), p.px(29f));
-                    blp.rightMargin = p.px(12f);
-                    row.addView(badge, blp);
-
-                    LinearLayout textCol = new LinearLayout(ctx);
-                    textCol.setOrientation(LinearLayout.VERTICAL);
-                    textCol.addView(AppleHigUi.label(
-                            ctx,
-                            GBramsSmartEngine.displayNameForLangTag(tag, null),
-                            16f,
-                            p.label,
-                            isActive ? 1 : 0));
-                    TextView subTv = AppleHigUi.label(ctx, subtitleForLangTag(ctx, tag), 12.5f, p.secondaryLabel, 0);
-                    subTv.setPadding(0, p.px(2f), p.px(6f), 0);
-                    textCol.addView(subTv);
-                    row.addView(textCol, new LinearLayout.LayoutParams(0, AppleHigUi.WRAP, 1f));
-
-                    if (isActive || multi) {
-                        TextView statusPill = AppleHigUi.label(
-                                ctx,
-                                isActive ? "Đang gõ" : "Chạm để gõ",
-                                12f,
-                                isActive ? p.blue : p.secondaryLabel,
-                                isActive ? 1 : 0);
-                        if (isActive) {
-                            GradientDrawable pillBg = new GradientDrawable();
-                            pillBg.setCornerRadius(p.dp * 8f);
-                            pillBg.setColor((p.blue & 0x00FFFFFF) | (p.dark ? 0x2E000000 : 0x18000000));
-                            statusPill.setBackground(pillBg);
-                            statusPill.setPadding(p.px(8f), p.px(3f), p.px(8f), p.px(3f));
-                        } else {
-                            statusPill.setPadding(p.px(4f), 0, p.px(4f), 0);
-                        }
-                        row.addView(statusPill, new LinearLayout.LayoutParams(AppleHigUi.WRAP, AppleHigUi.WRAP));
-                    }
-
-                    final AppleHigUi.HigSwitchView sw = new AppleHigUi.HigSwitchView(p, true);
-                    sw.setClickable(true);
-                    sw.setListener(new AppleHigUi.ToggleListener() {
-                        @Override
-                        public void onToggle(boolean checked) {
-                            if (checked) return;
-                            List<String> cur = GBramsSmartEngine.getEnabledLanguages(ctx);
-                            List<String> next = GBramsSmartEngine.toggleLanguageSelection(cur, tag);
-                            if (next == null) {
-                                sw.setChecked(true, true);
-                                Toast.makeText(ctx, "Cần bật ít nhất 1 ngôn ngữ cho bàn phím", Toast.LENGTH_SHORT).show();
-                                return;
-                            }
-                            GBramsSmartEngine.setEnabledLanguages(ctx, next, null);
-                            rebuildEnabledRef[0].run();
-                            GBramsTypingUi.onActivityResume();
-                        }
-                    });
-                    sw.setOnClickListener(new View.OnClickListener() {
-                        @Override
-                        public void onClick(View v) {
-                            sw.toggleFromUser();
-                        }
-                    });
-                    LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(p.px(51f), p.px(31f));
-                    swLp.leftMargin = p.px(8f);
-                    row.addView(sw, swLp);
-
-                    row.setOnClickListener(new View.OnClickListener() {
-                        @Override
-                        public void onClick(View v) {
-                            BramsSound.playFx(ctx, BramsSound.FX_SWITCH);
-                            GBramsSmartEngine.selectActiveLanguageTag(ctx, tag);
-                            rebuildEnabledRef[0].run();
-                            GBramsTypingUi.onActivityResume();
-                        }
-                    });
-                    enabledCard.addView(row, new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP));
-                }
-
-                if (!multi) {
-                    modeFooter.setText(
-                            "Chế độ 1 ngôn ngữ cố định: bàn phím luôn giữ nguyên ngôn ngữ này; vuốt ngang phím cách sẽ trượt con trỏ mượt thay vì đổi ngôn ngữ.");
-                } else {
-                    modeFooter.setText(
-                            "Đang bật " + enabled.size() + " ngôn ngữ: chạm vào tên ngôn ngữ để gõ ngay, hoặc vuốt ngang phím cách / chạm Quả địa cầu để chuyển vòng tròn.");
-                }
-            }
-        };
-
-        // 3. KIỂU GÕ TIẾNG VIỆT (TELEX / TELEX ĐƠN GIẢN / VNI)
-        AppleHigUi.addSectionHeader(p, host, "Kiểu gõ Tiếng Việt");
-        LinearLayout methodCard = AppleHigUi.createInsetCard(p);
-        LinearLayout methodBox = new LinearLayout(ctx);
-        methodBox.setOrientation(LinearLayout.VERTICAL);
-        methodBox.setPadding(p.px(16f), p.px(12f), p.px(14f), p.px(12f));
-        TextView methodTitle = AppleHigUi.label(ctx, "Phương thức bỏ dấu", 15f, p.label, 0);
-        methodBox.addView(methodTitle);
-        int curMethod = GBramsSmartEngine.getViInputMethod(ctx);
-        final TextView methodDesc = AppleHigUi.label(
-                ctx, describeViInputMethod(curMethod), 12.5f, p.secondaryLabel, 0);
-        methodDesc.setPadding(0, p.px(3f), 0, p.px(9f));
-        methodBox.addView(methodDesc);
-        LinearLayout methodSeg = AppleHigUi.createSegmentedControl(
-                p,
-                GBramsSmartEngine.VI_METHOD_LABELS_VI,
-                GBramsSmartEngine.viMethodIndexForId(curMethod),
-                new AppleHigUi.SegmentListener() {
-                    @Override
-                    public void onSelect(int index) {
-                        int chosen = GBramsSmartEngine.VI_METHOD_IDS[index];
-                        GBramsSmartEngine.setViInputMethod(ctx, chosen);
-                        methodDesc.setText(describeViInputMethod(chosen));
-                        rebuildEnabledRef[0].run();
-                        GBramsTypingUi.onActivityResume();
-                    }
-                });
-        methodBox.addView(methodSeg, new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP));
-        methodCard.addView(methodBox, new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP));
-        AppleHigUi.mountInsetCard(p, host, methodCard);
-
         // 4. QUY TẮC BỎ DẤU & TỐC KÝ TIẾNG VIỆT
-        AppleHigUi.addSectionHeader(p, host, "Quy tắc bỏ dấu & Gõ nhanh");
+        final LinearLayout viRulesWrap = new LinearLayout(ctx);
+        viRulesWrap.setOrientation(LinearLayout.VERTICAL);
+        AppleHigUi.addSectionHeader(p, viRulesWrap, "Quy tắc bỏ dấu & Gõ nhanh");
         LinearLayout rulesCard = AppleHigUi.createInsetCard(p);
 
         AppleHigUi.addSwitchRow(
@@ -441,9 +457,207 @@ public final class GBramsLanguageUi {
                     }
                 });
 
-        AppleHigUi.mountInsetCard(p, host, rulesCard);
+        AppleHigUi.mountInsetCard(p, viRulesWrap, rulesCard);
+        host.addView(viRulesWrap, new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP));
 
-        sResumeRefresh = new WeakReference<Runnable>(rebuildEnabledRef[0]);
-        rebuildEnabledRef[0].run();
+        rebuildAllRef[0] = new Runnable() {
+            @Override
+            public void run() {
+                List<String> enabled = GBramsSmartEngine.syncFromGboardSubtypesIfAdded(ctx);
+                String activeTag = GBramsSmartEngine.getActiveLanguageTag(ctx);
+                boolean hasVi = enabled.contains("vi-VN");
+                String viMethodLabel = GBramsSmartEngine.getViInputMethodLabel(ctx);
+
+                suppressSwitchCallbacks[0] = true;
+                for (int i = 0; i < catCount; i++) {
+                    String cTag = GBramsSmartEngine.CATALOG_LANG_TAGS[i];
+                    boolean isOn = enabled.contains(cTag);
+                    catSwitches[i].setChecked(isOn, false);
+                    if (shouldOfferViMethodPicker(cTag) && catSubViews[i] != null) {
+                        catSubViews[i].setText(isOn
+                                ? ("Đang chọn: " + viMethodLabel + " · Chạm vào dòng để đổi Telex / VNI")
+                                : GBramsSmartEngine.CATALOG_LANG_SUBTITLES_VI[i]);
+                    }
+                }
+                suppressSwitchCallbacks[0] = false;
+
+                // Rebuild inline Vietnamese input-method segmented card so it stays 100% synced
+                viMethodWrap.setVisibility(hasVi ? View.VISIBLE : View.GONE);
+                viRulesWrap.setVisibility(hasVi ? View.VISIBLE : View.GONE);
+                if (hasVi) {
+                    methodBox.removeAllViews();
+                    TextView methodTitle = AppleHigUi.label(ctx, "Phương thức bỏ dấu", 15f, p.label, 0);
+                    methodBox.addView(methodTitle);
+                    int curMethod = GBramsSmartEngine.getViInputMethod(ctx);
+                    final TextView methodDesc = AppleHigUi.label(
+                            ctx, describeViInputMethod(curMethod), 12.5f, p.secondaryLabel, 0);
+                    methodDesc.setPadding(0, p.px(3f), 0, p.px(9f));
+                    methodBox.addView(methodDesc);
+                    LinearLayout methodSeg = AppleHigUi.createSegmentedControl(
+                            p,
+                            GBramsSmartEngine.VI_METHOD_LABELS_VI,
+                            GBramsSmartEngine.viMethodIndexForId(curMethod),
+                            new AppleHigUi.SegmentListener() {
+                                @Override
+                                public void onSelect(int index) {
+                                    int chosen = GBramsSmartEngine.VI_METHOD_IDS[index];
+                                    GBramsSmartEngine.setViInputMethod(ctx, chosen);
+                                    methodDesc.setText(describeViInputMethod(chosen));
+                                    rebuildAllRef[0].run();
+                                    GBramsTypingUi.onActivityResume();
+                                }
+                            });
+                    methodBox.addView(methodSeg, new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP));
+                }
+
+                enabledCard.removeAllViews();
+                final boolean multi = enabled.size() >= 2;
+                for (int i = 0; i < enabled.size(); i++) {
+                    final String tag = enabled.get(i);
+                    final boolean isActive = tag.equalsIgnoreCase(activeTag);
+                    final boolean isViRow = shouldOfferViMethodPicker(tag);
+                    if (i > 0) {
+                        AppleHigUi.addInsetSeparator(p, enabledCard, true);
+                    }
+                    LinearLayout row = new LinearLayout(ctx);
+                    row.setOrientation(LinearLayout.HORIZONTAL);
+                    row.setGravity(Gravity.CENTER_VERTICAL);
+                    row.setMinimumHeight(p.px(50f));
+                    row.setPadding(p.px(16f), p.px(10f), p.px(14f), p.px(10f));
+                    row.setClickable(true);
+                    AppleHigUi.applyRowRipple(ctx, row, p);
+
+                    FrameLayout badge = AppleHigUi.createSquircleBadge(
+                            p,
+                            isActive ? AppleHigUi.IOS_BLUE : AppleHigUi.IOS_GRAY,
+                            isActive ? AppleHigUi.ICON_CHECK : AppleHigUi.ICON_GLOBE);
+                    LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(p.px(29f), p.px(29f));
+                    blp.rightMargin = p.px(12f);
+                    row.addView(badge, blp);
+
+                    LinearLayout textCol = new LinearLayout(ctx);
+                    textCol.setOrientation(LinearLayout.VERTICAL);
+                    textCol.addView(AppleHigUi.label(
+                            ctx,
+                            GBramsSmartEngine.displayNameForLangTag(tag, null),
+                            16f,
+                            p.label,
+                            isActive ? 1 : 0));
+                    TextView subTv = AppleHigUi.label(ctx, subtitleForLangTag(ctx, tag), 12.5f, p.secondaryLabel, 0);
+                    subTv.setPadding(0, p.px(2f), p.px(6f), 0);
+                    textCol.addView(subTv);
+                    row.addView(textCol, new LinearLayout.LayoutParams(0, AppleHigUi.WRAP, 1f));
+
+                    if (isViRow) {
+                        TextView viMethodPill = AppleHigUi.label(
+                                ctx, formatViMethodBadgeLabel(viMethodLabel), 12f, p.blue, 1);
+                        GradientDrawable pillBg = new GradientDrawable();
+                        pillBg.setCornerRadius(p.dp * 8f);
+                        pillBg.setColor((p.blue & 0x00FFFFFF) | (p.dark ? 0x2E000000 : 0x18000000));
+                        viMethodPill.setBackground(pillBg);
+                        viMethodPill.setPadding(p.px(8f), p.px(4f), p.px(8f), p.px(4f));
+                        viMethodPill.setOnClickListener(new View.OnClickListener() {
+                            @Override
+                            public void onClick(View v) {
+                                BramsSound.playFx(ctx, BramsSound.FX_SWITCH);
+                                GBramsSmartEngine.selectActiveLanguageTag(ctx, tag);
+                                showVietnameseMethodDialog(act, rebuildAllRef[0]);
+                            }
+                        });
+                        row.addView(viMethodPill, new LinearLayout.LayoutParams(AppleHigUi.WRAP, AppleHigUi.WRAP));
+                    } else if (isActive || multi) {
+                        TextView statusPill = AppleHigUi.label(
+                                ctx,
+                                isActive ? "Đang gõ" : "Chạm để gõ",
+                                12f,
+                                isActive ? p.blue : p.secondaryLabel,
+                                isActive ? 1 : 0);
+                        if (isActive) {
+                            GradientDrawable pillBg = new GradientDrawable();
+                            pillBg.setCornerRadius(p.dp * 8f);
+                            pillBg.setColor((p.blue & 0x00FFFFFF) | (p.dark ? 0x2E000000 : 0x18000000));
+                            statusPill.setBackground(pillBg);
+                            statusPill.setPadding(p.px(8f), p.px(3f), p.px(8f), p.px(3f));
+                        } else {
+                            statusPill.setPadding(p.px(4f), 0, p.px(4f), 0);
+                        }
+                        row.addView(statusPill, new LinearLayout.LayoutParams(AppleHigUi.WRAP, AppleHigUi.WRAP));
+                    }
+
+                    final AppleHigUi.HigSwitchView sw = new AppleHigUi.HigSwitchView(p, true);
+                    sw.setClickable(true);
+                    sw.setListener(new AppleHigUi.ToggleListener() {
+                        @Override
+                        public void onToggle(boolean checked) {
+                            if (checked) return;
+                            List<String> cur = GBramsSmartEngine.getEnabledLanguages(ctx);
+                            List<String> next = GBramsSmartEngine.toggleLanguageSelection(cur, tag);
+                            if (next == null) {
+                                sw.setChecked(true, true);
+                                Toast.makeText(ctx, "Cần bật ít nhất 1 ngôn ngữ cho bàn phím", Toast.LENGTH_SHORT).show();
+                                return;
+                            }
+                            GBramsSmartEngine.setEnabledLanguages(ctx, next, null);
+                            rebuildAllRef[0].run();
+                            GBramsTypingUi.onActivityResume();
+                        }
+                    });
+                    sw.setOnClickListener(new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            sw.toggleFromUser();
+                        }
+                    });
+                    LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(p.px(51f), p.px(31f));
+                    swLp.leftMargin = p.px(8f);
+                    row.addView(sw, swLp);
+
+                    row.setOnClickListener(new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            BramsSound.playFx(ctx, BramsSound.FX_SWITCH);
+                            GBramsSmartEngine.selectActiveLanguageTag(ctx, tag);
+                            rebuildAllRef[0].run();
+                            GBramsTypingUi.onActivityResume();
+                            if (isViRow) {
+                                showVietnameseMethodDialog(act, rebuildAllRef[0]);
+                            }
+                        }
+                    });
+                    enabledCard.addView(row, new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP));
+                }
+
+                // Helpful 1-tap Globe key restore if user enabled 2+ languages while switch key was set to Emoji/Hidden
+                int swKeyMode = GBramsEnginePrefs.getSwitchKeyMode(ctx);
+                if (multi && swKeyMode != 0) {
+                    String curSwName = swKeyMode == 1 ? "Emoji" : "Ẩn";
+                    AppleHigUi.addNavigationRow(
+                            p, enabledCard, AppleHigUi.IOS_TEAL, AppleHigUi.ICON_GLOBE,
+                            "Hiện phím Quả địa cầu cạnh phím cách",
+                            "Đang đặt là \"" + curSwName + "\" — chạm để bật lại phím Quả địa cầu",
+                            "Bật ngay",
+                            new Runnable() {
+                                @Override
+                                public void run() {
+                                    GBramsEnginePrefs.setSwitchKeyMode(ctx, 0);
+                                    act.onSearchToggleMutated();
+                                    rebuildAllRef[0].run();
+                                    Toast.makeText(ctx, "Đã hiện phím Quả địa cầu cạnh phím cách", Toast.LENGTH_SHORT).show();
+                                }
+                            });
+                }
+
+                if (!multi) {
+                    modeFooter.setText(
+                            "Chế độ 1 ngôn ngữ cố định: bàn phím luôn giữ nguyên ngôn ngữ này; vuốt ngang phím cách sẽ trượt con trỏ mượt thay vì đổi ngôn ngữ.");
+                } else {
+                    modeFooter.setText(
+                            "Đang bật " + enabled.size() + " ngôn ngữ: chạm vào tên ngôn ngữ để gõ ngay, hoặc dùng phím Quả địa cầu / vuốt ngang phím cách để chuyển vòng tròn.");
+                }
+            }
+        };
+
+        sResumeRefresh = new WeakReference<Runnable>(rebuildAllRef[0]);
+        rebuildAllRef[0].run();
     }
 }

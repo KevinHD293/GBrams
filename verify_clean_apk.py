@@ -80,6 +80,7 @@ for disabled_feat in (
     "dev.jason.gboardpatches.feature.samsung_spacebar_gestures",
     "dev.jason.gboardpatches.feature.developer_options",
     "dev.jason.gboardpatches.feature.ai_writing_tools",
+    "dev.jason.gboardpatches.feature.backup_restore",
 ):
     pos = manifest_tree.index(f'"{disabled_feat}"')
     meta_block = manifest_tree[pos:pos + 220]
@@ -260,6 +261,7 @@ for req_cls in (
     "Lcom/liquidglass/kb/Haptics;",
     "Lcom/liquidglass/kb/SettingsActivity;",
     "Lcom/bramsgboard/mod/GBramsUpdater;",
+    "Lcom/bramsgboard/mod/GBramsBackupManager;",
     "Lcom/bramsgboard/mod/LiquidThemesUi;",
     "Lcom/bramsgboard/mod/AppleHigUi;",
     "Lcom/bramsgboard/mod/GBramsEnginePrefs;",
@@ -342,7 +344,8 @@ for rel_src, syms in [
     ("com/bramsgboard/mod/BramsSound.java", ("shouldReleaseStandbyPool", "onKeyboardDeactivate", "suspendForBackground")),
     ("com/bramsgboard/mod/GBramsPowerController.java", ("isKeyboardOrUiActive", "shouldAllowWorkManagerJob", "shouldAllowSuperpacksJob", "shouldAllowTrainingJob", "shouldSuspendNow", "onApplicationCreate", "onImeWindowShown", "onImeWindowHidden", "interceptWorkManagerJob", "schedulePeriodicSuperpacksJob", "scheduleOneShotSuperpacksJob", "scheduleBlockedTrainingJob")),
     ("com/bramsgboard/mod/GBramsSmartEngine.java", ("processComposingKey", "commitActiveComposingOnSeparator", "resolveEffectiveLang", "queryCandidates", "tryRevertOnBackspace", "clearLearnedHabits", "extractPrevContext")),
-    ("com/bramsgboard/mod/GBramsLanguageUi.java", ("populateLanguagePage", "describeViInputMethod")),
+    ("com/bramsgboard/mod/GBramsLanguageUi.java", ("populateLanguagePage", "describeViInputMethod", "showVietnameseMethodDialog", "shouldOfferViMethodPicker")),
+    ("com/bramsgboard/mod/GBramsBackupManager.java", ("exportToJson", "restoreFromJson", "encodeStoresToJson", "decodeJsonToStores")),
     ("defpackage/BramsLatinBridge.java", ("onKeyEvent", "onPostKeyCommitted", "onUnhandledKeyFallback", "onRequestCandidates", "onSelectCandidate", "onKeyboardDeactivated")),
     ("defpackage/GBramsDefaultBridge.java", ("getBoolean", "putBoolean", "getStringInt", "putStringInt")),
 ]:
@@ -355,6 +358,7 @@ for rel_src, syms in [
 for dex_f, single_cls, expected_sym, strict_zero in [
     (f"{CLEAN}/verify_dex/classes.dex", "com.google.android.apps.inputmethod.libs.latin5.LatinIme", "BramsLatinBridge", False),
     (f"{CLEAN}/verify_dex/classes.dex", "pun", "BramsHook", True),
+    (f"{CLEAN}/verify_dex/classes.dex", "exg", "shouldShowLanguageSwitchKey", True),
     (f"{CLEAN}/verify_dex/classes.dex", "rmu", "isLiquidMode", True),
     (f"{CLEAN}/verify_dex/classes2.dex", "com.google.android.libraries.inputmethod.launcher.LauncherActivity", "onLauncherCreate", True),
     (f"{CLEAN}/verify_dex/classes2.dex", "com.google.android.libraries.inputmethod.popup.MaterialRectangularPopupView", "onPopupAttached", True),

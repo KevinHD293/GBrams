@@ -49,6 +49,7 @@ public final class GBramsEnginePrefs {
     public static final String KEY_SHOW_SUGGESTIONS = "show_suggestions";
     public static final String PREF_HIDE_WORD_SUGGESTIONS = "brams_hide_word_suggestions";
     public static final String PREF_COMMA_AUTO_SPACE = "brams_comma_auto_space";
+    public static final String PREF_SWITCH_KEY_MODE = "brams_switch_key_mode";
     public static final String KEY_SECONDARY_DIGITS = "enable_secondary_digits";
     public static final String KEY_SECONDARY_SYMBOLS = "enable_secondary_symbols";
     public static final String KEY_FLICK_SYMBOLS = "pref_enable_flick_symbols";
@@ -279,15 +280,39 @@ public final class GBramsEnginePrefs {
     }
 
     public static int getSwitchKeyMode(Context ctx) {
-        boolean lang = getBool(ctx, KEY_LANG_SWITCH, true);
-        boolean emoji = getBool(ctx, KEY_EMOJI_SWITCH, false);
-        return BramsEffects.resolveSwitchKeyMode(lang, emoji);
+        if (ctx == null) return 0;
+        SharedPreferences bsp = BramsPrefs.get(ctx);
+        if (bsp != null && bsp.contains(PREF_SWITCH_KEY_MODE)) {
+            int saved = bsp.getInt(PREF_SWITCH_KEY_MODE, 0);
+            return saved < 0 ? 0 : (saved > 2 ? 2 : saved);
+        }
+        if (getBool(ctx, KEY_EMOJI_SWITCH, false)) {
+            return 1;
+        }
+        return 0;
     }
 
     public static void setSwitchKeyMode(Context ctx, int mode) {
-        boolean[] flags = BramsEffects.computeSwitchKeyFlags(mode);
-        putBool(ctx, KEY_LANG_SWITCH, flags[0]);
+        int clamped = mode < 0 ? 0 : (mode > 2 ? 2 : mode);
+        if (ctx != null) {
+            SharedPreferences bsp = BramsPrefs.get(ctx);
+            if (bsp != null) {
+                bsp.edit().putInt(PREF_SWITCH_KEY_MODE, clamped).apply();
+            }
+        }
+        boolean[] flags = BramsEffects.computeSwitchKeyFlags(clamped);
+        boolean langKeyOn = flags[0] && (ctx == null || !GBramsSmartEngine.isSingleLanguageLocked(ctx));
+        putBool(ctx, KEY_LANG_SWITCH, langKeyOn);
         putBool(ctx, KEY_EMOJI_SWITCH, flags[1]);
+        BramsThemes.onAppearancePrefsChanged();
+    }
+
+    public static void reloadCachesAfterRestore(Context ctx) {
+        sCachedCommaAutoSpace = null;
+        if (ctx != null) {
+            isAutoSpaceAfterComma(ctx);
+            setSwitchKeyMode(ctx, getSwitchKeyMode(ctx));
+        }
     }
 
     public static int getPressColorSource(Context ctx) {

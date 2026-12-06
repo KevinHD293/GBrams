@@ -54,29 +54,49 @@ public final class BramsLightsUi {
         final AppleHigUi.HigPalette p = act.hig;
         final RgbMiniBoardView[] miniBoards = new RgbMiniBoardView[BramsEffects.RGB_MODES.length];
 
-        // 0. Pinned Interactive 3D Keyboard Live Preview at top of Tab 3 (when Brams engine is active)
+        // 0. Pinned Interactive Keyboard Live Preview at top of Tab 3 (3D Brams OR Liquid Glass RGB!)
         final TextView[] previewMetaRef = new TextView[1];
         final BramsCanvasView livePreview;
+        final LiquidThemesUi.LiquidGlassRgbPreviewView liquidPreview;
         if (!BramsThemes.isLiquidEngine(act)) {
             act.setLiquidBackdropActive(false);
             LinearLayout sticky = act.prepareStickyTop();
             livePreview = BramsThemesUi.createInteractivePreviewCard(
                     p, sticky, BramsThemes.getThemeId(act), BramsThemes.getThemeMode(act), previewMetaRef, true);
+            liquidPreview = null;
         } else {
-            act.clearStickyTop();
+            act.setLiquidBackdropActive(false);
+            LinearLayout sticky = act.prepareStickyTop();
+            LinearLayout liqWrap = new LinearLayout(act);
+            liqWrap.setOrientation(LinearLayout.VERTICAL);
+            liqWrap.setPadding(p.px(16f), p.px(4f), p.px(16f), p.px(8f));
+            liquidPreview = new LiquidThemesUi.LiquidGlassRgbPreviewView(act, p.dark, p.dp);
+            liqWrap.addView(liquidPreview, new LinearLayout.LayoutParams(MATCH, p.px(108f)));
+            TextView meta = AppleHigUi.label(act, "", 12f, p.secondaryLabel, 0);
+            meta.setPadding(p.px(4f), p.px(5f), p.px(4f), 0);
+            previewMetaRef[0] = meta;
+            liqWrap.addView(meta, new LinearLayout.LayoutParams(MATCH, WRAP));
+            sticky.addView(liqWrap, new LinearLayout.LayoutParams(MATCH, WRAP));
             livePreview = null;
         }
 
         final Runnable syncLivePreview = new Runnable() {
             @Override
             public void run() {
+                String rm = BramsEffects.getRgbMode(act);
+                String rmLabel = BramsEffects.RGB_LABELS_VI[BramsEffects.rgbModeIndex(rm)];
+                if (liquidPreview != null) {
+                    liquidPreview.wakePreview();
+                    if (previewMetaRef[0] != null) {
+                        previewMetaRef[0].setText("Xem trước mặt kính Liquid  ·  RGB: " + rmLabel + "  ·  Chạm phím để thử");
+                    }
+                    return;
+                }
                 if (livePreview == null) return;
                 BramsThemes.applySettingsToBramsView(
                         act, livePreview, BramsThemes.getThemeId(act), BramsThemes.getThemeMode(act), false);
                 livePreview.wakeUp();
                 if (previewMetaRef[0] != null) {
-                    String rm = BramsEffects.getRgbMode(act);
-                    String rmLabel = BramsEffects.RGB_LABELS_VI[BramsEffects.rgbModeIndex(rm)];
                     previewMetaRef[0].setText("Xem trước trực tiếp  ·  " + BramsThemes.summaryText(act) + "  ·  RGB: " + rmLabel);
                 }
             }

@@ -43,6 +43,7 @@ DISABLED_PATCH_FEATURES = {
     "dev.jason.gboardpatches.feature.samsung_spacebar_gestures",
     "dev.jason.gboardpatches.feature.developer_options",
     "dev.jason.gboardpatches.feature.ai_writing_tools",
+    "dev.jason.gboardpatches.feature.backup_restore",
 }
 
 DISABLED_BACKGROUND_COMPONENTS = {

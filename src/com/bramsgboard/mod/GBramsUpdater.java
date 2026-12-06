@@ -1198,7 +1198,7 @@ public final class GBramsUpdater {
     }
 
     /** Zero-dependency RFC-8259 JSON parser (runs identically on Android ART and host JVM tests). */
-    private static final class MiniJson {
+    static final class MiniJson {
         private final String s;
         private int p;
 

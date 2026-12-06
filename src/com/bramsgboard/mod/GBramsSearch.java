@@ -344,6 +344,21 @@ public final class GBramsSearch {
                     }
                 }));
 
+        list.add(new SearchItem(
+                "liquid_rgb", AppleHigUi.IOS_GREEN, AppleHigUi.ICON_RAINBOW,
+                "Đèn LED RGB & Ánh sáng mặt kính Liquid",
+                "Giao diện › Chế độ Liquid",
+                "liquid rgb led anh sang mat kinh den nen phim kinh gon song chu ky quang pho " + rgbKeywords,
+                null, null,
+                new NavAction() {
+                    @Override public void open(BramsSettingsActivity act) {
+                        if (!BramsThemes.isLiquidEngine(act)) {
+                            BramsThemes.setAppearanceEngine(act, "liquid");
+                        }
+                        act.exitSearchAndSwitchTab(0);
+                    }
+                }));
+
         // --- TAB 2: CẢM GIÁC GÕ, ÂM THANH SWITCH & XÚC GIÁC ---
         list.add(new SearchItem(
                 "sound_on", AppleHigUi.IOS_PINK, AppleHigUi.ICON_SPEAKER,
@@ -804,11 +819,37 @@ public final class GBramsSearch {
                 "extensions", AppleHigUi.IOS_PURPLE, AppleHigUi.ICON_PUZZLE,
                 "Tiện ích mở rộng nâng cao",
                 "Bàn phím › Công cụ & Tiện ích",
-                "gboard patches may tinh nhanh calculator go tat mo rong thanh cong cu sao luu khoi phuc backup restore",
+                "gboard patches may tinh nhanh calculator go tat mo rong thanh cong cu",
                 null, null,
                 new NavAction() {
                     @Override public void open(BramsSettingsActivity act) {
                         GBramsEnginePrefs.openAdvancedExtensions(act);
+                    }
+                }));
+
+        list.add(new SearchItem(
+                "backup_export", AppleHigUi.IOS_BLUE, AppleHigUi.ICON_CLOUD_DOWNLOAD,
+                "Sao lưu cài đặt ra tệp (.json)",
+                "Bàn phím › Sao lưu & Khôi phục cài đặt",
+                "sao luu cai dat xuat tep backup export json luu cau hinh chu de",
+                null, null,
+                new NavAction() {
+                    @Override public void open(BramsSettingsActivity act) {
+                        act.exitSearchAndSwitchTab(3);
+                        act.startBackupExport();
+                    }
+                }));
+
+        list.add(new SearchItem(
+                "backup_restore", AppleHigUi.IOS_GREEN, AppleHigUi.ICON_SPARKLE,
+                "Khôi phục cài đặt từ tệp (.json)",
+                "Bàn phím › Sao lưu & Khôi phục cài đặt",
+                "khoi phuc cai dat nhap tep restore import json nap cau hinh",
+                null, null,
+                new NavAction() {
+                    @Override public void open(BramsSettingsActivity act) {
+                        act.exitSearchAndSwitchTab(3);
+                        act.startBackupImport();
                     }
                 }));
 

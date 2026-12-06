@@ -913,6 +913,9 @@ public final class GBramsSmartEngine {
                         .apply();
             }
             GBramsEnginePrefs.syncGboardEnabledLanguages(ctx, clean, active);
+            int swMode = GBramsEnginePrefs.getSwitchKeyMode(ctx);
+            boolean[] swFlags = BramsEffects.computeSwitchKeyFlags(swMode);
+            GBramsEnginePrefs.putBool(ctx, GBramsEnginePrefs.KEY_LANG_SWITCH, swFlags[0] && clean.size() >= 2);
             BramsThemes.onAppearancePrefsChanged();
         }
     }
@@ -945,13 +948,101 @@ public final class GBramsSmartEngine {
         }
     }
 
+    public static boolean needsGboardLanguageSync(
+            List<String> desiredTags, List<String[]> liveGboardEntries) {
+        if (desiredTags == null || desiredTags.isEmpty()) return false;
+        ArrayList<String> want = new ArrayList<String>(desiredTags.size());
+        for (int i = 0; i < desiredTags.size(); i++) {
+            String c = canonicalizeLangTag(desiredTags.get(i));
+            if (!c.isEmpty() && !want.contains(c)) want.add(c);
+        }
+        if (want.isEmpty()) return false;
+        if (liveGboardEntries == null || liveGboardEntries.isEmpty()) return true;
+        ArrayList<String> have = new ArrayList<String>(liveGboardEntries.size());
+        for (int i = 0; i < liveGboardEntries.size(); i++) {
+            String[] pair = liveGboardEntries.get(i);
+            if (pair == null || pair.length == 0) continue;
+            String c = canonicalizeLangTag(pair[0]);
+            if (!c.isEmpty() && !have.contains(c)) have.add(c);
+        }
+        if (have.size() != want.size()) return true;
+        for (int i = 0; i < want.size(); i++) {
+            if (!have.contains(want.get(i))) return true;
+        }
+        return false;
+    }
+
+    public static String cycleEnabledLanguageTag(
+            List<String> enabledTags, String currentActiveTag, boolean forward) {
+        List<String> list = (enabledTags == null || enabledTags.isEmpty())
+                ? parseEnabledLanguageTags(null)
+                : enabledTags;
+        int n = list.size();
+        if (n <= 1) return list.get(0);
+        String cur = canonicalizeLangTag(currentActiveTag);
+        int idx = 0;
+        for (int i = 0; i < n; i++) {
+            if (canonicalizeLangTag(list.get(i)).equals(cur)) {
+                idx = i;
+                break;
+            }
+        }
+        int nextIdx = (idx + (forward ? 1 : (n - 1))) % n;
+        return list.get(nextIdx);
+    }
+
+    public static String stepActiveEnabledLanguage(Context ctx, boolean forward) {
+        List<String> enabled = getEnabledLanguages(ctx);
+        String cur = getActiveLanguageTag(ctx);
+        String next = cycleEnabledLanguageTag(enabled, cur, forward);
+        selectActiveLanguageTag(ctx, next);
+        return next;
+    }
+
     public static void ensureGboardLanguagesSynced(Context ctx) {
         if (ctx == null) return;
-        SharedPreferences sp = BramsPrefs.get(ctx);
-        if (sp != null && sp.contains(PREF_ENABLED_LANGS)) {
-            List<String> enabled = getEnabledLanguages(ctx);
+        List<String> enabled = getEnabledLanguages(ctx);
+        List<String[]> live = GBramsEnginePrefs.getEnabledGboardLanguages(ctx);
+        if (needsGboardLanguageSync(enabled, live)) {
             GBramsEnginePrefs.syncGboardEnabledLanguages(ctx, enabled, getActiveLanguageTag(ctx));
         }
+        int swMode = GBramsEnginePrefs.getSwitchKeyMode(ctx);
+        boolean[] swFlags = BramsEffects.computeSwitchKeyFlags(swMode);
+        boolean wantGlobe = swFlags[0] && enabled.size() >= 2;
+        if (GBramsEnginePrefs.getBool(ctx, GBramsEnginePrefs.KEY_LANG_SWITCH, !wantGlobe) != wantGlobe) {
+            GBramsEnginePrefs.putBool(ctx, GBramsEnginePrefs.KEY_LANG_SWITCH, wantGlobe);
+        }
+    }
+
+    public static void reloadPrefsAfterRestore(Context ctx) {
+        sCachedEnabledLangs = null;
+        sCachedActiveLangTag = null;
+        sCachedTypingLang = null;
+        sCachedViMethod = null;
+        sCachedMarkAnywhere = null;
+        sCachedModernStyle = null;
+        sCachedAutoRecover = null;
+        sCachedEnhancedTelex = null;
+        sCachedQuickPrefix = null;
+        sCachedQuickSuffix = null;
+        sCachedMode = null;
+        sCachedSpellCheck = null;
+        sCachedHabitLearning = null;
+        resetComposingState();
+        if (ctx != null) {
+            getAutoCorrectMode(ctx);
+            isSmartSpellCheckEnabled(ctx);
+            isHabitLearningEnabled(ctx);
+            int m = getViInputMethod(ctx);
+            if (m == METHOD_VNI && !GBramsEnginePrefs.getBool(ctx, GBramsEnginePrefs.KEY_NUMBER_ROW, false)) {
+                GBramsEnginePrefs.putBool(ctx, GBramsEnginePrefs.KEY_NUMBER_ROW, true);
+            }
+            List<String> enabled = getEnabledLanguages(ctx);
+            String active = getActiveLanguageTag(ctx);
+            GBramsEnginePrefs.syncGboardEnabledLanguages(ctx, enabled, active);
+            ensureGboardLanguagesSynced(ctx);
+        }
+        syncNativeVietOptions();
     }
 
     public static String formatLanguageSummary(List<String> enabledTags, int activeTypingLang, String viMethodLabel) {

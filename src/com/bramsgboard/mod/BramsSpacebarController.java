@@ -428,6 +428,13 @@ public final class BramsSpacebarController {
         GBramsEnginePrefs.putBool(ctx, GBramsEnginePrefs.KEY_SCRUB_MOVE, false);
     }
 
+    public static void reloadPrefsAfterRestore(Context ctx) {
+        sCachedSwipeMode = null;
+        if (ctx != null) {
+            setSwipeMode(ctx, getSwipeMode(ctx));
+        }
+    }
+
     public static boolean isEnabled(Context ctx) {
         return !SWIPE_MODE_OFF.equals(getSwipeMode(ctx));
     }
@@ -669,11 +676,11 @@ public final class BramsSpacebarController {
             if (GBramsEnginePrefs.stepGboardLanguage(ctx, step > 0)) {
                 return true;
             }
-            // Bilingual VI+EN on a single Gboard subtype -> toggle GBrams's active typing language in 0ms!
-            GBramsSmartEngine.toggleActiveTypingLang(ctx);
+            // Fallback when Gboard subtypes are still loading: cycle across enabled GBrams languages in 0ms!
+            GBramsSmartEngine.stepActiveEnabledLanguage(ctx, step > 0);
             return true;
         } catch (Throwable ignore) {
-            GBramsSmartEngine.toggleActiveTypingLang(ctx);
+            GBramsSmartEngine.stepActiveEnabledLanguage(ctx, rawDirection > 0);
             return true;
         }
     }

@@ -181,6 +181,16 @@ public final class BramsHook {
         }
     }
 
+    /** InputView.dispatchDraw(Canvas) post-super: renders RGB LED & lighting effects over Liquid glass keycaps. */
+    public static void onInputViewDispatchDrawPost(View inputView, Canvas canvas) {
+        if (inputView == null || canvas == null) return;
+        try {
+            if (BramsThemes.isLiquidEngine(inputView.getContext())) {
+                LiquidBridge.renderLiquidLightingPost(inputView, canvas);
+            }
+        } catch (Throwable ignore) {}
+    }
+
     /**
      * InputView.dispatchTouchEvent(MotionEvent):
      * - Plays 0ms mechanical switch sound (if enabled in Tab 2).
@@ -214,6 +224,8 @@ public final class BramsHook {
                     BramsSound.onPointerDown(ctx, pid, key);
                     if (!liquid) {
                         BramsThemes.onKeyTouchDown(inputView, pid, key);
+                    } else {
+                        LiquidBridge.onLiquidTouchDown(inputView, pid, key, x, y);
                     }
                     if (action == MotionEvent.ACTION_DOWN
                             && ev.getPointerCount() == 1
@@ -242,6 +254,12 @@ public final class BramsHook {
                         int pid = ev.getPointerId(i);
                         BramsThemes.onKeyTouchMove(inputView, pid, ev.getX(i), ev.getY(i));
                     }
+                } else {
+                    int count = ev.getPointerCount();
+                    for (int i = 0; i < count; i++) {
+                        int pid = ev.getPointerId(i);
+                        LiquidBridge.onLiquidTouchMove(inputView, pid, ev.getX(i), ev.getY(i));
+                    }
                 }
                 if (spaceConsumed) {
                     return true;
@@ -253,6 +271,8 @@ public final class BramsHook {
                 BramsSound.onPointerUp(pid);
                 if (!liquid) {
                     BramsThemes.onKeyTouchUp(inputView, pid);
+                } else {
+                    LiquidBridge.onLiquidTouchUp(inputView, pid);
                 }
                 if (spaceConsumed) {
                     return true;
@@ -262,6 +282,8 @@ public final class BramsHook {
                 BramsSound.onAllPointersCancel();
                 if (!liquid) {
                     BramsThemes.onKeyTouchCancelAll(inputView);
+                } else {
+                    LiquidBridge.onLiquidTouchCancelAll(inputView);
                 }
             }
 
@@ -366,6 +388,7 @@ public final class BramsHook {
             if (ctx instanceof InputMethodService) {
                 sImsRef = new WeakReference<InputMethodService>((InputMethodService) ctx);
             }
+            GBramsSmartEngine.ensureGboardLanguagesSynced(ctx);
             BramsThemes.onKeyboardStartInputView(ctx, ei, restarting);
         } catch (Throwable ignore) {}
     }
@@ -442,6 +465,27 @@ public final class BramsHook {
             if (tv != null) lbl = tv.getText();
         }
         return isReclutchEligibleKey(inputView.getHeight(), touchY, kind, lbl);
+    }
+
+    /** Pure multi-language Globe key visibility gate (immune to Samsung/Honor system_globe_key_available=false). */
+    public static boolean shouldShowLanguageSwitchKey(
+            int switchKeyMode, int enabledLangCount, boolean gboardHasMultipleEntries) {
+        if (switchKeyMode != 0) {
+            return false;
+        }
+        return enabledLangCount >= 2 || gboardHasMultipleEntries;
+    }
+
+    /** Called by EmojiAndGlobeKeyExtension.fV (exg.smali) to keep Globe key visible whenever 2+ languages are enabled. */
+    public static boolean shouldShowLanguageSwitchKey(Context ctx, boolean gboardHasMultipleEntries) {
+        try {
+            if (ctx == null) return gboardHasMultipleEntries;
+            int mode = GBramsEnginePrefs.getSwitchKeyMode(ctx);
+            int count = GBramsSmartEngine.getEnabledLanguages(ctx).size();
+            return shouldShowLanguageSwitchKey(mode, count, gboardHasMultipleEntries);
+        } catch (Throwable ignore) {
+            return gboardHasMultipleEntries;
+        }
     }
 
     /** qin.y(): suppresses stock 300ms spacebar Input Method Picker only when spacebar gestures are active. */

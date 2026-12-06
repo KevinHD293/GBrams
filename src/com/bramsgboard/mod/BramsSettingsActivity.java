@@ -46,6 +46,8 @@ public class BramsSettingsActivity extends Activity {
     private static final int MATCH = -1;
     private static final int WRAP = -2;
     private static final int TAB_COUNT = AppleHigUi.TAB_LABELS.length;
+    public static final int REQ_EXPORT_BACKUP = 9401;
+    public static final int REQ_IMPORT_BACKUP = 9402;
 
     private static TimeInterpolator sHigCurve;
     private static TimeInterpolator sIconPopCurve;
@@ -937,6 +939,42 @@ public class BramsSettingsActivity extends Activity {
     public void exitSearchAndOpenLanguageSettings() {
         exitSearchAndSwitchTab(3);
         openLanguageSettingsSubPage();
+    }
+
+    public void startBackupExport() {
+        try {
+            Intent it = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+            it.addCategory(Intent.CATEGORY_OPENABLE);
+            it.setType("application/json");
+            it.putExtra(Intent.EXTRA_TITLE, GBramsBackupManager.suggestBackupFileName());
+            startActivityForResult(it, REQ_EXPORT_BACKUP);
+        } catch (Throwable err) {
+            android.widget.Toast.makeText(
+                    this, "Không thể mở trình lưu tệp trên thiết bị này", android.widget.Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    public void startBackupImport() {
+        try {
+            Intent it = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            it.addCategory(Intent.CATEGORY_OPENABLE);
+            it.setType("*/*");
+            it.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
+                "application/json", "text/json", "text/plain", "application/octet-stream"
+            });
+            startActivityForResult(it, REQ_IMPORT_BACKUP);
+        } catch (Throwable err) {
+            android.widget.Toast.makeText(
+                    this, "Không thể mở trình chọn tệp trên thiết bị này", android.widget.Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_EXPORT_BACKUP || requestCode == REQ_IMPORT_BACKUP) {
+            GBramsTypingUi.handleBackupActivityResult(this, requestCode, resultCode, data);
+        }
     }
 
     private LinearLayout buildBottomTabBar() {

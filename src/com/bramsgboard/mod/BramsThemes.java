@@ -388,15 +388,31 @@ public final class BramsThemes {
 
     public static void onAppearancePrefsChanged() {
         sGen++;
-        if (!shouldRunBramsRenderer(sAppearanceEngine)) return;
+        View liveIv = sActiveInputViewRef != null ? sActiveInputViewRef.get() : null;
+        if (liveIv == null) {
+            liveIv = BramsHook.getLastInputView();
+        }
+        if (!shouldRunBramsRenderer(sAppearanceEngine)) {
+            LiquidBridge.onLightingPrefsChanged(liveIv);
+            return;
+        }
         BramsCanvasView host = sLiveCanvas;
         if (host != null) {
             host.wakeUp();
         }
-        View liveIv = sActiveInputViewRef != null ? sActiveInputViewRef.get() : null;
         if (liveIv != null) {
             liveIv.invalidate();
         }
+    }
+
+    public static void reloadAllPrefsAfterRestore(Context ctx) {
+        if (ctx == null) return;
+        Context app = ctx.getApplicationContext() != null ? ctx.getApplicationContext() : ctx;
+        reloadPrefs(app);
+        View liveIv = sActiveInputViewRef != null ? sActiveInputViewRef.get() : BramsHook.getLastInputView();
+        LiquidBridge.syncMasterEngine(app, "liquid".equals(sAppearanceEngine), sLiquidSavedGlassOn, liveIv);
+        syncGboardInternalDarkIfNeeded(app);
+        onAppearancePrefsChanged();
     }
 
     public static void wakeLiveCanvas() {

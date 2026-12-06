@@ -23,9 +23,15 @@ import java.util.Locale;
 public final class BramsPrefs {
     public static final String PREFS_NAME = "brams_gboard_prefs";
 
-    /** Exact Gboard SoftKeyView primary child IDs (SoftKeyView.smali: 0x7f0b03c2 icon, 0x7f0b05f5 label). */
+    /** Exact Gboard SoftKeyView primary child IDs (SoftKeyView.smali: 0x7f0b03c2 icon, 0x7f0b05f5 label, 0x7f0b06af number). */
     public static final int ID_PRIMARY_ICON = 0x7f0b03c2;
     public static final int ID_PRIMARY_LABEL = 0x7f0b05f5;
+    public static final int ID_NUMBER_LABEL = 0x7f0b06af;
+
+    public static final int SLOT_NONE = 0;
+    public static final int SLOT_NUMBER_LABEL = 1;
+    public static final int SLOT_PRIMARY_LABEL = 2;
+    public static final int SLOT_FALLBACK = 3;
 
     static final int TAG_KIND_CACHE = 0x62720090;
     private static final int TAG_IS_SOFTKEY = 0x62720091;
@@ -473,38 +479,85 @@ public final class BramsPrefs {
                 code, payloadStr, iconResId, idName, cd, primaryText, hasVisibleIcon);
     }
 
+    public static boolean hasNonBlankText(CharSequence cs) {
+        if (cs == null) return false;
+        for (int i = 0, n = cs.length(); i < n; i++) {
+            if (!Character.isWhitespace(cs.charAt(i))) return true;
+        }
+        return false;
+    }
+
+    /**
+     * Pure priority resolver for SoftKeyView primary text:
+     * 1. @id/0x7f0b06af (ID_NUMBER_LABEL) on numeric/dialpad keys ("0".."9") always wins over T9 "ABC"/"+"/" ".
+     * 2. @id/0x7f0b05f5 (ID_PRIMARY_LABEL) wins on standard QWERTY/symbol keys when non-blank.
+     * 3. Icon keys (Emoji / Globe / Backspace / Enter) with blank primary labels return SLOT_NONE so secondary hints never leak.
+     * 4. Otherwise falls back to largest non-blank visible TextView.
+     */
+    public static int selectPrimaryLabelSlot(
+            CharSequence numberLabelText, CharSequence primaryLabelText, boolean hasVisiblePrimaryIcon) {
+        if (hasNonBlankText(numberLabelText)) {
+            return SLOT_NUMBER_LABEL;
+        }
+        if (hasNonBlankText(primaryLabelText)) {
+            return SLOT_PRIMARY_LABEL;
+        }
+        if (hasVisiblePrimaryIcon) {
+            return SLOT_NONE;
+        }
+        return SLOT_FALLBACK;
+    }
+
     /**
      * Finds the primary label TextView of a SoftKeyView without ever promoting a secondary hint
-     * sub-label on icon keys (such as Emoji / Globe / Backspace / Enter)!
+     * sub-label on icon keys (Emoji / Globe / Backspace / Enter) OR letting T9 sub-labels ("ABC", "+")
+     * hijack numeric keypad digits ("0".."9" in @id/0x7f0b06af).
      */
     public static TextView findMainText(View v) {
         if (v instanceof TextView) {
-            return v.getVisibility() == View.VISIBLE ? (TextView) v : null;
+            return (v.getVisibility() == View.VISIBLE && hasNonBlankText(((TextView) v).getText()))
+                    ? (TextView) v
+                    : null;
         }
         if (!(v instanceof ViewGroup)) {
             return null;
         }
+        View numLbl = v.findViewById(ID_NUMBER_LABEL);
+        CharSequence numCs = (numLbl instanceof TextView && numLbl.getVisibility() == View.VISIBLE)
+                ? ((TextView) numLbl).getText()
+                : null;
+
         View primaryLbl = v.findViewById(ID_PRIMARY_LABEL);
-        if (primaryLbl instanceof TextView) {
-            if (primaryLbl.getVisibility() == View.VISIBLE) {
-                CharSequence cs = ((TextView) primaryLbl).getText();
-                if (cs != null && cs.length() > 0) {
-                    return (TextView) primaryLbl;
+        CharSequence primCs = (primaryLbl instanceof TextView && primaryLbl.getVisibility() == View.VISIBLE)
+                ? ((TextView) primaryLbl).getText()
+                : null;
+
+        View primaryIcon = v.findViewById(ID_PRIMARY_ICON);
+        boolean hasIcon = primaryIcon instanceof ImageView
+                && primaryIcon.getVisibility() == View.VISIBLE
+                && ((ImageView) primaryIcon).getDrawable() != null;
+
+        int slot = selectPrimaryLabelSlot(numCs, primCs, hasIcon);
+        if (slot == SLOT_NUMBER_LABEL) {
+            return (TextView) numLbl;
+        }
+        if (slot == SLOT_PRIMARY_LABEL) {
+            TextView pTv = (TextView) primaryLbl;
+            String trimmedPrim = primCs.toString().trim();
+            if (trimmedPrim.length() > 1 || "+".equals(trimmedPrim)) {
+                TextView bigFallback = findMainTextFallback((ViewGroup) v);
+                if (bigFallback != null && bigFallback != pTv
+                        && bigFallback.getTextSize() > pTv.getTextSize() * 1.2f) {
+                    String fbTxt = bigFallback.getText().toString().trim();
+                    if (fbTxt.length() == 1 && Character.isDigit(fbTxt.charAt(0))) {
+                        return bigFallback;
+                    }
                 }
             }
-            View primaryIcon = v.findViewById(ID_PRIMARY_ICON);
-            if (primaryIcon instanceof ImageView
-                    && primaryIcon.getVisibility() == View.VISIBLE
-                    && ((ImageView) primaryIcon).getDrawable() != null) {
-                return null;
-            }
-        } else {
-            View primaryIcon = v.findViewById(ID_PRIMARY_ICON);
-            if (primaryIcon instanceof ImageView
-                    && primaryIcon.getVisibility() == View.VISIBLE
-                    && ((ImageView) primaryIcon).getDrawable() != null) {
-                return null;
-            }
+            return pTv;
+        }
+        if (slot == SLOT_NONE) {
+            return null;
         }
         return findMainTextFallback((ViewGroup) v);
     }
@@ -518,7 +571,7 @@ public final class BramsPrefs {
             }
             if (c instanceof TextView) {
                 CharSequence cs = ((TextView) c).getText();
-                if (cs != null && cs.length() > 0) {
+                if (hasNonBlankText(cs)) {
                     TextView tv = (TextView) c;
                     if (best == null || tv.getTextSize() > best.getTextSize()) {
                         best = tv;
@@ -555,9 +608,9 @@ public final class BramsPrefs {
         boolean hasPrimaryIcon = hasVisiblePrimaryIcon(v);
         String primaryLblStr = "";
         if (!hasPrimaryIcon) {
-            View pLbl = v.findViewById(ID_PRIMARY_LABEL);
-            if (pLbl instanceof TextView && pLbl.getVisibility() == View.VISIBLE) {
-                CharSequence lcs = ((TextView) pLbl).getText();
+            TextView pLbl = findMainText(v);
+            if (pLbl != null) {
+                CharSequence lcs = pLbl.getText();
                 if (lcs != null) primaryLblStr = lcs.toString().trim();
             }
         }

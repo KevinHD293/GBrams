@@ -181,8 +181,8 @@ public final class TestCleanBrams {
                 + "and all v1.0.1 crash-fix & battery-saving invariants verified!");
 
         // 8. Verify v1.0.2 Apple HIG Design System, Unified 4-Tab Architecture & Zero-Overlap State Sync!
-        if (!"1.1.4".equals(AppleHigUi.GBRAMS_VERSION)) {
-            throw new AssertionError("Expected GBRAMS_VERSION 1.1.4, got " + AppleHigUi.GBRAMS_VERSION);
+        if (!"1.1.5".equals(AppleHigUi.GBRAMS_VERSION)) {
+            throw new AssertionError("Expected GBRAMS_VERSION 1.1.5, got " + AppleHigUi.GBRAMS_VERSION);
         }
         AppleHigUi.HigPalette lightHig = AppleHigUi.HigPalette.forColors(false, 1.0f);
         AppleHigUi.HigPalette darkHig = AppleHigUi.HigPalette.forColors(true, 1.0f);
@@ -758,8 +758,8 @@ public final class TestCleanBrams {
         System.out.println("PASS TestCleanBrams v1.0.4: Brams Bare-Switch Entrance Animation, Android 13-16 SubPage Back Navigation, Vietnamese Function Search, and Verbatim Brams Spacebar Swipe & 2D Hold-Trackpad verified!");
 
         // 20. Verify v1.0.5+ Release — Version 1.0.9, Liquid Anti-Flicker Guards & Large-Font Update Popup Layout:
-        if (!"1.1.4".equals(AppleHigUi.GBRAMS_VERSION)) {
-            throw new AssertionError("Expected AppleHigUi.GBRAMS_VERSION == '1.1.4', got '" + AppleHigUi.GBRAMS_VERSION + "'");
+        if (!"1.1.5".equals(AppleHigUi.GBRAMS_VERSION)) {
+            throw new AssertionError("Expected AppleHigUi.GBRAMS_VERSION == '1.1.5', got '" + AppleHigUi.GBRAMS_VERSION + "'");
         }
 
         // 20a. Liquid anti-flicker guards:
@@ -2369,5 +2369,142 @@ public final class TestCleanBrams {
         }
 
         System.out.println("PASS TestCleanBrams v1.1.4: Zero-Overlap Settings Reorganization, Emoji vs Comma Isolation, 1-or-Multi Language Engine, and Adaptive Battery & Memory Optimizations verified!");
+
+        // 30. Verify v1.1.5 Fixes (5 User-Reported Issues):
+        // 30a. Issue #1 — Numeric / Dialpad SoftKeyView primary digit (0x7f0b06af) vs T9 sub-label (0x7f0b05f5):
+        if (BramsPrefs.ID_NUMBER_LABEL != 0x7f0b06af) {
+            throw new AssertionError("BramsPrefs.ID_NUMBER_LABEL must match Gboard @id/0x7f0b06af!");
+        }
+        if (BramsPrefs.selectPrimaryLabelSlot("1", " ", false) != BramsPrefs.SLOT_NUMBER_LABEL
+                || BramsPrefs.selectPrimaryLabelSlot("2", "ABC", false) != BramsPrefs.SLOT_NUMBER_LABEL
+                || BramsPrefs.selectPrimaryLabelSlot("9", "WXYZ", false) != BramsPrefs.SLOT_NUMBER_LABEL
+                || BramsPrefs.selectPrimaryLabelSlot("0", "+", false) != BramsPrefs.SLOT_NUMBER_LABEL
+                || BramsPrefs.selectPrimaryLabelSlot(null, "q", false) != BramsPrefs.SLOT_PRIMARY_LABEL
+                || BramsPrefs.selectPrimaryLabelSlot("", ",", false) != BramsPrefs.SLOT_PRIMARY_LABEL
+                || BramsPrefs.selectPrimaryLabelSlot(null, "   ", false) != BramsPrefs.SLOT_FALLBACK
+                || BramsPrefs.selectPrimaryLabelSlot(null, "", true) != BramsPrefs.SLOT_NONE
+                || BramsPrefs.selectPrimaryLabelSlot(" ", " ", true) != BramsPrefs.SLOT_NONE) {
+            throw new AssertionError("BramsPrefs.selectPrimaryLabelSlot failed numeric vs QWERTY vs icon key priority!");
+        }
+
+        // 30b. Issue #4 — Multi-Language Globe Key visibility & fresh-install subtype sync:
+        if (!BramsHook.shouldShowLanguageSwitchKey(0, 2, false)
+                || !BramsHook.shouldShowLanguageSwitchKey(0, 3, true)
+                || BramsHook.shouldShowLanguageSwitchKey(0, 1, false)
+                || BramsHook.shouldShowLanguageSwitchKey(1, 3, true)
+                || BramsHook.shouldShowLanguageSwitchKey(2, 3, true)) {
+            throw new AssertionError("BramsHook.shouldShowLanguageSwitchKey failed multi-language / mode gating!");
+        }
+        if (!GBramsSmartEngine.needsGboardLanguageSync(
+                java.util.Arrays.asList("vi-VN", "en-US"),
+                java.util.Collections.singletonList(new String[]{"vi-VN", "Tiếng Việt"}))
+                || GBramsSmartEngine.needsGboardLanguageSync(
+                java.util.Arrays.asList("vi-VN", "en-US"),
+                java.util.Arrays.asList(new String[]{"vi-VN", "Tiếng Việt"}, new String[]{"en_US", "English"}))) {
+            throw new AssertionError("GBramsSmartEngine.needsGboardLanguageSync failed fresh-install mismatch check!");
+        }
+        java.util.List<String> cycle3 = java.util.Arrays.asList("vi-VN", "en-US", "ja-JP");
+        if (!"en-US".equals(GBramsSmartEngine.cycleEnabledLanguageTag(cycle3, "vi-VN", true))
+                || !"ja-JP".equals(GBramsSmartEngine.cycleEnabledLanguageTag(cycle3, "en-US", true))
+                || !"vi-VN".equals(GBramsSmartEngine.cycleEnabledLanguageTag(cycle3, "ja-JP", true))
+                || !"ja-JP".equals(GBramsSmartEngine.cycleEnabledLanguageTag(cycle3, "vi-VN", false))) {
+            throw new AssertionError("GBramsSmartEngine.cycleEnabledLanguageTag failed wrap-around cycling!");
+        }
+
+        // 30c. Issue #5 — Direct Telex / Simple Telex / VNI selection when choosing Vietnamese:
+        if (!GBramsLanguageUi.shouldOfferViMethodPicker("vi-VN")
+                || !GBramsLanguageUi.shouldOfferViMethodPicker("vi")
+                || GBramsLanguageUi.shouldOfferViMethodPicker("en-US")
+                || GBramsLanguageUi.shouldOfferViMethodPicker("ja-JP")) {
+            throw new AssertionError("GBramsLanguageUi.shouldOfferViMethodPicker failed language tag check!");
+        }
+        String viPill = GBramsLanguageUi.formatViMethodBadgeLabel("Telex đơn giản");
+        if (viPill == null || !viPill.contains("Telex đơn giản") || !viPill.contains("▾")) {
+            throw new AssertionError("GBramsLanguageUi.formatViMethodBadgeLabel must display active method with dropdown cue!");
+        }
+
+        // 30d. Issue #3 — Liquid Keyboard RGB LED & Lighting Engine + Zero-Idle Battery Gate:
+        if (com.liquidglass.kb.LiquidBridge.shouldRenderLiquidLighting("off", 50, 90, false, false)
+                || !com.liquidglass.kb.LiquidBridge.shouldRenderLiquidLighting("wave", 50, 90, false, false)
+                || !com.liquidglass.kb.LiquidBridge.shouldRenderLiquidLighting("static", 50, 90, false, false)
+                || !com.liquidglass.kb.LiquidBridge.shouldRenderLiquidLighting("off", 80, 90, false, false)
+                || !com.liquidglass.kb.LiquidBridge.shouldRenderLiquidLighting("off", 50, 90, true, true)) {
+            throw new AssertionError("LiquidBridge.shouldRenderLiquidLighting gating failed!");
+        }
+        if (com.liquidglass.kb.LiquidBridge.shouldScheduleNextLiquidRgbFrame(false, "wave", true, true)
+                || com.liquidglass.kb.LiquidBridge.shouldScheduleNextLiquidRgbFrame(true, "off", false, false)
+                || com.liquidglass.kb.LiquidBridge.shouldScheduleNextLiquidRgbFrame(true, "static", false, false)
+                || com.liquidglass.kb.LiquidBridge.shouldScheduleNextLiquidRgbFrame(true, "reactive", false, false)
+                || !com.liquidglass.kb.LiquidBridge.shouldScheduleNextLiquidRgbFrame(true, "reactive", true, false)
+                || !com.liquidglass.kb.LiquidBridge.shouldScheduleNextLiquidRgbFrame(true, "ripple", false, true)
+                || !com.liquidglass.kb.LiquidBridge.shouldScheduleNextLiquidRgbFrame(true, "cycle", false, false)) {
+            throw new AssertionError("LiquidBridge.shouldScheduleNextLiquidRgbFrame battery gate failed!");
+        }
+        int liqWaveCol = com.liquidglass.kb.LiquidBridge.computeLiquidKeyRgbColor(
+                "wave", 1, 60, 80, 120f, 80f, 0f, 0f, 400f, 220f, 0f, 1500L);
+        if (((liqWaveCol >>> 24) & 0xFF) != 0xFF || (liqWaveCol & 0x00FFFFFF) == 0) {
+            throw new AssertionError("LiquidBridge.computeLiquidKeyRgbColor must return opaque vibrant RGB color!");
+        }
+
+        // 30e. Issue #2 — Full Settings Backup & Restore on Tab 4 ("Bàn phím"):
+        java.util.Map<String, java.util.Map<String, Object>> sampleStores =
+                new java.util.LinkedHashMap<String, java.util.Map<String, Object>>();
+        java.util.Map<String, Object> bramsStore = new java.util.LinkedHashMap<String, Object>();
+        bramsStore.put("brams_theme_id", "supimpa");
+        bramsStore.put("brams_rgb_mode", "spiral");
+        bramsStore.put("brams_rgb_speed", Integer.valueOf(77));
+        bramsStore.put("brams_sound_vol_f", Float.valueOf(0.85f));
+        bramsStore.put("brams_exported_ts", Long.valueOf(1765000000123L));
+        bramsStore.put("brams_sound_on", Boolean.TRUE);
+        bramsStore.put("brams_vi_input_method", Integer.valueOf(GBramsSmartEngine.METHOD_VNI));
+        bramsStore.put("brams_enabled_langs_v1", "vi-VN,en-US,ja-JP");
+        java.util.LinkedHashSet<String> tagSet = new java.util.LinkedHashSet<String>();
+        tagSet.add("alpha");
+        tagSet.add("beta");
+        bramsStore.put("sample_set", tagSet);
+        sampleStores.put(GBramsBackupManager.STORE_BRAMS, bramsStore);
+
+        java.util.Map<String, Object> liqStore = new java.util.LinkedHashMap<String, Object>();
+        liqStore.put("refraction", Integer.valueOf(82));
+        liqStore.put("glass_on", Boolean.TRUE);
+        sampleStores.put(GBramsBackupManager.STORE_LIQUID, liqStore);
+
+        java.util.Map<String, Object> engStore = new java.util.LinkedHashMap<String, Object>();
+        engStore.put(GBramsEnginePrefs.KEY_NUMBER_ROW, Boolean.TRUE);
+        engStore.put(GBramsEnginePrefs.KEY_LONG_PRESS_DELAY, "240");
+        sampleStores.put(GBramsBackupManager.STORE_ENGINE, engStore);
+
+        String backupJson = GBramsBackupManager.encodeStoresToJson(sampleStores, "1.1.5", 1765000000999L);
+        GBramsBackupManager.ParsedBackup parsedBk = GBramsBackupManager.decodeJsonToStores(backupJson);
+        if (parsedBk == null
+                || !"1.1.5".equals(parsedBk.appVersion)
+                || !"supimpa".equals(parsedBk.stores.get(GBramsBackupManager.STORE_BRAMS).get("brams_theme_id"))
+                || !"spiral".equals(parsedBk.stores.get(GBramsBackupManager.STORE_BRAMS).get("brams_rgb_mode"))
+                || !Integer.valueOf(77).equals(parsedBk.stores.get(GBramsBackupManager.STORE_BRAMS).get("brams_rgb_speed"))
+                || !Long.valueOf(1765000000123L).equals(parsedBk.stores.get(GBramsBackupManager.STORE_BRAMS).get("brams_exported_ts"))
+                || !Boolean.TRUE.equals(parsedBk.stores.get(GBramsBackupManager.STORE_BRAMS).get("brams_sound_on"))
+                || !tagSet.equals(parsedBk.stores.get(GBramsBackupManager.STORE_BRAMS).get("sample_set"))
+                || !Integer.valueOf(82).equals(parsedBk.stores.get(GBramsBackupManager.STORE_LIQUID).get("refraction"))
+                || !Boolean.TRUE.equals(parsedBk.stores.get(GBramsBackupManager.STORE_ENGINE).get(GBramsEnginePrefs.KEY_NUMBER_ROW))
+                || !"240".equals(parsedBk.stores.get(GBramsBackupManager.STORE_ENGINE).get(GBramsEnginePrefs.KEY_LONG_PRESS_DELAY))) {
+            throw new AssertionError("GBramsBackupManager round-trip JSON encode/decode failed!");
+        }
+        boolean rejectedCorrupt = false;
+        try {
+            GBramsBackupManager.decodeJsonToStores("{\"format\":\"unknown.format\"}");
+        } catch (IllegalArgumentException expected) {
+            rejectedCorrupt = true;
+        }
+        if (!rejectedCorrupt) {
+            throw new AssertionError("GBramsBackupManager must reject unsupported backup JSON format!");
+        }
+        java.util.List<GBramsSearch.SearchItem> cat115 = GBramsSearch.buildCatalog(null);
+        java.util.List<GBramsSearch.SearchItem> bkHits = GBramsSearch.search(cat115, "sao luu");
+        java.util.List<GBramsSearch.SearchItem> rsHits = GBramsSearch.search(cat115, "khoi phuc");
+        if (bkHits.isEmpty() || rsHits.isEmpty()) {
+            throw new AssertionError("GBramsSearch must index Backup & Restore rows on Tab 4!");
+        }
+
+        System.out.println("PASS TestCleanBrams v1.1.5: Numeric Keypad Labels, Multi-Language Globe Key, Vietnamese Method Picker, Liquid RGB Lighting & Full Backup/Restore verified!");
     }
 }
