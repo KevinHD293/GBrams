@@ -1208,9 +1208,32 @@ public final class GBramsSmartEngine {
         return formatLanguageSummary(enabled, getActiveTypingLang(ctx), getViInputMethodLabel(ctx));
     }
 
+    private static String trimUnicodeSpaces(String s) {
+        if (s == null || s.isEmpty()) return "";
+        int start = 0;
+        int end = s.length();
+        while (start < end) {
+            char ch = s.charAt(start);
+            if (ch <= 0x20 || Character.isWhitespace(ch) || Character.isSpaceChar(ch)) {
+                start++;
+            } else {
+                break;
+            }
+        }
+        while (end > start) {
+            char ch = s.charAt(end - 1);
+            if (ch <= 0x20 || Character.isWhitespace(ch) || Character.isSpaceChar(ch)) {
+                end--;
+            } else {
+                break;
+            }
+        }
+        return (start == 0 && end == s.length()) ? s : s.substring(start, end);
+    }
+
     public static String resolveDisplaySpacebarLabel(Context ctx, String gboardLabel) {
         if (gboardLabel != null) {
-            String trimmed = gboardLabel.trim();
+            String trimmed = trimUnicodeSpaces(gboardLabel);
             if (!trimmed.isEmpty()) {
                 for (int i = 0; i < trimmed.length(); i++) {
                     char ch = trimmed.charAt(i);

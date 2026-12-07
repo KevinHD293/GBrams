@@ -643,6 +643,23 @@ public final class GBramsSearch {
                 null, toTab3));
 
         list.add(new SearchItem(
+                "hide_suggestion_dividers", AppleHigUi.IOS_GRAY, AppleHigUi.ICON_SLIDERS,
+                "Ẩn vạch ngăn giữa các từ gợi ý",
+                "Bàn phím › Tiện ích mở rộng",
+                "hide suggestion dividers an vach ngan giua cac tu goi y thanh goi y lien mach",
+                new BoolBinding() {
+                    @Override public boolean get(Context c) { return GBramsToolsUi.isHideSuggestionDividersEnabled(c); }
+                    @Override public void set(Context c, boolean v) { GBramsToolsUi.setHideSuggestionDividersEnabled(c, v); }
+                },
+                null,
+                new NavAction() {
+                    @Override public void open(BramsSettingsActivity act) {
+                        act.exitSearchMode();
+                        GBramsToolsUi.openUnifiedSubPageByRoute(act, "toolbar_tools");
+                    }
+                }));
+
+        list.add(new SearchItem(
                 "access_point_count", AppleHigUi.IOS_TEAL, AppleHigUi.ICON_SLIDERS,
                 "Số lượng công cụ trên thanh công cụ",
                 "Bàn phím › Bố cục & Ký hiệu trên phím",

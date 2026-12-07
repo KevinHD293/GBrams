@@ -145,6 +145,11 @@ public final class LiquidBridge {
         if (subtreeRoot == null) return;
         try {
             clearStyledTree(subtreeRoot, 0);
+            com.bramsgboard.mod.BramsPrefs.syncSuggestionDividersInTree(
+                    subtreeRoot,
+                    com.bramsgboard.mod.GBramsToolsUi.isHideSuggestionDividersEnabled(subtreeRoot.getContext()),
+                    false,
+                    0);
             if (inputView != null
                     && inputView.getTag(Glass.TAG_DONE) != null
                     && shouldAttachNow(inputView.isAttachedToWindow(), inputView.getWindowVisibility())) {
@@ -221,6 +226,13 @@ public final class LiquidBridge {
                 String idName = com.bramsgboard.mod.BramsPrefs.resourceEntryNameLower(skv);
                 String role = com.bramsgboard.mod.BramsPrefs.detectSpecialKeyRole(skv, idName, cd, "", hasPrimIcon);
                 syncSecondarySubLabelOnSpecialKey((ViewGroup) skv, "emoji".equals(role) || "language".equals(role));
+                if (com.bramsgboard.mod.BramsPrefs.inHeader(skv) || com.bramsgboard.mod.BramsPrefs.isCandidate(skv)) {
+                    com.bramsgboard.mod.BramsPrefs.syncSuggestionDividersInTree(
+                            skv,
+                            com.bramsgboard.mod.GBramsToolsUi.isHideSuggestionDividersEnabled(skv.getContext()),
+                            com.bramsgboard.mod.BramsPrefs.isCandidate(skv),
+                            0);
+                }
             }
             if (!Prefs.b(skv.getContext(), Prefs.GLASS_ON)) return;
             Drawable bg = skv.getBackground();
@@ -600,7 +612,7 @@ public final class LiquidBridge {
         return com.bramsgboard.mod.BramsThemes.resolvePressColorForContext(ctx, fallbackAcc);
     }
 
-    private static void collectBodySoftKeys(ViewGroup vg, ArrayList<View> out, int depth) {
+    private static void collectBodySoftKeys(ViewGroup rootVg, ViewGroup vg, ArrayList<View> out, int depth) {
         if (vg == null || depth > 12) return;
         View activeBody = (vg.getId() == com.bramsgboard.mod.BramsThemes.ID_BODY_HOLDER && vg.getChildCount() > 1)
                 ? com.bramsgboard.mod.BramsThemes.resolveActiveBodyKeyboardView(vg)
@@ -615,11 +627,12 @@ public final class LiquidBridge {
             }
             if (com.bramsgboard.mod.BramsPrefs.isSoftKeyView(c)) {
                 if (!com.bramsgboard.mod.BramsPrefs.inHeader(c)
-                        && !com.bramsgboard.mod.BramsPrefs.isCandidate(c)) {
+                        && !com.bramsgboard.mod.BramsPrefs.isCandidate(c)
+                        && com.bramsgboard.mod.BramsPrefs.isVisibleWithinAncestors(c, rootVg)) {
                     out.add(c);
                 }
             } else if (c instanceof ViewGroup) {
-                collectBodySoftKeys((ViewGroup) c, out, depth + 1);
+                collectBodySoftKeys(rootVg, (ViewGroup) c, out, depth + 1);
             }
         }
     }
@@ -660,7 +673,7 @@ public final class LiquidBridge {
         }
         if (keys == null) {
             sFallbackKeys.clear();
-            collectBodySoftKeys((ViewGroup) inputView, sFallbackKeys, 0);
+            collectBodySoftKeys((ViewGroup) inputView, (ViewGroup) inputView, sFallbackKeys, 0);
             keys = sFallbackKeys;
         }
         int n = keys.size();
@@ -691,11 +704,7 @@ public final class LiquidBridge {
             if (com.bramsgboard.mod.BramsPrefs.inHeader(kv) || com.bramsgboard.mod.BramsPrefs.isCandidate(kv)) {
                 continue;
             }
-
-            sTmpViewRect.set(0, 0, kv.getWidth(), kv.getHeight());
-            try {
-                rootVg.offsetDescendantRectToMyCoords(kv, sTmpViewRect);
-            } catch (Throwable notDescendant) {
+            if (!com.bramsgboard.mod.BramsPrefs.computeClippedRectInAncestor(kv, rootVg, sTmpViewRect)) {
                 continue;
             }
 
@@ -805,10 +814,7 @@ public final class LiquidBridge {
                 View kv = (View) obj;
                 if (kv.getVisibility() != View.VISIBLE || kv.getWidth() <= 0 || kv.getHeight() <= 0) continue;
                 if (com.bramsgboard.mod.BramsPrefs.inHeader(kv) || com.bramsgboard.mod.BramsPrefs.isCandidate(kv)) continue;
-                sTmpViewRect.set(0, 0, kv.getWidth(), kv.getHeight());
-                try {
-                    rootVg.offsetDescendantRectToMyCoords(kv, sTmpViewRect);
-                } catch (Throwable ignore) {
+                if (!com.bramsgboard.mod.BramsPrefs.computeClippedRectInAncestor(kv, rootVg, sTmpViewRect)) {
                     continue;
                 }
                 Object capObj = kv.getTag(TAG_CAP_INLINED);

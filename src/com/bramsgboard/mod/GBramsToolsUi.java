@@ -43,6 +43,7 @@ public final class GBramsToolsUi {
 
     public static final String KEY_AP_COUNT_ENABLED = "pref_access_point_count_enabled";
     public static final String KEY_AP_COUNT_VALUE = "pref_access_point_count_value";
+    public static final String KEY_HIDE_SUGGESTION_DIVIDERS = "pref_toolbar_round_chips_hide_suggestion_dividers";
     public static final int MIN_ACCESS_POINT_COUNT = 3;
     public static final int MAX_ACCESS_POINT_COUNT = 8;
     public static final int DEFAULT_ACCESS_POINT_COUNT = 6;
@@ -52,6 +53,7 @@ public final class GBramsToolsUi {
 
     private static volatile java.lang.reflect.Field sAccessPointsMaxField;
     private static volatile boolean sAccessPointsMaxFieldResolved;
+    private static volatile Boolean sCachedHideSuggestionDividers;
 
     public static final String[] SC_MODE_LABELS_VI = new String[]{
         "Hiện gợi ý", "Tự bung khi Cách", "Cả hai"
@@ -468,6 +470,51 @@ public final class GBramsToolsUi {
         View hookIv = BramsHook.getLastInputView();
         if (hookIv != null && hookIv != liveIv) {
             updateAccessPointsBarInTree(hookIv, targetMax, 0);
+        }
+        BramsThemes.onAppearancePrefsChanged();
+    }
+
+    public static void invalidatePatchPrefsCache() {
+        sCachedHideSuggestionDividers = null;
+    }
+
+    public static boolean isHideSuggestionDividersEnabled(Context ctx) {
+        Boolean cached = sCachedHideSuggestionDividers;
+        if (cached != null) {
+            return cached.booleanValue();
+        }
+        if (ctx == null) {
+            return false;
+        }
+        boolean val = readSyncedBool(ctx, PREF_FILE_PATCHES, KEY_HIDE_SUGGESTION_DIVIDERS, false);
+        sCachedHideSuggestionDividers = Boolean.valueOf(val);
+        return val;
+    }
+
+    public static void setHideSuggestionDividersEnabled(Context ctx, boolean hide) {
+        sCachedHideSuggestionDividers = Boolean.valueOf(hide);
+        if (ctx == null) {
+            return;
+        }
+        putSyncedBool(ctx, PREF_FILE_PATCHES, KEY_HIDE_SUGGESTION_DIVIDERS, hide);
+        try {
+            Class.forName("dev.jason.gboardpatches.extension.toolbarroundchips.GboardToolbarRoundChipsSettings")
+                    .getMethod("invalidateCache")
+                    .invoke(null);
+        } catch (Throwable ignore) {}
+        applyLiveSuggestionDividers(ctx, hide);
+    }
+
+    public static void applyLiveSuggestionDividers(Context ctx, boolean hide) {
+        View liveIv = BramsThemes.getLiveInputView();
+        if (liveIv != null) {
+            BramsPrefs.syncSuggestionDividersInTree(liveIv, hide, false, 0);
+            liveIv.invalidate();
+        }
+        View hookIv = BramsHook.getLastInputView();
+        if (hookIv != null && hookIv != liveIv) {
+            BramsPrefs.syncSuggestionDividersInTree(hookIv, hide, false, 0);
+            hookIv.invalidate();
         }
         BramsThemes.onAppearancePrefsChanged();
     }
@@ -1277,11 +1324,11 @@ public final class GBramsToolsUi {
                 p, barCard, AppleHigUi.IOS_GRAY, AppleHigUi.ICON_SLIDERS,
                 "Ẩn vạch ngăn giữa các từ gợi ý",
                 "Tạo thanh gợi ý liền mạch tối giản",
-                readSyncedBool(ctx, PREF_FILE_PATCHES, "pref_toolbar_round_chips_hide_suggestion_dividers", false),
+                isHideSuggestionDividersEnabled(ctx),
                 new AppleHigUi.ToggleListener() {
                     @Override
                     public void onToggle(boolean checked) {
-                        putSyncedBool(ctx, PREF_FILE_PATCHES, "pref_toolbar_round_chips_hide_suggestion_dividers", checked);
+                        setHideSuggestionDividersEnabled(ctx, checked);
                     }
                 });
 

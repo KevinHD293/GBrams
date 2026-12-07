@@ -181,8 +181,8 @@ public final class TestCleanBrams {
                 + "and all v1.0.1 crash-fix & battery-saving invariants verified!");
 
         // 8. Verify v1.0.2 Apple HIG Design System, Unified 4-Tab Architecture & Zero-Overlap State Sync!
-        if (!"1.2.0".equals(AppleHigUi.GBRAMS_VERSION)) {
-            throw new AssertionError("Expected GBRAMS_VERSION 1.2.0, got " + AppleHigUi.GBRAMS_VERSION);
+        if (!"1.2.1".equals(AppleHigUi.GBRAMS_VERSION)) {
+            throw new AssertionError("Expected GBRAMS_VERSION 1.2.1, got " + AppleHigUi.GBRAMS_VERSION);
         }
         AppleHigUi.HigPalette lightHig = AppleHigUi.HigPalette.forColors(false, 1.0f);
         AppleHigUi.HigPalette darkHig = AppleHigUi.HigPalette.forColors(true, 1.0f);
@@ -758,8 +758,8 @@ public final class TestCleanBrams {
         System.out.println("PASS TestCleanBrams v1.0.4: Brams Bare-Switch Entrance Animation, Android 13-16 SubPage Back Navigation, Vietnamese Function Search, and Verbatim Brams Spacebar Swipe & 2D Hold-Trackpad verified!");
 
         // 20. Verify v1.0.5+ Release — Version 1.0.9, Liquid Anti-Flicker Guards & Large-Font Update Popup Layout:
-        if (!"1.2.0".equals(AppleHigUi.GBRAMS_VERSION)) {
-            throw new AssertionError("Expected AppleHigUi.GBRAMS_VERSION == '1.2.0', got '" + AppleHigUi.GBRAMS_VERSION + "'");
+        if (!"1.2.1".equals(AppleHigUi.GBRAMS_VERSION)) {
+            throw new AssertionError("Expected AppleHigUi.GBRAMS_VERSION == '1.2.1', got '" + AppleHigUi.GBRAMS_VERSION + "'");
         }
 
         // 20a. Liquid anti-flicker guards:
@@ -3343,5 +3343,119 @@ public final class TestCleanBrams {
             throw new AssertionError("resolveEffectivePressColor source routing failed!");
         }
         System.out.println("PASS TestCleanBrams v1.2.0 Item 6: Active app color ('Ứng dụng') verified!");
+
+        // 43. Verify v1.2.1 Bug 1 — Spacebar Swipe Release Must Never Recurse H1()<->postInvalidateOnAnimation() or Blank NBSP Label:
+        if (!BramsCanvasView.isSpaceRulerAnimating(true, 0L, true, 1000L)
+                || !BramsCanvasView.isSpaceRulerAnimating(true, 1000L, false, 5000L)
+                || !BramsCanvasView.isSpaceRulerAnimating(false, 1000L, true, 1000L)
+                || !BramsCanvasView.isSpaceRulerAnimating(false, 1000L, true, 1139L)
+                || BramsCanvasView.isSpaceRulerAnimating(false, 1000L, true, 1140L)
+                || BramsCanvasView.isSpaceRulerAnimating(false, 1000L, false, 1050L)
+                || BramsCanvasView.isSpaceRulerAnimating(false, 0L, true, 1050L)) {
+            throw new AssertionError("BramsCanvasView.isSpaceRulerAnimating 140ms fade window logic failed!");
+        }
+        try {
+            byte[] bcvBytes = java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get("cls/com/bramsgboard/mod/BramsCanvasView.class"));
+            String bcvAscii = new String(bcvBytes, java.nio.charset.StandardCharsets.ISO_8859_1);
+            if (bcvAscii.contains("\u0000\u0002H1")) {
+                throw new AssertionError(
+                        "BramsCanvasView must NEVER invoke P1.a1.H1() (causes H1()->postInvalidateOnAnimation()->H1() StackOverflowError on spacebar swipe release)!");
+            }
+        } catch (java.io.IOException ioe) {
+            throw new RuntimeException(ioe);
+        }
+        GBramsSmartEngine.setViInputMethod(null, GBramsSmartEngine.METHOD_TELEX);
+        if (!"Tiếng Việt".equals(GBramsSmartEngine.resolveDisplaySpacebarLabel(null, "\u00A0"))
+                || !"Tiếng Việt".equals(GBramsSmartEngine.resolveDisplaySpacebarLabel(null, " \u00A0\u2007\u202F "))) {
+            throw new AssertionError("resolveDisplaySpacebarLabel must strip NBSP/Unicode space placeholders instead of returning blank!");
+        }
+        System.out.println("PASS TestCleanBrams v1.2.1 Bug 1: Spacebar swipe release StackOverflowError & NBSP label fixed!");
+
+        // 44. Verify v1.2.1 Bug 2 — Numpad Scrollable Operator Column Clips Out-of-Viewport '(' & ')' Keys Over 'ABC' & Invalidates On Scroll:
+        float[] visBox = new float[4];
+        // Container ReadingTextCandidateHolderView: width=80, height=240 (upper 3 rows); 6 operator keys of 80x60 at top=0,60,120,180,240,300
+        int[] opTops = new int[]{0, 60, 120, 180, 240, 300};
+        boolean[] expAtScroll0 = new boolean[]{true, true, true, true, false, false};
+        for (int idx = 0; idx < opTops.length; idx++) {
+            visBox[0] = 0f; visBox[1] = 0f; visBox[2] = 80f; visBox[3] = 60f;
+            boolean vis = BramsPrefs.intersectChildBoundsWithParent(
+                    visBox, opTops[idx] == 0 ? 0 : 0, opTops[idx], 0f, 0f, 0, 0, 80, 240, true)
+                    && BramsPrefs.hasSufficientVisibleKeyArea(visBox, 80, 60);
+            if (vis != expAtScroll0[idx]) {
+                throw new AssertionError("At scrollY=0, operator index " + idx + " (top=" + opTops[idx]
+                        + ") expected visible=" + expAtScroll0[idx] + " but got " + vis);
+            }
+        }
+        // When user scrolls ReadingTextCandidateHolderView down by scrollY=120: '+', '-' scroll out; '*', '/', '(', ')' scroll in!
+        boolean[] expAtScroll120 = new boolean[]{false, false, true, true, true, true};
+        for (int idx = 0; idx < opTops.length; idx++) {
+            visBox[0] = 0f; visBox[1] = 0f; visBox[2] = 80f; visBox[3] = 60f;
+            boolean vis = BramsPrefs.intersectChildBoundsWithParent(
+                    visBox, 0, opTops[idx], 0f, 0f, 0, 120, 80, 240, true)
+                    && BramsPrefs.hasSufficientVisibleKeyArea(visBox, 80, 60);
+            if (vis != expAtScroll120[idx]) {
+                throw new AssertionError("At scrollY=120, operator index " + idx + " (top=" + opTops[idx]
+                        + ") expected visible=" + expAtScroll120[idx] + " but got " + vis);
+            }
+        }
+        // Mid-scroll (scrollY=30): '(' (top=240..300 -> 210..270) is clipped strictly to [210..240] so it NEVER bleeds onto 'ABC' at y=240..300;
+        // barely peeking sliver (scrollY=10 -> 230..240 = 10px < 45% of 60px) is rejected so no deformed mini-cap spawns!
+        visBox[0] = 0f; visBox[1] = 0f; visBox[2] = 80f; visBox[3] = 60f;
+        if (!BramsPrefs.intersectChildBoundsWithParent(visBox, 0, 240, 0f, 0f, 0, 30, 80, 240, true)
+                || !BramsPrefs.hasSufficientVisibleKeyArea(visBox, 80, 60)
+                || visBox[3] > 240.001f) {
+            throw new AssertionError("Half-scrolled operator key must be clipped at container bottom=240 so it never overlaps ABC!");
+        }
+        visBox[0] = 0f; visBox[1] = 0f; visBox[2] = 80f; visBox[3] = 60f;
+        if (BramsPrefs.intersectChildBoundsWithParent(visBox, 0, 240, 0f, 0f, 0, 10, 80, 240, true)
+                && BramsPrefs.hasSufficientVisibleKeyArea(visBox, 80, 60)) {
+            throw new AssertionError("Tiny 10px peeking sliver (<45% key height) must not spawn a deformed 3D keycap!");
+        }
+        if (!BramsThemes.canSkipSoftKeyTreeSync(5, 5, 592, 592, 390, 390, 0, 0, 135, 135, false, true, 18, 17, 17)
+                || BramsThemes.canSkipSoftKeyTreeSync(5, 5, 592, 592, 390, 390, 0, 0, 135, 135, false, true, 18, 17, 149)) {
+            throw new AssertionError("canSkipSoftKeyTreeSync must invalidate immediately when subtree scrollStamp changes!");
+        }
+        System.out.println("PASS TestCleanBrams v1.2.1 Bug 2: Numpad clipped operator keys & scroll cache invalidation verified!");
+
+        // 45. Verify v1.2.1 Bug 3 — "Ẩn vạch ngăn giữa các từ gợi ý" Matcher, Toggle State, Alpha & Quick Search:
+        if (!BramsPrefs.isSuggestionDividerMeta(0x7f0b0156, ".divider.vertical.for-candidate-key", true)
+                || !BramsPrefs.isSuggestionDividerMeta(-1, ".divider.vertical.for-candidate-key", false)
+                || !BramsPrefs.isSuggestionDividerMeta(-1, ".divider.vertical.for-candidate-side-panel", false)
+                || !BramsPrefs.isSuggestionDividerMeta(BramsPrefs.ID_CANDIDATE_DIVIDER, null, true)
+                || BramsPrefs.isSuggestionDividerMeta(BramsPrefs.ID_CANDIDATE_DIVIDER, null, false)
+                || BramsPrefs.isSuggestionDividerMeta(-1, ".keytop.for-candidate-key", true)
+                || BramsPrefs.isSuggestionDividerMeta(-1, ".label.for-candidate-key.text-size-candidate", true)) {
+            throw new AssertionError("BramsPrefs.isSuggestionDividerMeta precision/recall checks failed!");
+        }
+        GBramsToolsUi.invalidatePatchPrefsCache();
+        if (GBramsToolsUi.isHideSuggestionDividersEnabled(null)) {
+            throw new AssertionError("Hide suggestion dividers must default to false!");
+        }
+        GBramsToolsUi.setHideSuggestionDividersEnabled(null, true);
+        if (!GBramsToolsUi.isHideSuggestionDividersEnabled(null)
+                || BramsPrefs.resolveSuggestionDividerAlpha(true) != 0f
+                || BramsPrefs.resolveSuggestionDividerImageAlpha(true) != 0) {
+            throw new AssertionError("Enabling hide suggestion dividers must update state and resolve 0 alpha!");
+        }
+        GBramsToolsUi.setHideSuggestionDividersEnabled(null, false);
+        if (GBramsToolsUi.isHideSuggestionDividersEnabled(null)
+                || BramsPrefs.resolveSuggestionDividerAlpha(false) != 1f
+                || BramsPrefs.resolveSuggestionDividerImageAlpha(false) != 255) {
+            throw new AssertionError("Disabling hide suggestion dividers must restore 1f / 255 alpha!");
+        }
+        java.util.List<GBramsSearch.SearchItem> divSearch = GBramsSearch.search(
+                GBramsSearch.buildCatalog(null), "an vach ngan giua cac tu goi y");
+        boolean foundHideDiv = false;
+        for (GBramsSearch.SearchItem si : divSearch) {
+            if ("hide_suggestion_dividers".equals(si.id) && si.toggle != null) {
+                foundHideDiv = true;
+                break;
+            }
+        }
+        if (!foundHideDiv) {
+            throw new AssertionError("GBramsSearch must index 'hide_suggestion_dividers' with live BoolBinding!");
+        }
+        System.out.println("PASS TestCleanBrams v1.2.1 Bug 3: Hide suggestion dividers toggle & search verified!");
     }
 }

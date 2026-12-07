@@ -210,6 +210,7 @@ public final class BramsThemes {
     private static WeakReference<View> sCachedBodyHolderRef;
     private static WeakReference<View> sCachedActiveBodyChildRef;
     private static int sCachedBodyChildCount = -1;
+    private static int sCachedScrollStamp = 0;
     private static boolean sCachedUtilityPanel = false;
     private static volatile boolean sEverRenderedBrams = false;
     private static final ArrayList<View> sCachedSoftKeys = new ArrayList<View>(64);
@@ -218,6 +219,7 @@ public final class BramsThemes {
     private static q0 sCachedTopHdrPal;
     private static int sCachedTopHdrStamp = 0;
     private static final int TAG_HOLDERS_CACHE = 0x62720099;
+    private static final int TAG_SCROLL_WATCHER = 0x6272009A;
 
     private static final Rect tmpRect = new Rect();
     private static final Rect tmpChildRect = new Rect();
@@ -404,6 +406,8 @@ public final class BramsThemes {
 
     public static void onAppearancePrefsChanged() {
         sGen++;
+        sCachedHdrStamp = 0;
+        sCachedTopHdrStamp = 0;
         View liveIv = sActiveInputViewRef != null ? sActiveInputViewRef.get() : null;
         if (liveIv == null) {
             liveIv = BramsHook.getLastInputView();
@@ -2070,7 +2074,8 @@ public final class BramsThemes {
                     q0 pal = getActiveBramsPalette(iv.getContext());
                     if (pal != null) {
                         float dp = iv.getResources().getDisplayMetrics().density;
-                        styleHeaderNode(child, hg, pal, dp, 0);
+                        boolean hideDiv = GBramsToolsUi.isHideSuggestionDividersEnabled(iv.getContext());
+                        styleHeaderNode(child, hg, pal, dp, hideDiv, 0);
                     }
                 }
                 iv.invalidate();
@@ -2432,11 +2437,13 @@ public final class BramsThemes {
                 && (nowActiveChild != null && nowActiveChild == prevActiveChild)
                 && (nowBodyChildCount == sCachedBodyChildCount);
 
+        int nowScrollStamp = (nowActiveChild != null) ? computeSubtreeScrollStamp(nowActiveChild, 0) : 0;
         boolean fastHit = canSkipSoftKeyTreeSync(
                 sAppliedGen, sCachedSyncGen,
                 cw, sCachedSyncW, ch, sCachedSyncH,
                 roundChL, sCachedChL, roundChT, sCachedChT,
-                bodyLayoutReq, sameBody, sCachedSoftKeys.size())
+                bodyLayoutReq, sameBody, sCachedSoftKeys.size(),
+                nowScrollStamp, sCachedScrollStamp)
                 && verifyCachedSoftKeysUnchanged(sCachedSoftKeys);
 
         if (!fastHit) {
@@ -2457,7 +2464,7 @@ public final class BramsThemes {
                 if (BramsPrefs.isSoftKeyView(nowActiveChild)) {
                     tmpSoftKeys.add(nowActiveChild);
                 } else if (nowActiveChild instanceof ViewGroup) {
-                    collectVisibleSoftKeys((ViewGroup) nowActiveChild, tmpSoftKeys, 0);
+                    collectVisibleSoftKeys((ViewGroup) nowActiveChild, nowActiveChild, tmpSoftKeys, 0);
                 }
             }
 
@@ -2474,6 +2481,7 @@ public final class BramsThemes {
                     sCachedBodyHolderRef = new WeakReference<View>(bodyHolder);
                     sCachedActiveBodyChildRef = nowActiveChild != null ? new WeakReference<View>(nowActiveChild) : null;
                     sCachedBodyChildCount = nowBodyChildCount;
+                    sCachedScrollStamp = nowScrollStamp;
                     sCachedUtilityPanel = false;
                 } else {
                     bv.I2.clear();
@@ -2481,6 +2489,7 @@ public final class BramsThemes {
                     bv.Q2.setEmpty();
                     sCachedSoftKeys.clear();
                     sCachedSyncGen = -1;
+                    sCachedScrollStamp = 0;
                     sCachedUtilityPanel = isUtilityPanel;
                     sCachedChL = roundChL;
                     sCachedChT = roundChT;
@@ -2491,23 +2500,24 @@ public final class BramsThemes {
             }
         }
 
+        boolean hideDividers = GBramsToolsUi.isHideSuggestionDividersEnabled(ctx);
         if (topHdrHolder instanceof ViewGroup && topHdrHolder.getVisibility() == View.VISIBLE) {
             if (!shouldSkipHeaderStampWalk(fastHit, pal == sCachedTopHdrPal, sCachedTopHdrStamp, topHdrHolder.isLayoutRequested())) {
-                int topStamp = computeHeaderStamp((ViewGroup) topHdrHolder, 0);
+                int topStamp = computeHeaderStamp((ViewGroup) topHdrHolder, hideDividers, 0);
                 if (pal != sCachedTopHdrPal || topStamp != sCachedTopHdrStamp || topStamp == 0) {
-                    styleHeaderTree((ViewGroup) topHdrHolder, pal, dp, 0);
+                    styleHeaderTree((ViewGroup) topHdrHolder, pal, dp, hideDividers, 0);
                     sCachedTopHdrPal = pal;
-                    sCachedTopHdrStamp = computeHeaderStamp((ViewGroup) topHdrHolder, 0);
+                    sCachedTopHdrStamp = computeHeaderStamp((ViewGroup) topHdrHolder, hideDividers, 0);
                 }
             }
         }
         if (hdrHolder instanceof ViewGroup && hdrHolder.getVisibility() == View.VISIBLE) {
             if (!shouldSkipHeaderStampWalk(fastHit, pal == sCachedHdrPal, sCachedHdrStamp, hdrHolder.isLayoutRequested())) {
-                int hdrStamp = computeHeaderStamp((ViewGroup) hdrHolder, 0);
+                int hdrStamp = computeHeaderStamp((ViewGroup) hdrHolder, hideDividers, 0);
                 if (pal != sCachedHdrPal || hdrStamp != sCachedHdrStamp || hdrStamp == 0) {
-                    styleHeaderTree((ViewGroup) hdrHolder, pal, dp, 0);
+                    styleHeaderTree((ViewGroup) hdrHolder, pal, dp, hideDividers, 0);
                     sCachedHdrPal = pal;
-                    sCachedHdrStamp = (hdrStamp != 0) ? hdrStamp : computeHeaderStamp((ViewGroup) hdrHolder, 0);
+                    sCachedHdrStamp = (hdrStamp != 0) ? hdrStamp : computeHeaderStamp((ViewGroup) hdrHolder, hideDividers, 0);
                 }
             }
         }
@@ -2552,40 +2562,43 @@ public final class BramsThemes {
                 canvas.drawRect(0f, chT + topR, iv.getWidth(), iv.getHeight(), hdrStripPaint);
             }
             int save = canvas.save();
-            canvas.clipRect(tmpChassis.left, tmpChassis.top, tmpChassis.right, tmpChassis.bottom);
-            canvas.translate(chL, chT);
-            hdrStripPaint.setStyle(Paint.Style.FILL);
-            hdrStripPaint.setShader(null);
-            hdrStripPaint.setColor(baseCol);
-            if (topR > 0.5f) {
-                hdrRadii[0] = hdrRadii[1] = hdrRadii[2] = hdrRadii[3] = topR;
-                hdrRadii[4] = hdrRadii[5] = hdrRadii[6] = hdrRadii[7] = 0f;
-                tmpHdrRectF.set(0f, 0f, cw, ch);
-                hdrStripPath.reset();
-                hdrStripPath.addRoundRect(tmpHdrRectF, hdrRadii, Path.Direction.CW);
-                canvas.drawPath(hdrStripPath, hdrStripPaint);
-                canvas.clipPath(hdrStripPath);
-            } else {
-                canvas.drawRect(0f, 0f, cw, ch, hdrStripPaint);
-            }
-
-            bv.draw(canvas);
-            if (hdrH > 4f * dp) {
-                int hdrCol = resolveHeaderBackdropColor(pal, sThemeMode);
-                if (pal.Q != null || hdrCol != baseCol) {
-                    hdrStripPaint.setStyle(Paint.Style.FILL);
-                    hdrStripPaint.setShader(null);
-                    hdrStripPaint.setColor(hdrCol);
-                    canvas.drawRect(0f, 0f, cw, hdrH, hdrStripPaint);
-                    bv.H(canvas, 0f, pal.c);
-                } else if (shouldDrawDuplicateHeaderTopBorder()) {
-                    bv.H(canvas, 0f, d.F(0.35f, hdrCol, -1));
+            try {
+                canvas.clipRect(tmpChassis.left, tmpChassis.top, tmpChassis.right, tmpChassis.bottom);
+                canvas.translate(chL, chT);
+                hdrStripPaint.setStyle(Paint.Style.FILL);
+                hdrStripPaint.setShader(null);
+                hdrStripPaint.setColor(baseCol);
+                if (topR > 0.5f) {
+                    hdrRadii[0] = hdrRadii[1] = hdrRadii[2] = hdrRadii[3] = topR;
+                    hdrRadii[4] = hdrRadii[5] = hdrRadii[6] = hdrRadii[7] = 0f;
+                    tmpHdrRectF.set(0f, 0f, cw, ch);
+                    hdrStripPath.reset();
+                    hdrStripPath.addRoundRect(tmpHdrRectF, hdrRadii, Path.Direction.CW);
+                    canvas.drawPath(hdrStripPath, hdrStripPaint);
+                    canvas.clipPath(hdrStripPath);
+                } else {
+                    canvas.drawRect(0f, 0f, cw, ch, hdrStripPaint);
                 }
-                int legCol = H1.b(pal) | 0xFF000000;
-                hdrStripPaint.setColor(blendOpaque(0.12f, hdrCol, legCol));
-                canvas.drawRect(8f * dp, hdrH - 0.5f * dp, cw - 8f * dp, hdrH + 0.5f * dp, hdrStripPaint);
+
+                bv.draw(canvas);
+                if (hdrH > 4f * dp) {
+                    int hdrCol = resolveHeaderBackdropColor(pal, sThemeMode);
+                    if (pal.Q != null || hdrCol != baseCol) {
+                        hdrStripPaint.setStyle(Paint.Style.FILL);
+                        hdrStripPaint.setShader(null);
+                        hdrStripPaint.setColor(hdrCol);
+                        canvas.drawRect(0f, 0f, cw, hdrH, hdrStripPaint);
+                        bv.H(canvas, 0f, pal.c);
+                    } else if (shouldDrawDuplicateHeaderTopBorder()) {
+                        bv.H(canvas, 0f, d.F(0.35f, hdrCol, -1));
+                    }
+                    int legCol = H1.b(pal) | 0xFF000000;
+                    hdrStripPaint.setColor(blendOpaque(0.12f, hdrCol, legCol));
+                    canvas.drawRect(8f * dp, hdrH - 0.5f * dp, cw - 8f * dp, hdrH + 0.5f * dp, hdrStripPaint);
+                }
+            } finally {
+                canvas.restoreToCount(save);
             }
-            canvas.restoreToCount(save);
         }
 
         syncImeNavigationBar(iv, pal);
@@ -2601,10 +2614,38 @@ public final class BramsThemes {
             int cw, int cachedCw, int ch, int cachedCh,
             int chL, int cachedChL, int chT, int cachedChT,
             boolean bodyLayoutRequested, boolean activeBodySame, int cachedKeyCount) {
+        return canSkipSoftKeyTreeSync(
+                appliedGen, cachedGen, cw, cachedCw, ch, cachedCh,
+                chL, cachedChL, chT, cachedChT,
+                bodyLayoutRequested, activeBodySame, cachedKeyCount, 0, 0);
+    }
+
+    public static boolean canSkipSoftKeyTreeSync(
+            int appliedGen, int cachedGen,
+            int cw, int cachedCw, int ch, int cachedCh,
+            int chL, int cachedChL, int chT, int cachedChT,
+            boolean bodyLayoutRequested, boolean activeBodySame, int cachedKeyCount,
+            int scrollStamp, int cachedScrollStamp) {
         if (appliedGen != cachedGen || cachedGen < 0) return false;
         if (cw != cachedCw || ch != cachedCh || chL != cachedChL || chT != cachedChT) return false;
         if (bodyLayoutRequested || !activeBodySame) return false;
+        if (scrollStamp != cachedScrollStamp) return false;
         return cachedKeyCount >= 6;
+    }
+
+    private static int computeSubtreeScrollStamp(View v, int depth) {
+        if (!(v instanceof ViewGroup) || depth > 10) return 17;
+        ViewGroup vg = (ViewGroup) v;
+        int h = 17;
+        h = h * 31 + vg.getScrollX();
+        h = h * 31 + vg.getScrollY();
+        for (int i = 0, n = vg.getChildCount(); i < n; i++) {
+            View c = vg.getChildAt(i);
+            if (c instanceof ViewGroup && c.getVisibility() == View.VISIBLE) {
+                h = h * 31 + computeSubtreeScrollStamp(c, depth + 1);
+            }
+        }
+        return h;
     }
 
     public static boolean charSeqEquals(CharSequence cs, String expected) {
@@ -2673,10 +2714,10 @@ public final class BramsThemes {
         return true;
     }
 
-    private static int computeHeaderStamp(ViewGroup vg, int depth) {
+    private static int computeHeaderStamp(ViewGroup vg, boolean hideDividers, int depth) {
         if (depth > 10) return 1;
         if (vg.getTag(TAG_BRAMS_MUTATED) == null) return 0;
-        int h = 17 + vg.getChildCount();
+        int h = (hideDividers ? 97 : 17) + vg.getChildCount();
         for (int i = 0, n = vg.getChildCount(); i < n; i++) {
             View c = vg.getChildAt(i);
             if (c == null) continue;
@@ -2688,7 +2729,7 @@ public final class BramsThemes {
                 if (!(c.getBackground() instanceof HeaderBackdropDrawable)) return 0;
                 h = h * 31 + c.getHeight();
                 if (c instanceof ViewGroup) {
-                    int sub = computeHeaderStamp((ViewGroup) c, depth + 1);
+                    int sub = computeHeaderStamp((ViewGroup) c, hideDividers, depth + 1);
                     if (sub == 0) return 0;
                     h = h * 31 + sub;
                 }
@@ -2696,7 +2737,7 @@ public final class BramsThemes {
                 if (!(c.getBackground() instanceof HeaderBoxDrawable)) return 0;
                 h = h * 31 + c.getWidth();
                 if (c instanceof ViewGroup) {
-                    int sub = computeHeaderStamp((ViewGroup) c, depth + 1);
+                    int sub = computeHeaderStamp((ViewGroup) c, hideDividers, depth + 1);
                     if (sub == 0) return 0;
                     h = h * 31 + sub;
                 }
@@ -2711,10 +2752,15 @@ public final class BramsThemes {
                 if (c.getTag(TAG_APPLIED_TXT_COL) == null) return 0;
                 h = h * 31 + 5;
             } else if (c instanceof ImageView) {
-                if (c.getTag(TAG_APPLIED_ICON_TINT) == null) return 0;
+                if (BramsPrefs.isSuggestionDividerMeta(c.getId(), c.getTag(), false)) {
+                    float wantA = BramsPrefs.resolveSuggestionDividerAlpha(hideDividers);
+                    if (Math.abs(c.getAlpha() - wantA) > 0.01f) return 0;
+                } else if (c.getTag(TAG_APPLIED_ICON_TINT) == null) {
+                    return 0;
+                }
                 h = h * 31 + c.getWidth();
             } else if (c instanceof ViewGroup) {
-                int sub = computeHeaderStamp((ViewGroup) c, depth + 1);
+                int sub = computeHeaderStamp((ViewGroup) c, hideDividers, depth + 1);
                 if (sub == 0) return 0;
                 h = h * 31 + sub;
             }
@@ -2745,17 +2791,48 @@ public final class BramsThemes {
         return false;
     }
 
-    private static void collectVisibleSoftKeys(ViewGroup vg, ArrayList<View> out, int depth) {
+    private static void ensureScrollableBodyWatcher(View v) {
+        if (Build.VERSION.SDK_INT < 23 || v == null || v.getTag(TAG_SCROLL_WATCHER) != null) return;
+        if (!(v instanceof android.widget.ScrollView) && !(v instanceof android.widget.HorizontalScrollView)) {
+            return;
+        }
+        v.setTag(TAG_SCROLL_WATCHER, Boolean.TRUE);
+        v.setOnScrollChangeListener(new View.OnScrollChangeListener() {
+            @Override
+            public void onScrollChange(View sv, int sx, int sy, int osx, int osy) {
+                View liveIv = sActiveInputViewRef != null ? sActiveInputViewRef.get() : BramsHook.getLastInputView();
+                if (!shouldRunBramsRenderer(sAppearanceEngine)) {
+                    LiquidBridge.onLightingPrefsChanged(liveIv);
+                    return;
+                }
+                sCachedSyncGen = -1;
+                wakeLiveCanvas();
+                if (liveIv != null) {
+                    liveIv.invalidate();
+                }
+            }
+        });
+    }
+
+    private static void collectVisibleSoftKeys(ViewGroup vg, View clipRoot, ArrayList<View> out, int depth) {
         if (depth > 10) return;
+        ensureScrollableBodyWatcher(vg);
         for (int i = 0, n = vg.getChildCount(); i < n; i++) {
             View c = vg.getChildAt(i);
             if (c == null || c.getVisibility() != View.VISIBLE || c.getWidth() <= 4 || c.getHeight() <= 4 || c.getAlpha() <= 0.02f) {
                 continue;
             }
             if (BramsPrefs.isSoftKeyView(c)) {
-                out.add(c);
+                if (BramsPrefs.isVisibleWithinAncestors(c, clipRoot)) {
+                    out.add(c);
+                } else {
+                    stripKeyViewWrapper(c);
+                    if (c instanceof ViewGroup) {
+                        setSoftKeyInnerVisibility((ViewGroup) c, false, null, 0);
+                    }
+                }
             } else if (c instanceof ViewGroup) {
-                collectVisibleSoftKeys((ViewGroup) c, out, depth + 1);
+                collectVisibleSoftKeys((ViewGroup) c, clipRoot, out, depth + 1);
             }
         }
     }
@@ -2775,11 +2852,12 @@ public final class BramsThemes {
         tmpRows.clear();
         float rowTol = 18f * dp;
 
-        // 1. Compute descendant coords ONCE per key and group into pooled horizontal rows
+        // 1. Compute ancestor-clipped descendant coords ONCE per key and group into pooled horizontal rows
         for (int i = 0, n = keys.size(); i < n; i++) {
             View k = keys.get(i);
-            tmpRect.set(0, 0, k.getWidth(), k.getHeight());
-            iv.offsetDescendantRectToMyCoords(k, tmpRect);
+            if (!BramsPrefs.computeClippedRectInAncestor(k, iv, tmpRect)) {
+                continue;
+            }
             setPackedCoords(k, tmpRect.left, tmpRect.top);
             float cy = (tmpRect.top + tmpRect.bottom) * 0.5f - chT;
 
@@ -2848,17 +2926,27 @@ public final class BramsThemes {
 
                 int rawL = getPackedLeft(skv);
                 int rawT = getPackedTop(skv);
-                float cellL = rawL - chL;
-                float cellT = rawT - chT;
-                float cellR = (rawL + skv.getWidth()) - chL;
-                float cellB = (rawT + skv.getHeight()) - chT;
+                float cellL;
+                float cellT;
+                float cellR;
+                float cellB;
+                if (BramsPrefs.computeClippedRectInAncestor(skv, iv, tmpRect)) {
+                    cellL = tmpRect.left - chL;
+                    cellT = tmpRect.top - chT;
+                    cellR = tmpRect.right - chL;
+                    cellB = tmpRect.bottom - chT;
+                } else {
+                    cellL = rawL - chL;
+                    cellT = rawT - chT;
+                    cellR = (rawL + skv.getWidth()) - chL;
+                    cellB = (rawT + skv.getHeight()) - chT;
+                }
 
                 if (skv instanceof ViewGroup) {
                     View host = skv.findViewById(ID_SOFTKEY_HOST);
                     if (host != null && host != skv && host.getVisibility() == View.VISIBLE
-                            && host.getWidth() > 4 && host.getHeight() > 4) {
-                        tmpChildRect.set(0, 0, host.getWidth(), host.getHeight());
-                        iv.offsetDescendantRectToMyCoords(host, tmpChildRect);
+                            && host.getWidth() > 4 && host.getHeight() > 4
+                            && BramsPrefs.computeClippedRectInAncestor(host, iv, tmpChildRect)) {
                         cellL = tmpChildRect.left - chL;
                         cellT = tmpChildRect.top - chT;
                         cellR = tmpChildRect.right - chL;
@@ -3461,7 +3549,8 @@ public final class BramsThemes {
         et.setHighlightColor((pal.k & 0x00FFFFFF) | 0x55000000);
     }
 
-    private static void styleHeaderNode(View c, ViewGroup parentVg, q0 pal, float dp, int depth) {
+    private static void styleHeaderNode(
+            View c, ViewGroup parentVg, q0 pal, float dp, boolean hideDividers, int depth) {
         if (c == null || depth > 12) return;
         boolean insideBox = parentVg != null && isTranslateBoxView(parentVg.getId(), parentVg.getTag());
         int boxFill = resolveTranslateBoxFillColor(pal);
@@ -3483,7 +3572,8 @@ public final class BramsThemes {
             int pillTxt = alwaysSubtle ? boxTxt : txtCol;
             int pillIcon = alwaysSubtle ? boxTxt : iconCol;
             if (c instanceof ViewGroup) {
-                styleHeaderInnerSoftKey((ViewGroup) c, pillTxt, pillIcon);
+                styleHeaderInnerSoftKey(
+                        (ViewGroup) c, pillTxt, pillIcon, BramsPrefs.isCandidate(c), hideDividers);
             }
             return;
         }
@@ -3497,7 +3587,7 @@ public final class BramsThemes {
                 c.setBackground(new HeaderBackdropDrawable(c));
             }
             if (c instanceof ViewGroup) {
-                styleHeaderTree((ViewGroup) c, pal, dp, depth + 1);
+                styleHeaderTree((ViewGroup) c, pal, dp, hideDividers, depth + 1);
             }
             return;
         }
@@ -3519,13 +3609,21 @@ public final class BramsThemes {
                 if (iv.getColorFilter() != null) iv.setColorFilter(null);
             }
             if (c instanceof ViewGroup) {
-                styleHeaderTree((ViewGroup) c, pal, dp, depth + 1);
+                styleHeaderTree((ViewGroup) c, pal, dp, hideDividers, depth + 1);
             }
             return;
         }
 
         if (c instanceof EditText) {
             styleEditTextWithOpaqueBox((EditText) c, pal, boxFill, boxTxt);
+            return;
+        }
+
+        if (BramsPrefs.isSuggestionDividerView(c, false)) {
+            if (c instanceof ImageView && !hideDividers) {
+                setIconTintIfChanged((ImageView) c, iconCol);
+            }
+            BramsPrefs.applySuggestionDividerVisibility(c, hideDividers);
             return;
         }
 
@@ -3553,22 +3651,34 @@ public final class BramsThemes {
                     c.setBackground(null);
                 }
             }
-            styleHeaderTree((ViewGroup) c, pal, dp, depth + 1);
+            styleHeaderTree((ViewGroup) c, pal, dp, hideDividers, depth + 1);
         }
     }
 
-    private static void styleHeaderTree(ViewGroup vg, q0 pal, float dp, int depth) {
+    private static void styleHeaderTree(ViewGroup vg, q0 pal, float dp, boolean hideDividers, int depth) {
         if (depth > 12) return;
         vg.setTag(TAG_BRAMS_MUTATED, Boolean.TRUE);
         for (int i = 0, n = vg.getChildCount(); i < n; i++) {
-            styleHeaderNode(vg.getChildAt(i), vg, pal, dp, depth);
+            styleHeaderNode(vg.getChildAt(i), vg, pal, dp, hideDividers, depth);
         }
     }
 
     private static void styleHeaderInnerSoftKey(ViewGroup vg, int txtCol, int iconCol) {
+        styleHeaderInnerSoftKey(vg, txtCol, iconCol, false, false);
+    }
+
+    private static void styleHeaderInnerSoftKey(
+            ViewGroup vg, int txtCol, int iconCol, boolean insideCandidate, boolean hideDividers) {
         for (int i = 0, n = vg.getChildCount(); i < n; i++) {
             View c = vg.getChildAt(i);
             if (c == null) continue;
+            if (BramsPrefs.isSuggestionDividerView(c, insideCandidate)) {
+                if (c instanceof ImageView && !hideDividers) {
+                    setIconTintIfChanged((ImageView) c, iconCol);
+                }
+                BramsPrefs.applySuggestionDividerVisibility(c, hideDividers);
+                continue;
+            }
             if (c instanceof TextView) {
                 if (c.getAlpha() == 0f) c.setAlpha(1f);
                 setTextColorIfChanged((TextView) c, txtCol);
@@ -3579,7 +3689,7 @@ public final class BramsThemes {
                 setIconTintIfChanged((ImageView) c, iconCol);
             } else if (c instanceof ViewGroup) {
                 if (c.getBackground() != null) c.setBackground(null);
-                styleHeaderInnerSoftKey((ViewGroup) c, txtCol, iconCol);
+                styleHeaderInnerSoftKey((ViewGroup) c, txtCol, iconCol, insideCandidate, hideDividers);
             }
         }
     }

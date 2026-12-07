@@ -505,6 +505,14 @@ public final class GBramsBackupManager {
         if (patchesMap != null && !patchesMap.isEmpty()) {
             try {
                 writeStoreToSharedPrefs(app.getSharedPreferences("gboard_patches_settings", 0), patchesMap, false);
+                if (android.os.Build.VERSION.SDK_INT >= 24) {
+                    try {
+                        Context dp = app.createDeviceProtectedStorageContext();
+                        if (dp != null) {
+                            writeStoreToSharedPrefs(dp.getSharedPreferences("gboard_patches_settings", 0), patchesMap, false);
+                        }
+                    } catch (Throwable ignore) {}
+                }
                 appliedStores++;
                 appliedEntries += patchesMap.size();
             } catch (Throwable ignore) {}
@@ -529,6 +537,8 @@ public final class GBramsBackupManager {
         BramsSpacebarController.reloadPrefsAfterRestore(ctx);
         GBramsEnginePrefs.reloadCachesAfterRestore(ctx);
         GBramsSmartEngine.reloadPrefsAfterRestore(ctx);
+        GBramsToolsUi.invalidatePatchPrefsCache();
+        GBramsToolsUi.applyLiveSuggestionDividers(ctx, GBramsToolsUi.isHideSuggestionDividersEnabled(ctx));
         BramsThemes.reloadAllPrefsAfterRestore(ctx);
 
         return new RestoreSummary(appliedEntries, appliedStores, parsed.appVersion);

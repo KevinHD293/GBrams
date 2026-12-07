@@ -337,11 +337,19 @@ public final class BramsHook {
     public static void onSoftKeyAttached(View softKeyView) {
         if (softKeyView == null) return;
         try {
-            if (BramsThemes.isLiquidEngine(softKeyView.getContext())) {
+            Context ctx = softKeyView.getContext();
+            if (BramsThemes.isLiquidEngine(ctx)) {
                 BramsThemes.restoreViewIfBramsMutated(softKeyView);
                 if (!LiquidBridge.hasInputViewAncestor(softKeyView)) {
                     Glass.key(softKeyView);
                 }
+            }
+            if (BramsPrefs.inHeader(softKeyView) || BramsPrefs.isCandidate(softKeyView)) {
+                BramsPrefs.syncSuggestionDividersInTree(
+                        softKeyView,
+                        GBramsToolsUi.isHideSuggestionDividersEnabled(ctx),
+                        BramsPrefs.isCandidate(softKeyView),
+                        0);
             }
         } catch (Throwable ignore) {}
     }
@@ -361,8 +369,16 @@ public final class BramsHook {
     public static void onSoftKeyBindUnchanged(View softKeyView) {
         if (softKeyView == null) return;
         try {
-            if (BramsThemes.isLiquidEngine(softKeyView.getContext())) {
+            Context ctx = softKeyView.getContext();
+            if (BramsThemes.isLiquidEngine(ctx)) {
                 BramsThemes.restoreViewIfBramsMutated(softKeyView);
+            }
+            if (BramsPrefs.inHeader(softKeyView) || BramsPrefs.isCandidate(softKeyView)) {
+                BramsPrefs.syncSuggestionDividersInTree(
+                        softKeyView,
+                        GBramsToolsUi.isHideSuggestionDividersEnabled(ctx),
+                        BramsPrefs.isCandidate(softKeyView),
+                        0);
             }
         } catch (Throwable ignore) {}
     }
@@ -371,11 +387,19 @@ public final class BramsHook {
     public static void onSoftKeyBind(View softKeyView) {
         if (softKeyView == null) return;
         try {
-            if (BramsThemes.isLiquidEngine(softKeyView.getContext())) {
+            Context ctx = softKeyView.getContext();
+            if (BramsThemes.isLiquidEngine(ctx)) {
                 BramsThemes.restoreViewIfBramsMutated(softKeyView);
                 LiquidBridge.onLiquidSoftKeyBound(softKeyView);
             } else {
                 BramsThemes.onSoftKeyBind(softKeyView);
+            }
+            if (BramsPrefs.inHeader(softKeyView) || BramsPrefs.isCandidate(softKeyView)) {
+                BramsPrefs.syncSuggestionDividersInTree(
+                        softKeyView,
+                        GBramsToolsUi.isHideSuggestionDividersEnabled(ctx),
+                        BramsPrefs.isCandidate(softKeyView),
+                        0);
             }
         } catch (Throwable ignore) {}
     }

@@ -4,6 +4,7 @@ import android.app.Dialog;
 import android.content.Context;
 import android.content.ContextWrapper;
 import android.content.SharedPreferences;
+import android.graphics.Rect;
 import android.inputmethodservice.InputMethodService;
 import android.os.Build;
 import android.view.View;
@@ -27,6 +28,7 @@ public final class BramsPrefs {
     public static final int ID_PRIMARY_ICON = 0x7f0b03c2;
     public static final int ID_PRIMARY_LABEL = 0x7f0b05f5;
     public static final int ID_NUMBER_LABEL = 0x7f0b06af;
+    public static final int ID_CANDIDATE_DIVIDER = 0x7f0b0156;
 
     public static final int SLOT_NONE = 0;
     public static final int SLOT_NUMBER_LABEL = 1;
@@ -694,5 +696,157 @@ public final class BramsPrefs {
             }
         }
         return null;
+    }
+
+    /**
+     * Transforms [left, top, right, bottom] from child-local coordinates into parent-local coordinates,
+     * applying child translation, parent scroll offset, and parent viewport clipping (when clipChildren == true).
+     */
+    public static boolean intersectChildBoundsWithParent(
+            float[] visLRTB,
+            int childLeft,
+            int childTop,
+            float transX,
+            float transY,
+            int scrollX,
+            int scrollY,
+            int parentW,
+            int parentH,
+            boolean clipChildren) {
+        if (visLRTB == null || visLRTB.length < 4) return false;
+        float dx = childLeft + transX - scrollX;
+        float dy = childTop + transY - scrollY;
+        visLRTB[0] += dx;
+        visLRTB[1] += dy;
+        visLRTB[2] += dx;
+        visLRTB[3] += dy;
+        if (clipChildren && parentW > 0 && parentH > 0) {
+            if (visLRTB[0] < 0f) visLRTB[0] = 0f;
+            if (visLRTB[1] < 0f) visLRTB[1] = 0f;
+            if (visLRTB[2] > parentW) visLRTB[2] = parentW;
+            if (visLRTB[3] > parentH) visLRTB[3] = parentH;
+        }
+        return (visLRTB[2] - visLRTB[0]) > 2f && (visLRTB[3] - visLRTB[1]) > 2f;
+    }
+
+    /**
+     * Rejects keys clipped down to a tiny sliver (< 45% of their own width/height), such as out-of-viewport
+     * operator keys ('(' & ')') in Gboard's scrollable numpad ReadingTextCandidateHolderView.
+     */
+    public static boolean hasSufficientVisibleKeyArea(float[] visLRTB, int childW, int childH) {
+        if (visLRTB == null || visLRTB.length < 4 || childW <= 0 || childH <= 0) return false;
+        float minW = Math.max(4f, childW * 0.45f);
+        float minH = Math.max(4f, childH * 0.45f);
+        return (visLRTB[2] - visLRTB[0]) >= minW && (visLRTB[3] - visLRTB[1]) >= minH;
+    }
+
+    /**
+     * Walks up from child to stopAtAncestor, clipping child bounds against every intermediate ViewGroup
+     * viewport (accounting for scrollX/scrollY, translationX/Y, and getClipChildren()).
+     */
+    public static boolean computeClippedRectInAncestor(View child, View stopAtAncestor, Rect outRect) {
+        if (child == null) return false;
+        int cw = child.getWidth();
+        int ch = child.getHeight();
+        if (cw <= 0 || ch <= 0) return false;
+        float[] box = new float[]{0f, 0f, cw, ch};
+        View cur = child;
+        int guard = 0;
+        while (cur != stopAtAncestor && guard++ < 24) {
+            ViewParent vp = cur.getParent();
+            if (!(vp instanceof ViewGroup)) {
+                break;
+            }
+            ViewGroup vg = (ViewGroup) vp;
+            boolean clip = (Build.VERSION.SDK_INT < 18) || vg.getClipChildren();
+            if (!intersectChildBoundsWithParent(
+                    box,
+                    cur.getLeft(),
+                    cur.getTop(),
+                    cur.getTranslationX(),
+                    cur.getTranslationY(),
+                    vg.getScrollX(),
+                    vg.getScrollY(),
+                    vg.getWidth(),
+                    vg.getHeight(),
+                    clip)) {
+                return false;
+            }
+            cur = vg;
+        }
+        if (!hasSufficientVisibleKeyArea(box, cw, ch)) {
+            return false;
+        }
+        if (outRect != null) {
+            outRect.set(
+                    Math.round(box[0]),
+                    Math.round(box[1]),
+                    Math.round(box[2]),
+                    Math.round(box[3]));
+        }
+        return true;
+    }
+
+    public static boolean isVisibleWithinAncestors(View child, View stopAtAncestor) {
+        return computeClippedRectInAncestor(child, stopAtAncestor, null);
+    }
+
+    /**
+     * Exact matcher for Gboard suggestion-strip vertical dividers:
+     * - style_0x7f150754 / layout_0x7f0e0025 tag ".divider.vertical.for-candidate-key"
+     * - style_0x7f1504a0 tag ".divider.vertical.for-candidate-side-panel"
+     * - @id/id_0x7f0b0156 ONLY when inside a candidate view/holder (avoids AppCompat abc_ menu collisions).
+     */
+    public static boolean isSuggestionDividerMeta(int viewId, Object tagObj, boolean insideCandidate) {
+        if (tagObj instanceof CharSequence) {
+            String tagStr = tagObj.toString();
+            if (tagStr.contains(".divider.vertical.for-candidate")) {
+                return true;
+            }
+        }
+        return insideCandidate && viewId == ID_CANDIDATE_DIVIDER;
+    }
+
+    public static boolean isSuggestionDividerView(View v, boolean insideCandidate) {
+        if (v == null) return false;
+        return isSuggestionDividerMeta(v.getId(), v.getTag(), insideCandidate || isCandidate(v));
+    }
+
+    public static float resolveSuggestionDividerAlpha(boolean hideDividers) {
+        return hideDividers ? 0f : 1f;
+    }
+
+    public static int resolveSuggestionDividerImageAlpha(boolean hideDividers) {
+        return hideDividers ? 0 : 255;
+    }
+
+    public static void applySuggestionDividerVisibility(View v, boolean hideDividers) {
+        if (v == null) return;
+        float targetAlpha = resolveSuggestionDividerAlpha(hideDividers);
+        if (v.getAlpha() != targetAlpha) {
+            v.setAlpha(targetAlpha);
+        }
+        if (v instanceof ImageView) {
+            ImageView iv = (ImageView) v;
+            int imgAlpha = resolveSuggestionDividerImageAlpha(hideDividers);
+            if (iv.getImageAlpha() != imgAlpha) {
+                iv.setImageAlpha(imgAlpha);
+            }
+        }
+    }
+
+    public static void syncSuggestionDividersInTree(View root, boolean hideDividers, boolean insideCandidate, int depth) {
+        if (root == null || depth > 14) return;
+        boolean candHere = insideCandidate || isCandidate(root);
+        if (isSuggestionDividerMeta(root.getId(), root.getTag(), candHere)) {
+            applySuggestionDividerVisibility(root, hideDividers);
+            return;
+        }
+        if (root instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) root;
+            for (int i = 0, n = vg.getChildCount(); i < n; i++) {
+                syncSuggestionDividersInTree(vg.getChildAt(i), hideDividers, candHere, depth + 1);
+            }
+        }
     }
 }

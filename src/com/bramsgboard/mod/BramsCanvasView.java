@@ -36,6 +36,7 @@ public final class BramsCanvasView extends a1 {
     public static final long AMBIENT_DIM_DELAY_POWERSAVE_MS = 110L;
     public static final long AMBIENT_DEEP_DELAY_NORMAL_MS = 140L;
     public static final long AMBIENT_DEEP_DELAY_POWERSAVE_MS = 180L;
+    public static final long SPACE_RULER_FADE_MS = 140L;
 
     public static final int FRAME_SLEEP = 0;
     public static final int FRAME_VSYNC = 1;
@@ -76,6 +77,14 @@ public final class BramsCanvasView extends a1 {
                 }
             }
         });
+    }
+
+    public static boolean isSpaceRulerAnimating(
+            boolean rulerActive, long rulerTransitionStartMs, boolean animationsEnabled, long nowUptimeMs) {
+        if (rulerActive) return true;
+        if (!animationsEnabled || rulerTransitionStartMs <= 0L) return false;
+        long elapsed = nowUptimeMs - rulerTransitionStartMs;
+        return elapsed >= 0L && elapsed < SPACE_RULER_FADE_MS;
     }
 
     public static boolean isAmbientRgbActive(String rgbMode, boolean hasActiveRipples) {
@@ -244,6 +253,7 @@ public final class BramsCanvasView extends a1 {
             this.L0 = false;
             this.M0 = 0.0f;
             this.d5 = false;
+            this.e5 = 0L;
             Bitmap waveBmp = this.W4;
             this.W4 = null;
             if (waveBmp != null && !waveBmp.isRecycled()) {
@@ -326,8 +336,7 @@ public final class BramsCanvasView extends a1 {
                 || this.p0
                 || this.L0
                 || this.M0 > 0.0f
-                || this.d5
-                || this.H1() > 0.0f
+                || isSpaceRulerAnimating(this.d5, this.e5, this.h2, now)
                 || !this.p.isEmpty()
                 || !this.F5.isEmpty();
         boolean ambientRgb = isAmbientRgbActive(this.x2, !this.B2.isEmpty());
