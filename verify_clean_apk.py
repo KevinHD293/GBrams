@@ -351,7 +351,7 @@ for rel_src, syms in [
     ("com/bramsgboard/mod/BramsCanvasView.java", ("isSpaceRulerAnimating", "shouldAllowContinuousFrame", "clampContinuousDelayMs", "classifyFrameSchedule", "pauseAndReleaseTransient")),
     ("com/bramsgboard/mod/BramsSound.java", ("shouldReleaseStandbyPool", "onKeyboardDeactivate", "suspendForBackground")),
     ("com/bramsgboard/mod/GBramsPowerController.java", ("isKeyboardOrUiActive", "shouldAllowWorkManagerJob", "shouldAllowSuperpacksJob", "shouldAllowTrainingJob", "shouldSuspendNow", "onApplicationCreate", "onImeWindowShown", "onImeWindowHidden", "interceptWorkManagerJob", "schedulePeriodicSuperpacksJob", "scheduleOneShotSuperpacksJob", "scheduleBlockedTrainingJob")),
-    ("com/bramsgboard/mod/GBramsSmartEngine.java", ("processComposingKey", "commitActiveComposingOnSeparator", "resolveEffectiveLang", "queryCandidates", "tryRevertOnBackspace", "clearLearnedHabits", "getLearnedHabitStats", "extractPrevContext")),
+    ("com/bramsgboard/mod/GBramsSmartEngine.java", ("processComposingKey", "commitActiveComposingOnSeparator", "resolveEffectiveLang", "queryCandidates", "tryRevertOnBackspace", "armRecomposeAfterBackspace", "armRecomposeOnSelection", "clearLearnedHabits", "getLearnedHabitStats", "extractPrevContext")),
     ("com/bramsgboard/mod/GBramsToolsUi.java", ("routeForGboardHeader", "openUnifiedSubPageByRoute", "populateHabitStatsPage", "populateDictionaryPage", "parseShortcutsJson", "encodeShortcutsJson")),
     ("com/bramsgboard/mod/GBramsLanguageUi.java", ("populateLanguagePage", "describeViInputMethod", "showVietnameseMethodDialog", "shouldOfferViMethodPicker")),
     ("com/bramsgboard/mod/GBramsBackupManager.java", ("exportToJson", "restoreFromJson", "encodeStoresToJson", "decodeJsonToStores")),

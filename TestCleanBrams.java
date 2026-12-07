@@ -181,8 +181,8 @@ public final class TestCleanBrams {
                 + "and all v1.0.1 crash-fix & battery-saving invariants verified!");
 
         // 8. Verify v1.0.2 Apple HIG Design System, Unified 4-Tab Architecture & Zero-Overlap State Sync!
-        if (!"1.2.1".equals(AppleHigUi.GBRAMS_VERSION)) {
-            throw new AssertionError("Expected GBRAMS_VERSION 1.2.1, got " + AppleHigUi.GBRAMS_VERSION);
+        if (!"1.2.2".equals(AppleHigUi.GBRAMS_VERSION)) {
+            throw new AssertionError("Expected GBRAMS_VERSION 1.2.2, got " + AppleHigUi.GBRAMS_VERSION);
         }
         AppleHigUi.HigPalette lightHig = AppleHigUi.HigPalette.forColors(false, 1.0f);
         AppleHigUi.HigPalette darkHig = AppleHigUi.HigPalette.forColors(true, 1.0f);
@@ -758,8 +758,8 @@ public final class TestCleanBrams {
         System.out.println("PASS TestCleanBrams v1.0.4: Brams Bare-Switch Entrance Animation, Android 13-16 SubPage Back Navigation, Vietnamese Function Search, and Verbatim Brams Spacebar Swipe & 2D Hold-Trackpad verified!");
 
         // 20. Verify v1.0.5+ Release — Version 1.0.9, Liquid Anti-Flicker Guards & Large-Font Update Popup Layout:
-        if (!"1.2.1".equals(AppleHigUi.GBRAMS_VERSION)) {
-            throw new AssertionError("Expected AppleHigUi.GBRAMS_VERSION == '1.2.1', got '" + AppleHigUi.GBRAMS_VERSION + "'");
+        if (!"1.2.2".equals(AppleHigUi.GBRAMS_VERSION)) {
+            throw new AssertionError("Expected AppleHigUi.GBRAMS_VERSION == '1.2.2', got '" + AppleHigUi.GBRAMS_VERSION + "'");
         }
 
         // 20a. Liquid anti-flicker guards:
@@ -1500,8 +1500,19 @@ public final class TestCleanBrams {
                     if ("tieng6".equals(raw) || "tie6ng".equals(raw)) return "tiêng";
                     if ("tieng61".equals(raw) || "tie6ng1".equals(raw) || "tie6ng21".equals(raw)) return "tiếng";
                     if ("tieng1".equals(raw)) return "tiéng";
+                    if ("go4".equals(raw)) return "gõ";
+                    if ("go41".equals(raw)) return "gó";
                     return raw;
                 }
+                if ("gox".equals(raw)) return "gõ";
+                if ("goxx".equals(raw)) return "gox";
+                if ("goxs".equals(raw) || "gos".equals(raw)) return "gó";
+                if ("goxz".equals(raw)) return "go";
+                if ("goo".equals(raw)) return "gô";
+                if ("ngoaif".equals(raw)) return "ngoài";
+                if ("truongwf".equals(raw)) return "trường";
+                if ("Vieets".equals(raw) || "Vieetjs".equals(raw) || "Vieejts".equals(raw)) return "Viết";
+                if ("dduowcjs".equals(raw) || "dduwowcjs".equals(raw) || "dduwowjcs".equals(raw)) return "đước";
                 if ("w".equals(raw)) return "ư";
                 if ("ww".equals(raw)) return "w";
                 if ("www".equals(raw)) return cfgSnapshot[3] == 1 ? "ww" : "wư";
@@ -1606,7 +1617,25 @@ public final class TestCleanBrams {
                 return 1;
             }
             @Override public void vietPass(int codePoint) {
-                mockVietRaw.appendCodePoint(codePoint);
+                if (codePoint < 128) {
+                    mockVietRaw.appendCodePoint(codePoint);
+                    return;
+                }
+                // Mirrors real C++ UkEngine::pass (0xce160 -> UkInputProcessor::keyCodeToSymbol) verified via QEMU arm64
+                boolean vni = (mockMethod == GBramsSmartEngine.METHOD_VNI);
+                switch (codePoint) {
+                    case 'õ': mockVietRaw.append(vni ? "o4" : "ox"); break;
+                    case 'ó': mockVietRaw.append(vni ? "o1" : "os"); break;
+                    case 'ề': mockVietRaw.append(vni ? "e62" : "eef"); break;
+                    case 'ế': mockVietRaw.append(vni ? "e61" : "ees"); break;
+                    case 'ệ': mockVietRaw.append(vni ? "e65" : "eej"); break;
+                    case 'ê': mockVietRaw.append(vni ? "e6" : "ee"); break;
+                    case 'đ': mockVietRaw.append(vni ? "d9" : "dd"); break;
+                    case 'ư': mockVietRaw.append(vni ? "u7" : "uw"); break;
+                    case 'ờ': mockVietRaw.append(vni ? "o72" : "owf"); break;
+                    case 'ợ': mockVietRaw.append(vni ? "o75" : "owj"); break;
+                    default: mockVietRaw.appendCodePoint(codePoint); break;
+                }
             }
             @Override public int vietBackspace() {
                 if (mockVietRaw.length() == 0) return 0;
@@ -3457,5 +3486,279 @@ public final class TestCleanBrams {
             throw new AssertionError("GBramsSearch must index 'hide_suggestion_dividers' with live BoolBinding!");
         }
         System.out.println("PASS TestCleanBrams v1.2.1 Bug 3: Hide suggestion dividers toggle & search verified!");
+
+        // 46. Verify v1.2.2 Native VietIme.pass & 3-Gate Re-Composing Engine:
+        //     Reproduces exact user bug: "go" -> Space -> Backspace -> 'x' MUST produce "gõ" (NOT "gox")!
+        GBramsSmartEngine.installMockReadyEngineForTest(mockBackend);
+        GBramsSmartEngine.setViInputMethod(null, GBramsSmartEngine.METHOD_TELEX);
+        GBramsSmartEngine.setSmartSpellCheckEnabled(null, true);
+        GBramsSmartEngine.setAutoCorrectMode(null, GBramsSmartEngine.MODE_MODEST);
+        GBramsSmartEngine.resetComposingState();
+
+        try {
+            final Class<?> bridgeCls = Class.forName("BramsLatinBridge");
+            final Class<?> oxkCls = Class.forName("oxk");
+            final Class<?> oheCls = Class.forName("ohe");
+            final Class<?> qbcCls = Class.forName("qbc");
+            final Class<?> pdxCls = Class.forName("pdx");
+            final Class<?> pdlCls = Class.forName("pdl");
+            final Class<?> pdkCls = Class.forName("pdk");
+            final java.lang.reflect.Method onKeyEv = bridgeCls.getMethod(
+                    "onKeyEvent", com.google.android.apps.inputmethod.libs.latin5.LatinIme.class, oheCls);
+            final java.lang.reflect.Method onSelChg = bridgeCls.getMethod(
+                    "onSelectionChanged", com.google.android.apps.inputmethod.libs.latin5.LatinIme.class, pdlCls);
+
+            final StringBuilder edBefore = new StringBuilder();
+            final StringBuilder edComp = new StringBuilder();
+            final StringBuilder edAfter = new StringBuilder();
+
+            Object fakeOxk = java.lang.reflect.Proxy.newProxyInstance(
+                    oxkCls.getClassLoader(),
+                    new Class<?>[]{oxkCls},
+                    new java.lang.reflect.InvocationHandler() {
+                        @Override
+                        public Object invoke(Object proxy, java.lang.reflect.Method method, Object[] args) throws Throwable {
+                            String mn = method.getName();
+                            if ("t".equals(mn)) { // setComposingText(cs, 1)
+                                CharSequence cs = (CharSequence) args[0];
+                                edComp.setLength(0);
+                                if (cs != null) edComp.append(cs);
+                                return null;
+                            }
+                            if ("j".equals(mn)) { // finishComposingText()
+                                edBefore.append(edComp);
+                                edComp.setLength(0);
+                                return null;
+                            }
+                            if ("d".equals(mn)) { // commitText(cs, 1)
+                                CharSequence cs = (CharSequence) args[0];
+                                edComp.setLength(0);
+                                if (cs != null) edBefore.append(cs);
+                                return null;
+                            }
+                            if ("g".equals(mn)) { // deleteSurroundingText(before, after)
+                                int b = ((Integer) args[0]).intValue();
+                                int a = ((Integer) args[1]).intValue();
+                                if (b > 0) {
+                                    int cut = Math.max(0, edBefore.length() - b);
+                                    edBefore.setLength(cut);
+                                }
+                                if (a > 0) {
+                                    int cutA = Math.min(edAfter.length(), a);
+                                    edAfter.delete(0, cutA);
+                                }
+                                return null;
+                            }
+                            if ("n".equals(mn)) { // moveCursor(dx, dy)
+                                int dx = ((Integer) args[0]).intValue();
+                                if (dx > 0 && edAfter.length() >= dx) {
+                                    edBefore.append(edAfter, 0, dx);
+                                    edAfter.delete(0, dx);
+                                }
+                                return null;
+                            }
+                            if ("gc".equals(mn)) { // getSurroundingText(before, after, flags)
+                                int reqB = ((Integer) args[0]).intValue();
+                                int reqA = ((Integer) args[1]).intValue();
+                                String fullBefore = edBefore.toString() + edComp.toString();
+                                String subB = fullBefore.length() > reqB
+                                        ? fullBefore.substring(fullBefore.length() - reqB)
+                                        : fullBefore;
+                                String subA = edAfter.length() > reqA
+                                        ? edAfter.substring(0, reqA)
+                                        : edAfter.toString();
+                                Object pdx = pdxCls.newInstance();
+                                pdxCls.getField("b").set(pdx, subB + subA);
+                                pdxCls.getField("c").setInt(pdx, subB.length());
+                                pdxCls.getField("d").setInt(pdx, subB.length());
+                                return pdx;
+                            }
+                            if (method.getReturnType() == boolean.class) return Boolean.FALSE;
+                            return null;
+                        }
+                    });
+
+            final com.google.android.apps.inputmethod.libs.latin5.LatinIme fakeIme =
+                    new com.google.android.apps.inputmethod.libs.latin5.LatinIme();
+            fakeIme.getClass().getField("E").set(fakeIme, fakeOxk);
+            com.google.android.libraries.inputmethod.metadata.ImeDef imeDef =
+                    new com.google.android.libraries.inputmethod.metadata.ImeDef();
+            imeDef.e = "vi-VN";
+            com.google.android.libraries.inputmethod.metadata.KeyboardGroupDef kgDef =
+                    new com.google.android.libraries.inputmethod.metadata.KeyboardGroupDef();
+            kgDef.c = "vietnamese_telex";
+            imeDef.h = kgDef;
+            fakeIme.F = imeDef;
+            fakeIme.H = null;
+
+            // Helper lambda-equivalent via inner helper object to send keys through REAL BramsLatinBridge.onKeyEvent
+            final Object reasonDelete = pdlCls.newInstance();
+            pdlCls.getField("i").set(reasonDelete, java.lang.Enum.valueOf((Class) pdkCls, "c")); // pdk.c = DELETE
+
+            class KeyDriver {
+                void sendChar(char ch) throws Exception {
+                    Object ev = oheCls.newInstance();
+                    Object kd = qbcCls.newInstance();
+                    int kc = (ch == ' ') ? android.view.KeyEvent.KEYCODE_SPACE : -10027;
+                    qbcCls.getField("c").setInt(kd, kc);
+                    qbcCls.getField("e").set(kd, String.valueOf(ch));
+                    Object arr = java.lang.reflect.Array.newInstance(qbcCls, 1);
+                    java.lang.reflect.Array.set(arr, 0, kd);
+                    oheCls.getField("b").set(ev, arr);
+                    boolean handled = ((Boolean) onKeyEv.invoke(null, fakeIme, ev)).booleanValue();
+                    if (!handled) {
+                        edBefore.append(edComp);
+                        edComp.setLength(0);
+                        edBefore.append(ch);
+                    }
+                }
+
+                void sendBackspace(boolean fireDeleteSelectionCallback) throws Exception {
+                    Object ev = oheCls.newInstance();
+                    Object kd = qbcCls.newInstance();
+                    qbcCls.getField("c").setInt(kd, android.view.KeyEvent.KEYCODE_DEL);
+                    Object arr = java.lang.reflect.Array.newInstance(qbcCls, 1);
+                    java.lang.reflect.Array.set(arr, 0, kd);
+                    oheCls.getField("b").set(ev, arr);
+                    boolean handled = ((Boolean) onKeyEv.invoke(null, fakeIme, ev)).booleanValue();
+                    if (!handled) {
+                        // Gboard deletes 1 char before cursor and fires onSelectionChanged(pdk.c = DELETE)
+                        edBefore.append(edComp);
+                        edComp.setLength(0);
+                        if (edBefore.length() > 0) {
+                            edBefore.setLength(edBefore.length() - 1);
+                        }
+                        if (fireDeleteSelectionCallback) {
+                            onSelChg.invoke(null, fakeIme, reasonDelete);
+                        }
+                    }
+                }
+
+                String editorText() {
+                    return edBefore.toString() + edComp.toString() + edAfter.toString();
+                }
+
+                void resetEditor() {
+                    edBefore.setLength(0);
+                    edComp.setLength(0);
+                    edAfter.setLength(0);
+                    GBramsSmartEngine.resetComposingState();
+                }
+            }
+            KeyDriver drv = new KeyDriver();
+
+            // 46a. EXACT USER BUG: type "go" -> Space ("go ") -> Backspace (deletes space, fires pdk.c DELETE) -> 'x' => "gõ"!
+            drv.resetEditor();
+            drv.sendChar('g');
+            drv.sendChar('o');
+            drv.sendChar(' ');
+            if (!"go ".equals(drv.editorText())) {
+                throw new AssertionError("Expected 'go ' after Space, got '" + drv.editorText() + "'");
+            }
+            drv.sendBackspace(true);
+            drv.sendChar('x');
+            if (!"gõ".equals(drv.editorText())) {
+                throw new AssertionError("Bug 46a ('go' -> Space -> Backspace -> 'x'): expected 'gõ', got '" + drv.editorText() + "'");
+            }
+            // Follow-up tone edits & Telex double-tap undo right on recomposed "gõ":
+            drv.sendChar('s');
+            if (!"gó".equals(drv.editorText())) {
+                throw new AssertionError("Expected follow-up 's' on recomposed 'gõ' -> 'gó', got '" + drv.editorText() + "'");
+            }
+
+            // 46b. Fast typing (0ms Binder lag — NO onSelectionChanged arrived yet between Backspace and 'x'):
+            //      Gate 1 (synchronous armRecomposeAfterBackspace) & Gate 2 (live c1() fallback) MUST still produce "gõ"!
+            drv.resetEditor();
+            drv.sendChar('g');
+            drv.sendChar('o');
+            drv.sendChar(' ');
+            drv.sendBackspace(false /* simulate Binder lag: no onSelectionChanged before 'x' */);
+            drv.sendChar('x');
+            if (!"gõ".equals(drv.editorText())) {
+                throw new AssertionError("Bug 46b (fast typing without onSelectionChanged): expected 'gõ', got '" + drv.editorText() + "'");
+            }
+
+            // 46c. Gate 2 pure live-editor c1() fallback: even if sPendingRecompose was explicitly cleared while cursor is at "go|",
+            //      typing 'x' must inspect live surrounding text ("go") via VietIme.pass() and compose "gõ"!
+            drv.resetEditor();
+            edBefore.append("Xin chào go");
+            GBramsSmartEngine.clearPendingRecompose();
+            drv.sendChar('x');
+            if (!"Xin chào gõ".equals(drv.editorText())) {
+                throw new AssertionError("Bug 46c (Gate 2 live c1() fallback on 'Xin chào go|'): expected 'Xin chào gõ', got '" + drv.editorText() + "'");
+            }
+
+            // 46d. Editing already-accented words after deleting Space via native VietIme.pass():
+            //      "gõ " -> Backspace -> 'x' (Telex double-tap escape) -> Space => literal "gox "!
+            drv.resetEditor();
+            drv.sendChar('g');
+            drv.sendChar('o');
+            drv.sendChar('x');
+            drv.sendChar(' ');
+            if (!"gõ ".equals(drv.editorText())) {
+                throw new AssertionError("Expected 'gõ ', got '" + drv.editorText() + "'");
+            }
+            drv.sendBackspace(true);
+            drv.sendChar('x');
+            drv.sendChar(' ');
+            if (!"gox ".equals(drv.editorText())) {
+                throw new AssertionError("Expected 'gõ ' -> BS -> 'x' -> Space to escape to 'gox ', got '" + drv.editorText() + "'");
+            }
+
+            // 46e. Accidental Space mid-syllable: "truo" -> Space -> Backspace -> "ngwf" => "trường", and "ngo" -> Space -> Backspace -> "aif" => "ngoài"!
+            drv.resetEditor();
+            for (char c : "truo ".toCharArray()) drv.sendChar(c);
+            drv.sendBackspace(true);
+            for (char c : "ngwf".toCharArray()) drv.sendChar(c);
+            if (!"trường".equals(drv.editorText())) {
+                throw new AssertionError("Expected 'truo ' -> BS -> 'ngwf' => 'trường', got '" + drv.editorText() + "'");
+            }
+            drv.resetEditor();
+            for (char c : "ngo ".toCharArray()) drv.sendChar(c);
+            drv.sendBackspace(true);
+            for (char c : "aif".toCharArray()) drv.sendChar(c);
+            if (!"ngoài".equals(drv.editorText())) {
+                throw new AssertionError("Expected 'ngo ' -> BS -> 'aif' => 'ngoài', got '" + drv.editorText() + "'");
+            }
+
+            // 46f. Uppercase & precomposed Vietnamese words after deleting Space ("Việt " -> BS -> 's' => "Viết", "được " -> BS -> 's' => "đước"):
+            drv.resetEditor();
+            edBefore.append("Việt ");
+            drv.sendBackspace(true);
+            drv.sendChar('s');
+            if (!"Viết".equals(drv.editorText())) {
+                throw new AssertionError("Expected 'Việt ' -> BS -> 's' => 'Viết', got '" + drv.editorText() + "'");
+            }
+            drv.resetEditor();
+            edBefore.append("được ");
+            drv.sendBackspace(true);
+            drv.sendChar('s');
+            if (!"đước".equals(drv.editorText())) {
+                throw new AssertionError("Expected 'được ' -> BS -> 's' => 'đước', got '" + drv.editorText() + "'");
+            }
+
+            // 46g. VNI mode: "go" -> Space -> Backspace (even without onSelectionChanged!) -> '4' => "gõ"!
+            GBramsSmartEngine.setViInputMethod(null, GBramsSmartEngine.METHOD_VNI);
+            kgDef.c = "vietnamese_vni";
+            drv.resetEditor();
+            drv.sendChar('g');
+            drv.sendChar('o');
+            drv.sendChar(' ');
+            drv.sendBackspace(false);
+            drv.sendChar('4');
+            if (!"gõ".equals(drv.editorText())) {
+                throw new AssertionError("Expected VNI 'go ' -> BS -> '4' => 'gõ', got '" + drv.editorText() + "'");
+            }
+            GBramsSmartEngine.setViInputMethod(null, GBramsSmartEngine.METHOD_TELEX);
+        } catch (Throwable t) {
+            if (t instanceof AssertionError) throw (AssertionError) t;
+            if (t instanceof java.lang.reflect.InvocationTargetException
+                    && ((java.lang.reflect.InvocationTargetException) t).getTargetException() instanceof AssertionError) {
+                throw (AssertionError) ((java.lang.reflect.InvocationTargetException) t).getTargetException();
+            }
+            throw new RuntimeException(t);
+        }
+        GBramsSmartEngine.resetBackendForTest();
+        System.out.println("PASS TestCleanBrams v1.2.2: Native VietIme.pass & 3-Gate Re-Composing verified!");
     }
 }

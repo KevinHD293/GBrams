@@ -214,7 +214,8 @@ public final class BramsLatinBridge {
     }
 
     public static void onSelectionChanged(LatinIme ime, pdl reason) {
-        if (reason != null && (reason.i == pdk.b || reason.i == pdk.c || reason.i == pdk.g)) {
+        if (reason != null && (reason.i == pdk.b || reason.i == pdk.g
+                || (reason.i == pdk.c && isAnyComposing()))) {
             return;
         }
         GBramsSmartEngine.clearPendingRevert();
@@ -499,7 +500,7 @@ public final class BramsLatinBridge {
 
                 GBramsSmartEngine.clearPendingRecompose();
                 // Instant 1-Backspace Auto-Correction Revert + Personal Habit Boost!
-                pdx gc = ime.E.gc(64, 0, 0);
+                pdx gc = ime.E.gc(64, 24, 0);
                 if (gc != null && gc.b != null && gc.c == gc.d && gc.c > 0) {
                     CharSequence before = gc.b.subSequence(0, Math.min(gc.c, gc.b.length()));
                     GBramsSmartEngine.RevertAction rev = GBramsSmartEngine.tryRevertOnBackspace(before, canLearn(ime));
@@ -508,6 +509,11 @@ public final class BramsLatinBridge {
                         ime.E.j();
                         ime.E.g(rev.deleteBeforeChars, 0);
                         ime.E.d(rev.restoreText, 1);
+                        if (lang == GBramsSmartEngine.LANG_VI && rev.restoreText != null
+                                && rev.restoreText.indexOf(' ') < 0) {
+                            GBramsSmartEngine.armRecomposeOnSelection(
+                                    rev.restoreText, rev.restoreText.length(), rev.restoreText.length());
+                        }
                         ime.E.w(false);
                         ime.C(true, gae.a, 4);
                         if (ime.y != null) {
@@ -515,6 +521,10 @@ public final class BramsLatinBridge {
                         }
                         ime.E.i();
                         return true;
+                    }
+                    // Gate 1: synchronously arm syllable before deleted char at 0ms!
+                    if (lang == GBramsSmartEngine.LANG_VI) {
+                        GBramsSmartEngine.armRecomposeAfterBackspace(gc.b, gc.c, gc.d);
                     }
                 }
                 GBramsSmartEngine.clearPendingRevert();
@@ -525,6 +535,18 @@ public final class BramsLatinBridge {
             if (code >= 0 || code == -10043 || code == -10027 || code == -10009 || code == -10012 || code == -10013) {
                 BramsThemes.wakeLiveCanvas();
                 char ch = extractSingleChar(kd, code, ev.u);
+
+                // Gate 2: live surrounding fallback before composing check (covers VNI digits & WebViews)
+                if (lang == GBramsSmartEngine.LANG_VI
+                        && !isAnyComposing()
+                        && !GBramsSmartEngine.hasPendingRecompose()
+                        && ch != 0
+                        && ch != ' ') {
+                    pdx liveGc = ime.E.gc(48, 24, 0);
+                    if (liveGc != null && liveGc.b != null) {
+                        GBramsSmartEngine.armRecomposeOnSelection(liveGc.b, liveGc.c, liveGc.d);
+                    }
+                }
 
                 if (GBramsSmartEngine.isComposingCharForLang(ime.C, lang, ch)) {
                     sLastSpaceCommitUptimeMs = 0L;

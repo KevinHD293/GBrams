@@ -2379,29 +2379,81 @@ public final class GBramsSmartEngine {
         return false;
     }
 
-    private static boolean isEligibleViSyllableForRecomposeLocked(String word) {
+    private static boolean isValidViSyllablePrefix(String lowerAscii) {
+        if (lowerAscii == null) return false;
+        int len = lowerAscii.length();
+        if (len < 1 || len > 7) return false;
+        for (int i = 0; i < len; i++) {
+            char c = lowerAscii.charAt(i);
+            if (c < 'a' || c > 'z' || c == 'f' || c == 'j' || c == 'w' || c == 'z') {
+                return false;
+            }
+        }
+        if (isValidSingleViBaseSyllable(lowerAscii)) return true;
+        for (int oi = 0; oi < VALID_VI_ONSETS.length; oi++) {
+            String onset = VALID_VI_ONSETS[oi];
+            if (!onset.isEmpty() && onset.startsWith(lowerAscii)) {
+                return true;
+            }
+            if (!lowerAscii.startsWith(onset)) continue;
+            String rem = lowerAscii.substring(onset.length());
+            if (rem.isEmpty()) return true;
+            for (int ni = 0; ni < VALID_VI_NUCLEI.length; ni++) {
+                String nuc = VALID_VI_NUCLEI[ni];
+                if (nuc.startsWith(rem)) {
+                    return true;
+                }
+                if (!rem.startsWith(nuc)) continue;
+                String tail = rem.substring(nuc.length());
+                for (int ci = 0; ci < VALID_VI_CODAS.length; ci++) {
+                    String coda = VALID_VI_CODAS[ci];
+                    if (!coda.isEmpty() && coda.startsWith(tail)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean isEligibleViSyllableForRecomposeLocked(String word, boolean cursorAtWordEnd) {
         if (word == null || word.isEmpty() || word.length() > 8) return false;
         String baseLower = stripViDiacriticsLower(word);
-        if (!isValidSingleViBaseSyllable(baseLower)) {
+        if (baseLower.isEmpty()) {
             return false;
         }
         if (hasVietnameseDiacritic(word)) {
             return true;
         }
-        int[] baseCps = stringToCodePoints(baseLower);
-        if (sEnMainPtr != 0L && isSmartSpellCheckEnabled(sAppCtx)
-                && sBackend.getProbability(sEnMainPtr, baseCps) > 0
-                && (sBaseCharViPtr == 0L || sBackend.getProbability(sBaseCharViPtr, baseCps) <= 0)
-                && (sViMainPtr == 0L || sBackend.getProbability(sViMainPtr, baseCps) <= 0)) {
-            return false;
-        }
-        if (sBaseCharViPtr != 0L && sBackend.getProbability(sBaseCharViPtr, baseCps) > 0) {
+        if (isValidSingleViBaseSyllable(baseLower)) {
             return true;
         }
-        if (sViMainPtr != 0L && sBackend.getProbability(sViMainPtr, baseCps) > 0) {
-            return true;
+        return cursorAtWordEnd && isValidViSyllablePrefix(baseLower);
+    }
+
+    /**
+     * Gate 1 (synchronous post-Backspace re-attach): computes surrounding text immediately
+     * after deleting 1 codePoint before a collapsed cursor and arms re-composition at 0ms
+     * without waiting for asynchronous Android onUpdateSelection IPC.
+     */
+    public static boolean armRecomposeAfterBackspace(CharSequence surroundingBeforeDelete, int selStart, int selEnd) {
+        synchronized (ENGINE_LOCK) {
+            sPendingRecompose = null;
+            if (!sReady || surroundingBeforeDelete == null || selStart != selEnd
+                    || selStart < 1 || selStart > surroundingBeforeDelete.length()) {
+                return false;
+            }
+            int cp = Character.codePointBefore(surroundingBeforeDelete, selStart);
+            int delChars = Character.charCount(cp);
+            int newCursor = selStart - delChars;
+            if (newCursor < 1) {
+                return false;
+            }
+            StringBuilder postDel = new StringBuilder(surroundingBeforeDelete.length() - delChars);
+            postDel.append(surroundingBeforeDelete, 0, newCursor);
+            postDel.append(surroundingBeforeDelete, selEnd, surroundingBeforeDelete.length());
+            return armRecomposeOnSelection(postDel, newCursor, newCursor);
         }
-        return sBaseCharViPtr == 0L && sViMainPtr == 0L;
     }
 
     /**
@@ -2438,7 +2490,7 @@ public final class GBramsSmartEngine {
                 return false;
             }
             String word = surrounding.subSequence(ws, we).toString();
-            if (!isEligibleViSyllableForRecomposeLocked(word)) {
+            if (!isEligibleViSyllableForRecomposeLocked(word, afterLen == 0)) {
                 return false;
             }
             String beforeWord = surrounding.subSequence(0, ws).toString();
@@ -2599,16 +2651,55 @@ public final class GBramsSmartEngine {
         if (Character.toLowerCase(nextComp.charAt(nLen - 1)) != low) {
             return false;
         }
-        if (isVowelEscKey || isDKey) {
-            return nLen >= 2 && Character.toLowerCase(nextComp.charAt(nLen - 2)) == low;
-        }
-        return true;
+        return Character.toLowerCase(nextComp.charAt(nLen - 1)) == low;
     }
 
     private static boolean isRepeatedAsciiW(String s) {
         if (s == null || s.length() < 2) return false;
         for (int i = 0, n = s.length(); i < n; i++) {
             if (Character.toLowerCase(s.charAt(i)) != 'w') return false;
+        }
+        return true;
+    }
+
+    private static void passWordToVietImeLocked(String word) {
+        sBackend.vietReset();
+        if (word == null) return;
+        int len = word.length();
+        int idx = 0;
+        while (idx < len) {
+            int cp = word.codePointAt(idx);
+            sBackend.vietPass(cp);
+            idx += Character.charCount(cp);
+        }
+    }
+
+    private static boolean passWordAndApplyKeyVietImeLocked(String word, char ch, String[] outComposed) {
+        passWordToVietImeLocked(word);
+        int proc;
+        if (ch < 128) {
+            proc = sBackend.vietProcess(ch);
+        } else {
+            sBackend.vietPass(ch);
+            proc = 0;
+        }
+        String comp = (proc == 0) ? (word + ch) : sBackend.vietGetProcessedString();
+        outComposed[0] = comp;
+        int spRes = sBackend.vietProcess(32);
+        boolean restored = (spRes != 0 && sBackend.vietDidRestoreKeyStrokes());
+        // Re-populate live UkEngine state with VietIme.pass(word) + VietIme.process(ch) for subsequent keys
+        passWordToVietImeLocked(word);
+        if (ch < 128) {
+            sBackend.vietProcess(ch);
+        } else {
+            sBackend.vietPass(ch);
+        }
+        if (restored) {
+            return false;
+        }
+        if (sViMainPtr != 0L && hasVietnameseDiacritic(comp)) {
+            int prob = sBackend.getProbability(sViMainPtr, stringToCodePoints(comp.toLowerCase(Locale.ROOT)));
+            if (prob > 0) return true;
         }
         return true;
     }
@@ -2641,7 +2732,8 @@ public final class GBramsSmartEngine {
         String baseRaw = decomposeSyllableForVietIme(pending.word, methodId);
         String directRaw = baseRaw + ch;
         String[] compOut = new String[1];
-        boolean directOk = checkReplayValidOnSpaceLocked(directRaw, compOut);
+        // Native VietIme.pass(cp) + VietIme.process(ch) syllable state reconstruction
+        boolean directOk = passWordAndApplyKeyVietImeLocked(pending.word, ch, compOut);
         String chosenRaw = directRaw;
         String chosenComp = compOut[0];
 
@@ -2685,7 +2777,7 @@ public final class GBramsSmartEngine {
                 if (bestProb > 0) {
                     replayUnikeyRawLocked(chosenRaw);
                 } else {
-                    replayUnikeyRawLocked(directRaw);
+                    passWordAndApplyKeyVietImeLocked(pending.word, ch, compOut);
                 }
             }
         }
@@ -2706,6 +2798,10 @@ public final class GBramsSmartEngine {
         sRawBuf.append(chosenRaw);
         sOrigRawBuf.setLength(0);
         sOrigRawBuf.append(chosenRaw);
+        sActiveAbbrevComposed = false;
+        sTelexEscapeLockPos = isTelexEscapeTransition(pending.word, chosenComp, ch, methodId)
+                ? sRawBuf.length()
+                : -1;
         sRecomposedTrailingSpace = pending.hasSpaceAfterWord;
         sTouchLen = 0;
         sBsLen = 0;

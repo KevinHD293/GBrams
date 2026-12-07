@@ -27,6 +27,15 @@ def build_class(this_name, super_name, access_flags, fields, methods) -> bytes:
         cls_map[name] = idx
         return idx
 
+    def add_methodref(cls_name, m_name, m_desc):
+        c_idx = add_class(cls_name)
+        n_idx = add_utf8(m_name)
+        d_idx = add_utf8(m_desc)
+        cp.append(b"\x0c" + struct.pack(">HH", n_idx, d_idx))
+        nt_idx = len(cp) - 1
+        cp.append(b"\x0a" + struct.pack(">HH", c_idx, nt_idx))
+        return len(cp) - 1
+
     this_idx = add_class(this_name)
     super_idx = add_class(super_name)
     code_attr_name = add_utf8("Code")
@@ -37,7 +46,11 @@ def build_class(this_name, super_name, access_flags, fields, methods) -> bytes:
 
     m_bytes = bytearray()
     for acc, mn, md, ret_op, max_locals in methods:
-        code = bytes([0x01, 0xB0]) if ret_op == 0xB0 else bytes([ret_op])
+        if mn == "<init>" and md == "()V":
+            sup_init = add_methodref(super_name, "<init>", "()V")
+            code = bytes([0x2A, 0xB7]) + struct.pack(">H", sup_init) + bytes([0xB1])
+        else:
+            code = bytes([0x01, 0xB0]) if ret_op == 0xB0 else bytes([ret_op])
         code_attr = struct.pack(">HHI", 1, max_locals, len(code)) + code + struct.pack(">HH", 0, 0)
         attr = struct.pack(">HI", code_attr_name, len(code_attr)) + code_attr
         m_bytes += struct.pack(">HHHH", acc, add_utf8(mn), add_utf8(md), 1) + attr
