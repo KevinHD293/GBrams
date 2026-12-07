@@ -1,3 +1,8 @@
+## 1.2.7
+- **Khắc phục triệt để lỗi lệch khung đèn LED RGB trên bàn phím Gboard gốc & nâng cấp hiệu ứng phát sáng 3 lớp sắc nét**:
+  - Đồng bộ chính xác 1:1 toạ độ mặt phím thật từ cây giao diện và `Drawable` gốc của Gboard (`Outline` / `GradientDrawable` / `InsetDrawable`): xử lý chuẩn khoảng đệm trên/dưới bất đối xứng của từng hàng phím (không còn bị tụt khung RGB xuống dưới mặt phím hay cắt ngang dãy số phụ `1–0`), định vị đúng khung phím con `@id/host` cho hai phím bìa `a`, `l` ở hàng 2 (không còn tràn viền ra sát mép màn hình) và bóc tách đúng khung `.keytop.for-*` cùng bán kính bo tròn dạng viên thuốc/hình tròn `50%` cho phím `?123` và `Enter (✓)` (bao gồm cả khi hiệu ứng bóp nảy phím Silk chuyển động).
+  - Tinh chỉnh thẩm mỹ hiển thị RGB trên nền phím Material 3 / Silk Sáng & Tối: giảm độ đục lớp phủ mặt phím để chữ cái và biểu tượng luôn trắng sáng sắc nét, kết hợp hiệu ứng viền đèn LED 3 lớp (hào quang viền ngoài mềm mại, đệm chuyển sáng mép trong và lõi viền phát sáng độ tương phản cao) đồng bộ trên cả bàn phím thật lẫn khung xem trước trực tiếp trong Cài đặt.
+
 ## 1.2.6
 - **Khắc phục triệt để lỗi trắng màn hình Cài đặt khi bật / tắt công tắc Phím trống**:
   - Sửa nguyên nhân gốc trong cơ chế làm mới bộ đệm giữa các tab (`BramsSettingsActivity.shouldInvalidateCachedTabPanel`): tuyệt đối không xoá cây giao diện (`removeAllViews`) của tab đang hiển thị trực tiếp trước mắt người dùng khi gạt công tắc tại chỗ (**Phím trống**, **Phông chữ hệ thống**…), chỉ đánh dấu làm mới các tab đang ẩn ở hậu cảnh và đồng bộ mượt khung xem trước ngay lập tức.

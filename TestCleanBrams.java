@@ -181,8 +181,8 @@ public final class TestCleanBrams {
                 + "and all v1.0.1 crash-fix & battery-saving invariants verified!");
 
         // 8. Verify v1.0.2 Apple HIG Design System, Unified 4-Tab Architecture & Zero-Overlap State Sync!
-        if (!"1.2.6".equals(AppleHigUi.GBRAMS_VERSION)) {
-            throw new AssertionError("Expected GBRAMS_VERSION 1.2.6, got " + AppleHigUi.GBRAMS_VERSION);
+        if (!"1.2.7".equals(AppleHigUi.GBRAMS_VERSION)) {
+            throw new AssertionError("Expected GBRAMS_VERSION 1.2.7, got " + AppleHigUi.GBRAMS_VERSION);
         }
         AppleHigUi.HigPalette lightHig = AppleHigUi.HigPalette.forColors(false, 1.0f);
         AppleHigUi.HigPalette darkHig = AppleHigUi.HigPalette.forColors(true, 1.0f);
@@ -759,8 +759,8 @@ public final class TestCleanBrams {
         System.out.println("PASS TestCleanBrams v1.0.4: Brams Bare-Switch Entrance Animation, Android 13-16 SubPage Back Navigation, Vietnamese Function Search, and Verbatim Brams Spacebar Swipe & 2D Hold-Trackpad verified!");
 
         // 20. Verify v1.0.5+ Release — Version 1.0.9, Liquid Anti-Flicker Guards & Large-Font Update Popup Layout:
-        if (!"1.2.6".equals(AppleHigUi.GBRAMS_VERSION)) {
-            throw new AssertionError("Expected AppleHigUi.GBRAMS_VERSION == '1.2.6', got '" + AppleHigUi.GBRAMS_VERSION + "'");
+        if (!"1.2.7".equals(AppleHigUi.GBRAMS_VERSION)) {
+            throw new AssertionError("Expected AppleHigUi.GBRAMS_VERSION == '1.2.7', got '" + AppleHigUi.GBRAMS_VERSION + "'");
         }
 
         // 20a. Liquid anti-flicker guards:
@@ -4621,5 +4621,167 @@ public final class TestCleanBrams {
             throw new AssertionError("LiquidBridge.canRunOverlayLightingForEngine failed Stock Gboard / Liquid truth table!");
         }
         System.out.println("PASS TestCleanBrams v1.2.6: Active-Tab White-Screen Fix & Stock Gboard Full 13-Mode RGB Unlock verified!");
+
+        // 52. Verify v1.2.7 Stock Gboard Sub-Pixel Keycap RGB Alignment, Pill/Circle Radius & Crisp 3-Layer LED Glow:
+        // 52a. Inner .keytop role tag matcher must accept actual keycap surfaces and reject outer holders/popups/transparent wrappers:
+        String[] validKeytopTags = new String[]{
+            ".keytop",
+            ".keytop.with-popup",
+            ".keytop.dark",
+            ".keytop.for-action-key",
+            ".keytop.for-action-key.for-action-default-key",
+            ".keytop.for-action-key.for-action-key-highlighted",
+            ".keytop.for-modifier-key",
+            ".keytop.for-modifier-key.for-modifier-active",
+            ".keytop.for-capslock-key",
+            ".keytop.for-space-bar",
+            ".space_bar"
+        };
+        for (int kt = 0; kt < validKeytopTags.length; kt++) {
+            if (!com.liquidglass.kb.LiquidBridge.isKeytopRoleTag(validKeytopTags[kt])) {
+                throw new AssertionError("isKeytopRoleTag rejected valid keytop surface tag: " + validKeytopTags[kt]);
+            }
+        }
+        Object[] rejectedKeytopTags = new Object[]{
+            null,
+            Integer.valueOf(123),
+            "",
+            ".keytop.for-action-key-holder",
+            ".keytop.for-modifier-key-holder",
+            ".keytop.for-capslock-key-holder",
+            ".keytop.transparent",
+            ".popup-item.for-keytop-popup",
+            ".keytop-popup-dup",
+            ".icon.for-action-key"
+        };
+        for (int rt = 0; rt < rejectedKeytopTags.length; rt++) {
+            if (com.liquidglass.kb.LiquidBridge.isKeytopRoleTag(rejectedKeytopTags[rt])) {
+                throw new AssertionError("isKeytopRoleTag accepted non-surface/holder/popup tag: " + rejectedKeytopTags[rt]);
+            }
+        }
+
+        // 52b. Asymmetric Silk/M3 letter key ('t'): top inset 2px, bottom inset 13px (must NOT shift down by symmetric 5dp!):
+        android.graphics.RectF outCap = new android.graphics.RectF();
+        float rLetter = com.liquidglass.kb.LiquidBridge.reconcileStockGboardKeycapLocalGeometry(
+                60, 88, 2.0f, false, "key",
+                true, 3, 2, 57, 75, 16.0f,
+                false, 0, 0, 0, 0, 0.0f,
+                false, 0, 0, 0, 0,
+                0, 0, 0, 0,
+                false, 0f, -1f, outCap);
+        if (Math.abs(outCap.left - 3f) > 0.01f || Math.abs(outCap.top - 2f) > 0.01f
+                || Math.abs(outCap.right - 57f) > 0.01f || Math.abs(outCap.bottom - 75f) > 0.01f
+                || Math.abs(rLetter - 16f) > 0.01f) {
+            throw new AssertionError("Silk/M3 letter key geometry mismatch: rect=" + outCap + " rad=" + rLetter);
+        }
+
+        // 52c. Pill / Circle keys ('?123' & '✓' Enter): 79x72 inner .keytop view with full stadium radius 36px (must NOT cap at 8.5dp!):
+        float rPill = com.liquidglass.kb.LiquidBridge.reconcileStockGboardKeycapLocalGeometry(
+                79, 72, 2.0f, true, "enter",
+                true, 0, 0, 79, 72, 36.0f,
+                false, 0, 0, 0, 0, 0.0f,
+                false, 0, 0, 0, 0,
+                0, 0, 0, 0,
+                false, 0f, -1f, outCap);
+        if (Math.abs(outCap.left - 0f) > 0.01f || Math.abs(outCap.top - 0f) > 0.01f
+                || Math.abs(outCap.right - 79f) > 0.01f || Math.abs(outCap.bottom - 72f) > 0.01f
+                || Math.abs(rPill - 36f) > 0.01f) {
+            throw new AssertionError("Pill/circle Enter/?123 geometry mismatch: rect=" + outCap + " rad=" + rPill);
+        }
+
+        // 52d. Classic Material TranslucentKeytopDrawable (Lrqj) with 2px bottom shadow in Outline: must use GradientDrawable face bounds!
+        float rShadowKey = com.liquidglass.kb.LiquidBridge.reconcileStockGboardKeycapLocalGeometry(
+                60, 88, 2.0f, false, "key",
+                true, 4, 3, 56, 77, 12.0f,
+                true, 4, 3, 56, 75, 12.0f,
+                false, 0, 0, 0, 0,
+                0, 0, 0, 0,
+                false, 0f, -1f, outCap);
+        if (Math.abs(outCap.bottom - 75f) > 0.01f || Math.abs(outCap.top - 3f) > 0.01f || Math.abs(rShadowKey - 12f) > 0.01f) {
+            throw new AssertionError("Lrqj shadow exclusion failed: expected bottom=75, got rect=" + outCap + " rad=" + rShadowKey);
+        }
+
+        // 52e. Stroked Silk Lrom (Outline [4,2,56,76] rad=16, inner fill GradientDrawable symmetrically inset [6,4,54,74] rad=14):
+        float rStroked = com.liquidglass.kb.LiquidBridge.reconcileStockGboardKeycapLocalGeometry(
+                60, 88, 2.0f, false, "key",
+                true, 4, 2, 56, 76, 16.0f,
+                true, 6, 4, 54, 74, 14.0f,
+                false, 0, 0, 0, 0,
+                0, 0, 0, 0,
+                false, 0f, -1f, outCap);
+        if (Math.abs(outCap.left - 4f) > 0.01f || Math.abs(outCap.top - 2f) > 0.01f
+                || Math.abs(outCap.right - 56f) > 0.01f || Math.abs(outCap.bottom - 76f) > 0.01f
+                || Math.abs(rStroked - 16f) > 0.01f) {
+            throw new AssertionError("Stroked Silk Lrom outer bounds failed: rect=" + outCap + " rad=" + rStroked);
+        }
+
+        // 52f. Borderless layer-list drawable padding fallback + already-inset inner .keytop child no-double-inset guard:
+        float rPad = com.liquidglass.kb.LiquidBridge.reconcileStockGboardKeycapLocalGeometry(
+                60, 88, 2.0f, false, "key",
+                false, 0, 0, 0, 0, 0.0f,
+                false, 0, 0, 0, 0, 0.0f,
+                true, 4, 2, 4, 12,
+                0, 0, 0, 0,
+                false, 0f, -1f, outCap);
+        if (Math.abs(outCap.left - 4f) > 0.01f || Math.abs(outCap.top - 2f) > 0.01f
+                || Math.abs(outCap.right - 56f) > 0.01f || Math.abs(outCap.bottom - 76f) > 0.01f
+                || rPad < 14f) {
+            throw new AssertionError("Borderless drawable padding fallback failed: rect=" + outCap + " rad=" + rPad);
+        }
+        android.graphics.RectF innerChildCap = new android.graphics.RectF();
+        float rInnerShift = com.liquidglass.kb.LiquidBridge.reconcileStockGboardKeycapLocalGeometry(
+                74, 68, 2.0f, true, "shift",
+                false, 0, 0, 0, 0, 0.0f,
+                false, 0, 0, 0, 0, 0.0f,
+                false, 0, 0, 0, 0,
+                0, 0, 0, 0,
+                false, 0f, -1f, innerChildCap);
+        float rInnerLayoutPill = com.liquidglass.kb.LiquidBridge.reconcileStockGboardKeycapLocalGeometry(
+                79, 72, 2.0f, true, "layout",
+                false, 0, 0, 0, 0, 0.0f,
+                false, 0, 0, 0, 0, 0.0f,
+                false, 0, 0, 0, 0,
+                0, 0, 0, 0,
+                false, 0f, -1f, outCap);
+        if (Math.abs((innerChildCap.right - innerChildCap.left) - 74f) > 0.01f
+                || Math.abs((innerChildCap.bottom - innerChildCap.top) - 68f) > 0.01f
+                || Math.abs(rInnerShift - 16f) > 0.01f
+                || Math.abs(rInnerLayoutPill - 36f) > 0.01f) {
+            throw new AssertionError("Already-inset inner .keytop child geometry/radius invalid: " + innerChildCap
+                    + " rShift=" + rInnerShift + " rLayout=" + rInnerLayoutPill);
+        }
+
+        // 52g. Row-2 wide outer single-letter fallback (when neither @id/host nor drawable bounds exist):
+        android.graphics.RectF row2EdgeCap = new android.graphics.RectF();
+        com.liquidglass.kb.LiquidBridge.reconcileStockGboardKeycapLocalGeometry(
+                90, 88, 2.0f, false, "key",
+                false, 0, 0, 0, 0, 0.0f,
+                false, 0, 0, 0, 0, 0.0f,
+                false, 0, 0, 0, 0,
+                0, 0, 0, 0,
+                true, 60f, 60f, row2EdgeCap);
+        float row2Cx = (row2EdgeCap.left + row2EdgeCap.right) * 0.5f;
+        float row2W = row2EdgeCap.right - row2EdgeCap.left;
+        if (row2EdgeCap.left < 28f || Math.abs(row2Cx - 60f) > 1.0f || row2W > 56f) {
+            throw new AssertionError("Row-2 wide outer single-letter fallback failed to center on label: " + row2EdgeCap);
+        }
+
+        // 52h. Crisp Stock Gboard 3-layer LED alpha balance (clean text contrast + luminous core rim):
+        int gbDarkIdleFill = com.liquidglass.kb.LiquidBridge.computeStockGboardFillAlpha(true, true, false, 1.0f, 0.0f);
+        int gbLightIdleFill = com.liquidglass.kb.LiquidBridge.computeStockGboardFillAlpha(false, true, false, 1.0f, 0.0f);
+        int gbDarkRim = com.liquidglass.kb.LiquidBridge.computeStockGboardRimAlpha(true, true, false, 1.0f, 0.0f);
+        int gbDarkHalo = com.liquidglass.kb.LiquidBridge.computeStockGboardHaloAlpha(true, true, false, 1.0f, 0.0f);
+        if (gbDarkIdleFill > 28 || gbLightIdleFill > 20 || gbDarkRim < 195 || gbDarkHalo < 35) {
+            throw new AssertionError("Stock Gboard RGB alpha balance invalid: darkFill=" + gbDarkIdleFill
+                    + " lightFill=" + gbLightIdleFill + " rim=" + gbDarkRim + " halo=" + gbDarkHalo);
+        }
+
+        // 52i. Stock Gboard 9-key row ('a'..'l') preview indent calculation:
+        float row2Indent = BramsThemesUi.computeGboardPreviewRowHorizontalInset(9, 10, 320f, 8f);
+        float row1Indent = BramsThemesUi.computeGboardPreviewRowHorizontalInset(10, 10, 320f, 8f);
+        if (row1Indent != 0f || row2Indent < 12f || row2Indent > 20f) {
+            throw new AssertionError("Gboard preview 9-key row ('a'..'l') indent invalid: row1=" + row1Indent + " row2=" + row2Indent);
+        }
+        System.out.println("PASS TestCleanBrams v1.2.7: Stock Gboard Sub-Pixel Keycap RGB Alignment, Pill Radius & 3-Layer LED Glow verified!");
     }
 }

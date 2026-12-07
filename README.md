@@ -8,7 +8,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Android-10%2B%20(API%2029%E2%80%9336)-3DDC84?logo=android&logoColor=white" alt="Android 10+">
   <img src="https://img.shields.io/badge/Arch-arm64--v8a-007AFF" alt="arm64-v8a">
-  <img src="https://img.shields.io/badge/Version-1.2.6-5856D6" alt="Version 1.2.6">
+  <img src="https://img.shields.io/badge/Version-1.2.7-5856D6" alt="Version 1.2.7">
   <img src="https://img.shields.io/badge/Donate-MBBank%20VietQR-FF9500" alt="MBBank VietQR">
 </p>
 

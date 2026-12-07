@@ -261,9 +261,22 @@ public final class BramsThemesUi {
         return refreshPreview;
     }
 
+    public static float computeGboardPreviewRowHorizontalInset(
+            int rowCols, int refLetterCols, float availW, float gapX) {
+        if (rowCols <= 0 || refLetterCols <= rowCols || availW <= 0f) {
+            return 0f;
+        }
+        float stdKw = (availW - gapX * (refLetterCols - 1)) / refLetterCols;
+        if (stdKw <= 0f) return 0f;
+        float usedW = rowCols * stdKw + gapX * (rowCols - 1);
+        return Math.max(0f, (availW - usedW) * 0.5f);
+    }
+
     static final class GboardStockPreviewView extends View {
         private final float dp;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint cushionPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint rimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF tmp = new RectF();
@@ -300,6 +313,8 @@ public final class BramsThemesUi {
         GboardStockPreviewView(Context ctx, float dp) {
             super(ctx);
             this.dp = dp;
+            glowPaint.setStyle(Paint.Style.STROKE);
+            cushionPaint.setStyle(Paint.Style.STROKE);
             rimPaint.setStyle(Paint.Style.STROKE);
             textPaint.setTextAlign(Paint.Align.CENTER);
             syncFromContext();
@@ -370,11 +385,17 @@ public final class BramsThemesUi {
                 int w = getWidth();
                 int h = getHeight();
                 if (w > 0 && h > 0 && rows.length > 0) {
+                    float padH = dp * 5f;
                     float padV = dp * 6f;
+                    float gapX = dp * 4.2f;
+                    float availW = w - padH * 2f;
                     float rowH = (h - padV * 2f) / rows.length;
                     int r = Math.max(0, Math.min(rows.length - 1, (int) ((event.getY() - padV) / Math.max(1f, rowH))));
                     int cols = rows[r].length;
-                    int c = Math.max(0, Math.min(cols - 1, (int) ((event.getX() / w) * cols)));
+                    boolean nineLetters = cols == 9 && isAllSingleLetterRow(rows[r]);
+                    float rowInset = nineLetters ? computeGboardPreviewRowHorizontalInset(9, 10, availW, gapX) : 0f;
+                    float rowSpan = Math.max(1f, availW - rowInset * 2f);
+                    int c = Math.max(0, Math.min(cols - 1, (int) (((event.getX() - padH - rowInset) / rowSpan) * cols)));
                     if (r != pressedRow || c != pressedCol) {
                         pressedRow = r;
                         pressedCol = c;
@@ -442,9 +463,11 @@ public final class BramsThemesUi {
                 for (int c = 0; c < row.length; c++) {
                     totalWeight += keyWeight(row[c]);
                 }
+                boolean nineLetters = row.length == 9 && isAllSingleLetterRow(row);
+                float rowInset = nineLetters ? computeGboardPreviewRowHorizontalInset(9, 10, availW, gapX) : 0f;
                 float top = padV + r * (rowH + gapY);
-                float curX = padH;
-                float usableRowW = availW - gapX * (row.length - 1);
+                float curX = padH + rowInset;
+                float usableRowW = (availW - rowInset * 2f) - gapX * (row.length - 1);
                 for (int c = 0; c < row.length; c++) {
                     String lbl = row[c];
                     float kw = usableRowW * (keyWeight(lbl) / totalWeight);
@@ -452,8 +475,9 @@ public final class BramsThemesUi {
                     boolean isEnter = "⏎".equals(lbl);
                     boolean isSpace = "space".equalsIgnoreCase(lbl) || "GBrams".equalsIgnoreCase(lbl) || lbl.length() > 4;
                     boolean isFn = !isSpace && !isEnter && (lbl.length() > 1 || "⇧".equals(lbl) || "⌫".equals(lbl));
+                    boolean isPill = isEnter || "?123".equals(lbl);
                     boolean isPressed = (r == pressedRow && c == pressedCol);
-                    float keyRad = isEnter || isFn ? rowH * 0.42f : rad;
+                    float keyRad = isPill ? (Math.min(kw, rowH) * 0.5f) : rad;
 
                     if (keyBorder || isEnter || isSpace || isPressed) {
                         paint.setColor(isPressed ? pressCol : (isEnter ? enterCol : (isFn ? fnCol : keyCol)));
@@ -496,23 +520,10 @@ public final class BramsThemesUi {
 
                     boolean rgbOn = !"off".equals(rgbMode);
                     if (inten > 0.02f && (rgbOn || (pressColorOn && pressMix > 0.02f))) {
-                        int fa = rgbOn
-                                ? Math.min(175, Math.round((dark ? 54f : 44f) * inten + pressMix * 38f))
-                                : Math.min(175, Math.round(pressMix * 68f));
-                        int ra = rgbOn
-                                ? Math.min(245, Math.round((dark ? 195f : 168f) * inten + pressMix * 48f))
-                                : Math.min(245, Math.round(pressMix * 210f));
-                        if (fa > 2) {
-                            paint.setColor((fa << 24) | (kRgb & 0x00FFFFFF));
-                            canvas.drawRoundRect(tmp, keyRad, keyRad, paint);
-                        }
-                        if (ra > 4) {
-                            inner.set(tmp);
-                            inner.inset(0.6f * dp, 0.6f * dp);
-                            rimPaint.setStrokeWidth(1.3f * dp);
-                            rimPaint.setColor((ra << 24) | (kRgb & 0x00FFFFFF));
-                            canvas.drawRoundRect(inner, Math.max(1f, keyRad - 0.6f * dp), Math.max(1f, keyRad - 0.6f * dp), rimPaint);
-                        }
+                        com.liquidglass.kb.LiquidBridge.drawStockGboardKeyLighting(
+                                canvas, tmp, keyRad, dp, dark, rgbOn, pressColorOn,
+                                kRgb, inten, pressMix,
+                                paint, glowPaint, cushionPaint, rimPaint, inner);
                     }
 
                     if (!blankKeys) {
@@ -527,6 +538,16 @@ public final class BramsThemesUi {
                     curX += kw + gapX;
                 }
             }
+        }
+
+        private static boolean isAllSingleLetterRow(String[] row) {
+            if (row == null || row.length == 0) return false;
+            for (int i = 0; i < row.length; i++) {
+                if (row[i] == null || row[i].length() != 1 || !Character.isLetter(row[i].charAt(0))) {
+                    return false;
+                }
+            }
+            return true;
         }
 
         private static float keyWeight(String lbl) {
