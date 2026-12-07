@@ -152,7 +152,11 @@ public final class BramsThemes {
     private static final int TAG_BODY_WATCHER = 0x62720312;
     private static final int TAG_SUPPRESSED_SIBLING_ALPHA = 0x62720313;
     private static final int TAG_ORIG_FG = 0x62720314;
+    private static final int TAG_BLANK_MUTATED = 0x62720315;
+    private static final int TAG_BLANK_HIDDEN_CHILD = 0x62720316;
+    private static final int TAG_BLANK_APPLIED_STATE = 0x62720317;
     private static final Object NULL_BG_SENTINEL = new Object();
+    private static volatile int sBlankKeysEpoch = 1;
 
     private static volatile Field sKvhActiveViewField;
     private static volatile Field sKvhPreviewViewField;
@@ -302,6 +306,7 @@ public final class BramsThemes {
     private static final class KeyBinding {
         com.brams.orig.P1.O0 bramsKey;
         x0 action;
+        boolean forceAccent;
         String label = "";
         String hint = "";
         String slot = "";
@@ -402,7 +407,12 @@ public final class BramsThemes {
         sLegendCaps = sp.getBoolean(PREF_LEGEND_CAPS, false);
         sDigitHints = sp.getBoolean(PREF_DIGIT_HINTS, true);
         sSymbolHints = sp.getBoolean(PREF_SYMBOL_HINTS, true);
-        sBlankKeys = sp.getBoolean(PREF_BLANK_KEYS, false);
+        boolean nextBlank = sp.getBoolean(PREF_BLANK_KEYS, false);
+        if (nextBlank != sBlankKeys) {
+            sBlankKeys = nextBlank;
+            sBlankKeysEpoch++;
+            sCachedSyncGen = -1;
+        }
         sThemeWave = sp.getBoolean(PREF_THEME_WAVE, true);
         sSystemFont = sp.getBoolean(PREF_SYSTEM_FONT, false);
         sCustomKeysMap = Collections.unmodifiableMap(
@@ -905,6 +915,181 @@ public final class BramsThemes {
     public static boolean isDigitHints(Context ctx) { ensurePrefs(ctx); return sDigitHints; }
     public static boolean isSymbolHints(Context ctx) { ensurePrefs(ctx); return sSymbolHints; }
     public static boolean isBlankKeys(Context ctx) { ensurePrefs(ctx); return sBlankKeys; }
+
+    public static void setBlankKeys(Context ctx, boolean enabled) {
+        ensurePrefs(ctx);
+        sBlankKeys = enabled;
+        sBlankKeysEpoch++;
+        sCachedSyncGen = -1;
+        SharedPreferences sp = BramsPrefs.get(ctx);
+        if (sp != null) {
+            sp.edit().putBoolean(PREF_BLANK_KEYS, enabled).apply();
+        }
+        View liveIv = sActiveInputViewRef != null ? sActiveInputViewRef.get() : BramsHook.getLastInputView();
+        if (liveIv != null && !shouldRunBramsRenderer(sAppearanceEngine)) {
+            syncBlankKeysOnInputViewIfNeeded(liveIv);
+        }
+        onAppearancePrefsChanged();
+    }
+
+    /**
+     * Converts any Brams P1.y0 key definition into a 100% blank keycap (hiding letters, hints,
+     * functional icons, and spacebar label) while preserving its exact 3D body color tier (z0.h / z0.i / z0.j).
+     */
+    public static y0 toBlankBramsKeyDef(y0 orig) {
+        if (orig == null) return null;
+        boolean isAccent = (orig.j == com.brams.orig.P1.z0.j) || (orig.a == x0.k);
+        if (isAccent) {
+            return new y0(x0.h, "", orig.c, Collections.emptyList(), null, true, null, null, 0);
+        }
+        boolean isAlphaOrSpace = (orig.a == x0.h) || (orig.a == x0.l);
+        x0 blankAct = isAlphaOrSpace ? x0.h : x0.m;
+        return new y0(blankAct, "", orig.c, Collections.emptyList(), null, false, null, null, 0);
+    }
+
+    public static boolean shouldBlankSoftKeyContent(
+            boolean isSoftKey, boolean inHeader, boolean isCandidate, boolean inPopup, boolean isUtilityPanel) {
+        return isSoftKey && !inHeader && !isCandidate && !inPopup && !isUtilityPanel;
+    }
+
+    private static boolean isInsideUtilityPanelAncestors(View v) {
+        if (v == null) return false;
+        android.view.ViewParent cur = v.getParent();
+        int guard = 0;
+        while (cur instanceof View && guard++ < 16) {
+            View pv = (View) cur;
+            int id = pv.getId();
+            if (id == ID_BODY_HOLDER || pv.getClass().getName().endsWith(".InputView")) {
+                break;
+            }
+            String cls = pv.getClass().getName();
+            if (cls.endsWith("RecyclerView")
+                    || cls.contains("ViewPager")
+                    || cls.contains("EmojiPicker")
+                    || cls.contains("Clipboard")) {
+                return true;
+            }
+            cur = pv.getParent();
+        }
+        return false;
+    }
+
+    private static boolean isLiquidCleanSpaceActive(Context ctx) {
+        if (ctx == null || !isLiquidEngine(ctx)) return false;
+        try {
+            return com.liquidglass.kb.Prefs.b(ctx, com.liquidglass.kb.Prefs.HIDE_SPACE_LABEL);
+        } catch (Throwable ignore) {
+            return false;
+        }
+    }
+
+    private static void applyBlankChildrenRecursive(
+            ViewGroup vg, boolean blank, boolean preserveSpaceHidden, int depth) {
+        if (vg == null || depth > 6) return;
+        for (int i = 0, n = vg.getChildCount(); i < n; i++) {
+            View c = vg.getChildAt(i);
+            if (c == null) continue;
+            if ((c instanceof TextView) || (c instanceof ImageView)) {
+                if (blank) {
+                    c.setTag(TAG_BLANK_HIDDEN_CHILD, Boolean.TRUE);
+                    if (c.getAlpha() != 0f) {
+                        c.setAlpha(0f);
+                    }
+                } else if (c.getTag(TAG_BLANK_HIDDEN_CHILD) != null) {
+                    c.setTag(TAG_BLANK_HIDDEN_CHILD, null);
+                    if (preserveSpaceHidden && (c instanceof TextView)) {
+                        if (c.getAlpha() != 0f) c.setAlpha(0f);
+                    } else if (c.getAlpha() == 0f) {
+                        c.setAlpha(1f);
+                    }
+                }
+            } else if (c instanceof ViewGroup) {
+                applyBlankChildrenRecursive((ViewGroup) c, blank, preserveSpaceHidden, depth + 1);
+            }
+        }
+    }
+
+    public static void syncBlankStateOnBoundSoftKey(View skv) {
+        if (!(skv instanceof ViewGroup)) return;
+        Context ctx = skv.getContext();
+        ensurePrefs(ctx);
+        if (!sBlankKeys && skv.getTag(TAG_BLANK_MUTATED) == null) {
+            return;
+        }
+        boolean eligible = shouldBlankSoftKeyContent(
+                BramsPrefs.isSoftKeyView(skv),
+                BramsPrefs.inHeader(skv),
+                BramsPrefs.isCandidate(skv),
+                BramsPrefs.inPopupOrFloating(skv),
+                isInsideUtilityPanelAncestors(skv));
+        boolean wantBlank = sBlankKeys && eligible;
+        if (wantBlank) {
+            skv.setTag(TAG_BLANK_MUTATED, Boolean.TRUE);
+            applyBlankChildrenRecursive((ViewGroup) skv, true, false, 0);
+        } else if (skv.getTag(TAG_BLANK_MUTATED) != null) {
+            skv.setTag(TAG_BLANK_MUTATED, null);
+            boolean keepSpace = isLiquidCleanSpaceActive(ctx) && "space".equals(BramsPrefs.classifyKeyKind(skv));
+            applyBlankChildrenRecursive((ViewGroup) skv, false, keepSpace, 0);
+        }
+    }
+
+    private static void syncBlankInBodyTree(
+            ViewGroup vg, boolean wantBlank, boolean liquidCleanSpace, int depth) {
+        if (vg == null || depth > 11) return;
+        for (int i = 0, n = vg.getChildCount(); i < n; i++) {
+            View c = vg.getChildAt(i);
+            if (c == null) continue;
+            if (BramsPrefs.isSoftKeyView(c)) {
+                if (c instanceof ViewGroup) {
+                    if (wantBlank) {
+                        c.setTag(TAG_BLANK_MUTATED, Boolean.TRUE);
+                        applyBlankChildrenRecursive((ViewGroup) c, true, false, 0);
+                    } else if (c.getTag(TAG_BLANK_MUTATED) != null) {
+                        c.setTag(TAG_BLANK_MUTATED, null);
+                        boolean keepSpace = liquidCleanSpace && "space".equals(BramsPrefs.classifyKeyKind(c));
+                        applyBlankChildrenRecursive((ViewGroup) c, false, keepSpace, 0);
+                    }
+                }
+            } else if (c instanceof ViewGroup) {
+                syncBlankInBodyTree((ViewGroup) c, wantBlank, liquidCleanSpace, depth + 1);
+            }
+        }
+    }
+
+    /**
+     * Synchronizes Universal Blank Keys ("Phím trống") on InputView in Liquid and Stock Gboard modes.
+     * O(1) when disabled and already clean; enforces 0-flash blanking across active keyboard bodies when enabled.
+     */
+    public static void syncBlankKeysOnInputViewIfNeeded(View inputView) {
+        if (!(inputView instanceof ViewGroup)) return;
+        Context ctx = inputView.getContext();
+        ensurePrefs(ctx);
+        boolean want = sBlankKeys;
+        int epoch = sBlankKeysEpoch;
+        if (!want) {
+            Object applied = inputView.getTag(TAG_BLANK_APPLIED_STATE);
+            if (applied instanceof Integer && ((Integer) applied).intValue() == epoch) {
+                return;
+            }
+            View body = inputView.findViewById(ID_BODY_HOLDER);
+            if (body instanceof ViewGroup) {
+                syncBlankInBodyTree((ViewGroup) body, false, isLiquidCleanSpaceActive(ctx), 0);
+            }
+            inputView.setTag(TAG_BLANK_APPLIED_STATE, Integer.valueOf(epoch));
+            return;
+        }
+        inputView.setTag(TAG_BLANK_APPLIED_STATE, Integer.valueOf(-epoch));
+        View body = inputView.findViewById(ID_BODY_HOLDER);
+        if (!(body instanceof ViewGroup)) return;
+        View activeChild = resolveActiveBodyKeyboardView(body);
+        View scanRoot = activeChild != null ? activeChild : body;
+        boolean isUtility = (scanRoot instanceof ViewGroup) && hasUtilityPanelViews((ViewGroup) scanRoot, 0);
+        if (isUtility) {
+            syncBlankInBodyTree((ViewGroup) body, false, isLiquidCleanSpaceActive(ctx), 0);
+        } else if (scanRoot instanceof ViewGroup) {
+            syncBlankInBodyTree((ViewGroup) scanRoot, true, false, 0);
+        }
+    }
     public static boolean isThemeWave(Context ctx) { ensurePrefs(ctx); return sThemeWave; }
     public static boolean isSystemFont(Context ctx) { ensurePrefs(ctx); return sSystemFont; }
 
@@ -1314,6 +1499,10 @@ public final class BramsThemes {
 
         if (inputView instanceof ViewGroup) {
             stripLiquidDrawablesInTree((ViewGroup) inputView, 0);
+            View body = inputView.findViewById(ID_BODY_HOLDER);
+            if (body instanceof ViewGroup) {
+                syncBlankInBodyTree((ViewGroup) body, false, false, 0);
+            }
         }
         sGen++;
     }
@@ -2227,8 +2416,11 @@ public final class BramsThemes {
             view.setLegendScale(sLegendScalePct / 100.0f);
             view.setLegendCaps(sLegendCaps);
             view.setBlankKeys(sBlankKeys);
-            view.setDigitHints(sDigitHints);
-            view.setSymbolHints(sSymbolHints);
+            view.setDigitHints(!sBlankKeys && sDigitHints);
+            view.setSymbolHints(!sBlankKeys && sSymbolHints);
+            if (sBlankKeys) {
+                view.setSpaceLabel("");
+            }
             view.setTopRadius(sTopRadiusDp * dp);
             view.setGapHorizontalPx(sGapHDp * dp);
             view.setGapVerticalPx(sGapVDp * dp);
@@ -2263,7 +2455,10 @@ public final class BramsThemes {
             String sysLang = Locale.getDefault() != null ? Locale.getDefault().getLanguage() : "vi";
             view.setCustomLang((sysLang == null || sysLang.isEmpty()) ? "vi" : sysLang);
             view.setPasswordField(sPasswordField);
-            view.O1(null, sCustomKeysMap, allowWave);
+            view.O1(
+                    null,
+                    sBlankKeys ? Collections.<String, String>emptyMap() : sCustomKeysMap,
+                    allowWave);
             view.E5 = true;
 
             if (BramsEffects.peekEntrancePreview() && view.getWidth() > 0 && !view.I2.isEmpty()) {
@@ -3420,8 +3615,20 @@ public final class BramsThemes {
                     capB = mid + 6f * dp;
                 }
 
+                boolean forceBlankAccent = false;
+                if (sBlankKeys) {
+                    forceBlankAccent = (action == x0.k);
+                    action = (action == x0.k || action == x0.h || action == x0.l) ? x0.h : x0.m;
+                    bramsLabel = "";
+                    bramsHint = null;
+                    keepGraphicIcon = false;
+                    if ("space".equals(kind)) {
+                        bv.setSpaceLabel("");
+                    }
+                }
+
                 KeyBinding kb = updateOrCreateKeyBinding(
-                        skv, action, bramsLabel, bramsHint, slot, r,
+                        skv, action, forceBlankAccent, bramsLabel, bramsHint, slot, r,
                         cellL, cellT, cellR, cellB, capL, capT, capR, capB, keepGraphicIcon);
                 kb.cachedMainTv = mainTv;
                 kb.cachedIconIv = iconIv;
@@ -3498,7 +3705,7 @@ public final class BramsThemes {
     }
 
     private static KeyBinding updateOrCreateKeyBinding(
-            View skv, x0 action, String label, String hint, String slot, int rowIdx,
+            View skv, x0 action, boolean forceAccent, String label, String hint, String slot, int rowIdx,
             float oL, float oT, float oR, float oB,
             float cL, float cT, float cR, float cB,
             boolean keepGraphicIcon) {
@@ -3509,6 +3716,7 @@ public final class BramsThemes {
         KeyBinding kb = (tag instanceof KeyBinding) ? (KeyBinding) tag : null;
 
         if (kb != null && kb.bramsKey != null
+                && kb.forceAccent == forceAccent
                 && canReuseKeyBinding(
                         kb.action, action, kb.label, safeLbl, kb.hint, safeHint,
                         kb.slot, safeSlot, kb.rowIdx, rowIdx, kb.keepGraphicIcon, keepGraphicIcon)) {
@@ -3528,7 +3736,7 @@ public final class BramsThemes {
         String dHint = (!safeHint.isEmpty() && isDigitHint) ? safeHint : null;
         String sHint = (!safeHint.isEmpty() && !isDigitHint) ? safeHint : null;
 
-        y0 def = new y0(action, safeLbl, 1.0f, Collections.emptyList(), dHint, false, null, sHint, 0);
+        y0 def = new y0(action, safeLbl, 1.0f, Collections.emptyList(), dHint, forceAccent, null, sHint, 0);
         RectF outerRect = new RectF(oL, oT, oR, oB);
         RectF capRect = new RectF(cL, cT, cR, cB);
         com.brams.orig.P1.O0 next = new com.brams.orig.P1.O0(def, outerRect, capRect, rowIdx);
@@ -3549,6 +3757,7 @@ public final class BramsThemes {
         }
         kb.bramsKey = next;
         kb.action = action;
+        kb.forceAccent = forceAccent;
         kb.label = safeLbl;
         kb.hint = safeHint;
         kb.slot = slot;

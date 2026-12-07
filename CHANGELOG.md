@@ -1,3 +1,11 @@
+## 1.2.5
+- **Bổ sung tính năng Phím trống (ẩn toàn bộ hiển thị trên phím ở tất cả các chế độ)**:
+  - Thêm công tắc **Phím trống** hoạt động đồng bộ tức thì trên cả 3 chế độ giao diện (**Brams 3D**, **Liquid** và **Gboard gốc**) cùng toàn bộ khung xem trước trực tiếp trong Cài đặt.
+  - Ẩn triệt để 100% chữ cái, chữ số, ký hiệu phụ nhấn giữ, nhãn tên ngôn ngữ trên phím cách, biểu tượng phím chức năng (`Shift`, `Xoá`, `Enter`, `?123`, `Emoji`, `Quả địa cầu`) và hình nắp phím tuỳ chỉnh trên mặt phím (vẫn giữ nguyên màu sắc từng nhóm nắp phím Alpha / Modifier / Enter, hiệu ứng kính lỏng, đèn RGB, âm thanh cơ học và bảo toàn thanh gợi ý từ, thanh công cụ, bảng Emoji / Bảng nhớ tạm).
+- **Bổ sung trang Ủng hộ tác giả (Trạm Tiếp Caffeine & Mã VietQR đồng bộ giao diện)**:
+  - Thêm nút truy cập nhanh biểu tượng tách cà phê trên thanh tiêu đề, mục **Nuôi tác giả ly cà phê ☕** trong tab **Bàn phím** và tìm kiếm nhanh (`donate`, `cà phê`, `mbbank`, `vietqr`).
+  - Vẽ trực tiếp mã **VietQR MBBank (`89988889993` — `NGUYEN QUOC HUNG`)** dạng vector sắc nét đồng bộ theo chế độ Sáng/Tối Apple HIG, chủ đề màu bàn phím đang dùng hoặc màu gốc MBBank (tự động khoá tương phản quét chuẩn Napas 247), kèm thực đơn tiếp sức hài hước, chạm 1 lần **Sao chép STK** và **Lưu ảnh QR** chất lượng cao thẳng vào Thư viện ảnh.
+
 ## 1.2.4
 - **Triệt tiêu hoàn toàn hiệu ứng dạng sóng sau khi bấm phím cách**:
   - Khắc phục nguyên nhân gốc khiến vệt sóng gõ lướt (`GestureOverlayView`) vẫn xuất hiện ngay sau khi nhấn phím cách (khi bộ đệm từ vừa chốt xong và cờ `min_tap_gesture_interval` mặc định bằng `0`), đồng thời khoá phiên chạm đa ngón / chạm phím cách từ `AbstractGestureMotionEventHandler` đến lớp vẽ `GestureOverlayView.onDraw` (xoá trắng tức thì bộ đệm `ALPHA_8` `1000ms` và bỏ gợn sóng trên phím cách ở chế độ Liquid), vẫn giữ nguyên gõ lướt đơn ngón bình thường trên vùng phím chữ.

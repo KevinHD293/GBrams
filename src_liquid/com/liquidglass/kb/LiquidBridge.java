@@ -155,6 +155,9 @@ public final class LiquidBridge {
                     com.bramsgboard.mod.GBramsToolsUi.isHideSuggestionDividersEnabled(subCtx),
                     false,
                     0);
+            if (inputView != null) {
+                com.bramsgboard.mod.BramsThemes.syncBlankKeysOnInputViewIfNeeded(inputView);
+            }
             if (inputView != null
                     && inputView.getTag(Glass.TAG_DONE) != null
                     && shouldAttachNow(inputView.isAttachedToWindow(), inputView.getWindowVisibility())) {

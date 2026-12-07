@@ -349,11 +349,23 @@ public final class GBramsSearch {
 
         list.add(new SearchItem(
                 "blank_keys", AppleHigUi.IOS_GRAY, AppleHigUi.ICON_KEYBOARD,
-                "Phím trơn (ẩn toàn bộ ký tự)",
-                "Giao diện › Khung & Ký tự",
-                "blank keycaps an chu tren phim stealth",
-                bramsBool(BramsThemes.PREF_BLANK_KEYS, false),
-                null, toFrameTypo));
+                "Phím trống (Ẩn toàn bộ hiển thị trên phím)",
+                "Giao diện & Bàn phím › Mọi chế độ (Brams · Liquid · Gboard)",
+                "phim trong phim tron blank keycaps an toan bo chu so ky hieu bieu tuong tren phim stealth",
+                new BoolBinding() {
+                    @Override public boolean get(Context c) { return BramsThemes.isBlankKeys(c); }
+                    @Override public void set(Context c, boolean v) { BramsThemes.setBlankKeys(c, v); }
+                },
+                null,
+                new NavAction() {
+                    @Override public void open(BramsSettingsActivity act) {
+                        if (BramsThemes.isLiquidEngine(act) || BramsThemes.isGboardEngine(act)) {
+                            act.exitSearchAndSwitchTab(0);
+                        } else {
+                            act.exitSearchAndOpenFrameTypography();
+                        }
+                    }
+                }));
 
         list.add(new SearchItem(
                 "theme_wave", AppleHigUi.IOS_PURPLE, AppleHigUi.ICON_SPARKLE,
@@ -988,6 +1000,23 @@ public final class GBramsSearch {
                     @Override public void open(BramsSettingsActivity act) {
                         act.exitSearchAndSwitchTab(3);
                         GBramsUpdater.checkManual(act, null);
+                    }
+                }));
+
+        list.add(new SearchItem(
+                "donate", AppleHigUi.IOS_ORANGE, AppleHigUi.ICON_COFFEE,
+                "Ủng hộ tác giả (Mời cà phê ☕)",
+                "Bàn phím › Ủng hộ tác giả",
+                "donate ung ho tac gia moi ca phe coffee tra sua pho mbbank mb bank vietqr qr napas 89988889993 nguyen quoc hung nuoi tac gia",
+                null,
+                new ValueProvider() {
+                    @Override public String currentValue(Context c) {
+                        return GBramsDonateUi.BANK_SHORT;
+                    }
+                },
+                new NavAction() {
+                    @Override public void open(BramsSettingsActivity act) {
+                        act.exitSearchAndOpenDonate();
                     }
                 }));
 

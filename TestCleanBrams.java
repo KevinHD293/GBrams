@@ -181,8 +181,8 @@ public final class TestCleanBrams {
                 + "and all v1.0.1 crash-fix & battery-saving invariants verified!");
 
         // 8. Verify v1.0.2 Apple HIG Design System, Unified 4-Tab Architecture & Zero-Overlap State Sync!
-        if (!"1.2.4".equals(AppleHigUi.GBRAMS_VERSION)) {
-            throw new AssertionError("Expected GBRAMS_VERSION 1.2.4, got " + AppleHigUi.GBRAMS_VERSION);
+        if (!"1.2.5".equals(AppleHigUi.GBRAMS_VERSION)) {
+            throw new AssertionError("Expected GBRAMS_VERSION 1.2.5, got " + AppleHigUi.GBRAMS_VERSION);
         }
         AppleHigUi.HigPalette lightHig = AppleHigUi.HigPalette.forColors(false, 1.0f);
         AppleHigUi.HigPalette darkHig = AppleHigUi.HigPalette.forColors(true, 1.0f);
@@ -759,8 +759,8 @@ public final class TestCleanBrams {
         System.out.println("PASS TestCleanBrams v1.0.4: Brams Bare-Switch Entrance Animation, Android 13-16 SubPage Back Navigation, Vietnamese Function Search, and Verbatim Brams Spacebar Swipe & 2D Hold-Trackpad verified!");
 
         // 20. Verify v1.0.5+ Release — Version 1.0.9, Liquid Anti-Flicker Guards & Large-Font Update Popup Layout:
-        if (!"1.2.4".equals(AppleHigUi.GBRAMS_VERSION)) {
-            throw new AssertionError("Expected AppleHigUi.GBRAMS_VERSION == '1.2.4', got '" + AppleHigUi.GBRAMS_VERSION + "'");
+        if (!"1.2.5".equals(AppleHigUi.GBRAMS_VERSION)) {
+            throw new AssertionError("Expected AppleHigUi.GBRAMS_VERSION == '1.2.5', got '" + AppleHigUi.GBRAMS_VERSION + "'");
         }
 
         // 20a. Liquid anti-flicker guards:
@@ -4393,5 +4393,196 @@ public final class TestCleanBrams {
             }
         }
         System.out.println("PASS TestCleanBrams v1.2.4: Complete Spacebar Wave Removal, Stock Gboard Theme (Auto/Light/Dark, No RGB), and Habit Learning Backup/Restore + OTA Preservation verified!");
+
+        // 49. Verify v1.2.5 HIG-Synced MBBank VietQR Donate UI, Bitmatrix Integrity, Theme Contrast Guard & Search Indexing:
+        if (!"MBBank".equals(GBramsDonateUi.BANK_SHORT)
+                || !"970422".equals(GBramsDonateUi.BANK_BIN)
+                || !"NGUYEN QUOC HUNG".equals(GBramsDonateUi.ACCOUNT_HOLDER)
+                || !"89988889993".equals(GBramsDonateUi.ACCOUNT_NUMBER)
+                || !"8998 8889 993".equals(GBramsDonateUi.formatGroupedAccountNumber("89988889993"))) {
+            throw new AssertionError("MBBank account constants or grouped STK formatting mismatch!");
+        }
+        String qrPayload = GBramsDonateUi.VIETQR_PAYLOAD;
+        if (qrPayload == null
+                || !qrPayload.contains("970422")
+                || !qrPayload.contains("VQRQADDIL2010")
+                || !qrPayload.endsWith("630441FB")) {
+            throw new AssertionError("VietQR EMVCo payload mismatch: " + qrPayload);
+        }
+        int crcCalc = GBramsDonateUi.computeEmvCrc16(qrPayload.substring(0, qrPayload.length() - 4));
+        if (crcCalc != 0x41FB) {
+            throw new AssertionError("EMVCo CRC-16 check failed: expected 0x41FB, got 0x" + Integer.toHexString(crcCalc));
+        }
+
+        // Verify 41x41 Version-6 QR structural invariants (3 finder patterns, quiet separators, timing tracks & dark module):
+        if (GBramsDonateUi.QR_SIZE != 41 || GBramsDonateUi.isQrDarkModule(-1, 0) || GBramsDonateUi.isQrDarkModule(0, 41)) {
+            throw new AssertionError("QR_SIZE must be 41 with out-of-bounds guards!");
+        }
+        int[][] finderOrigins = new int[][]{{0, 0}, {0, 34}, {34, 0}};
+        for (int fi = 0; fi < finderOrigins.length; fi++) {
+            int r0 = finderOrigins[fi][0];
+            int c0 = finderOrigins[fi][1];
+            for (int dr = 0; dr < 7; dr++) {
+                for (int dc = 0; dc < 7; dc++) {
+                    boolean border = (dr == 0 || dr == 6 || dc == 0 || dc == 6);
+                    boolean core = (dr >= 2 && dr <= 4 && dc >= 2 && dc <= 4);
+                    boolean expDark = border || core;
+                    if (!GBramsDonateUi.isFinderModule(r0 + dr, c0 + dc)) {
+                        throw new AssertionError("isFinderModule false inside finder #" + fi);
+                    }
+                    if (GBramsDonateUi.isQrDarkModule(r0 + dr, c0 + dc) != expDark) {
+                        throw new AssertionError("Finder pattern bit mismatch at (" + (r0 + dr) + "," + (c0 + dc) + ")");
+                    }
+                }
+            }
+        }
+        // White 1-module quiet separators bordering TL, TR, BL finders:
+        for (int k = 0; k < 8; k++) {
+            if (GBramsDonateUi.isQrDarkModule(7, k) || GBramsDonateUi.isQrDarkModule(k, 7)
+                    || GBramsDonateUi.isQrDarkModule(7, 33 + k) || GBramsDonateUi.isQrDarkModule(k, 33)
+                    || GBramsDonateUi.isQrDarkModule(33, k) || GBramsDonateUi.isQrDarkModule(33 + k, 7)) {
+                throw new AssertionError("Finder quiet separator must be all light modules at index " + k);
+            }
+        }
+        // Timing tracks along row 6 and col 6 between cols/rows 8..32 + QR fixed dark module at (33, 8):
+        for (int t = 8; t <= 32; t++) {
+            boolean expTiming = ((t % 2) == 0);
+            if (GBramsDonateUi.isQrDarkModule(6, t) != expTiming || GBramsDonateUi.isQrDarkModule(t, 6) != expTiming) {
+                throw new AssertionError("QR timing pattern mismatch at index " + t);
+            }
+        }
+        if (!GBramsDonateUi.isQrDarkModule(33, 8)) {
+            throw new AssertionError("QR Version 6 fixed dark module (33, 8) must be dark!");
+        }
+
+        // Verify HIG & keyboard-theme QR color synchronization guarantees scannable contrast across all extreme accents:
+        int[] testAccents = new int[]{0xFF007AFF, 0xFF0A84FF, 0xFFFFCC00, 0xFFFFFFFF, 0xFF34C759, 0xFFFF2D55, 0xFF141ED2, 0xFF000000};
+        for (int sm = 0; sm < 3; sm++) {
+            for (int ai = 0; ai < testAccents.length; ai++) {
+                for (int dm = 0; dm < 2; dm++) {
+                    int[] cols = GBramsDonateUi.resolveQrColors(dm == 1, sm, testAccents[ai]);
+                    if (cols == null || cols.length != 4) {
+                        throw new AssertionError("resolveQrColors must return 4 ARGB colors!");
+                    }
+                    float bgLuma = GBramsDonateUi.perceptualLuma(cols[0]);
+                    float modLuma = GBramsDonateUi.perceptualLuma(cols[1]);
+                    float eyeOutLuma = GBramsDonateUi.perceptualLuma(cols[2]);
+                    float eyeInLuma = GBramsDonateUi.perceptualLuma(cols[3]);
+                    if (bgLuma < 235f || modLuma > 30f || eyeOutLuma > 38f || eyeInLuma > 66f) {
+                        throw new AssertionError("QR contrast guard violated (bg=" + bgLuma + ", mod=" + modLuma
+                                + ", eyeOut=" + eyeOutLuma + ", eyeIn=" + eyeInLuma + ") for accent 0x"
+                                + Integer.toHexString(testAccents[ai]));
+                    }
+                }
+            }
+        }
+
+        // Verify humorous copy & interactive fuel menu:
+        if (GBramsDonateUi.FUEL_CHIP_LABELS_VI.length != 3 || GBramsDonateUi.FUEL_QUOTES_VI.length != 3) {
+            throw new AssertionError("Expected 3 interactive fuel menu chips & humorous quotes!");
+        }
+        for (int fq = 0; fq < 3; fq++) {
+            if (GBramsDonateUi.getFuelQuote(fq).length() < 20) {
+                throw new AssertionError("Humorous fuel quote #" + fq + " must be non-empty!");
+            }
+        }
+
+        // Verify GBramsSearch indexes Donate across Vietnamese & banking keywords:
+        java.util.List<GBramsSearch.SearchItem> cat125 = GBramsSearch.buildCatalog(null);
+        String[] donateQueries = new String[]{"donate", "ung ho tac gia", "ca phe", "mbbank", "89988889993", "vietqr"};
+        for (int dq = 0; dq < donateQueries.length; dq++) {
+            java.util.List<GBramsSearch.SearchItem> dHits = GBramsSearch.search(cat125, donateQueries[dq]);
+            boolean foundDonate = false;
+            for (GBramsSearch.SearchItem si : dHits) {
+                if ("donate".equals(si.id)) {
+                    foundDonate = true;
+                    break;
+                }
+            }
+            if (!foundDonate) {
+                throw new AssertionError("GBramsSearch failed to match Donate item for query: " + donateQueries[dq]);
+            }
+        }
+        System.out.println("PASS TestCleanBrams v1.2.5: HIG-Synced MBBank VietQR Donate UI, 41x41 Bitmatrix, Theme Contrast Guard & Search Indexing verified!");
+
+        // 50. Verify v1.2.5 Universal Blank Keys ("Phím trống") Across All 3 Modes (Brams 3D, Liquid, Gboard):
+        com.brams.orig.P1.y0 sampleAlpha = new com.brams.orig.P1.y0(
+                com.brams.orig.P1.x0.h, "Q", 1.0f, java.util.Collections.emptyList(), "1", false, null, "@", 0);
+        com.brams.orig.P1.y0 sampleSpace = new com.brams.orig.P1.y0(
+                com.brams.orig.P1.x0.l, "Tiếng Việt", 4.5f, java.util.Collections.emptyList(), null, false, null, null, 0);
+        com.brams.orig.P1.y0 sampleShift = new com.brams.orig.P1.y0(
+                com.brams.orig.P1.x0.i, "", 1.5f, java.util.Collections.emptyList(), null, false, null, null, 0);
+        com.brams.orig.P1.y0 sampleEnter = new com.brams.orig.P1.y0(
+                com.brams.orig.P1.x0.k, "", 1.5f, java.util.Collections.emptyList(), null, false, null, null, 0);
+        com.brams.orig.P1.y0 sampleEmoji = new com.brams.orig.P1.y0(
+                com.brams.orig.P1.x0.C, "", 1.0f, java.util.Collections.emptyList(), null, false, null, null, 0);
+
+        com.brams.orig.P1.y0 blankAlpha = BramsThemes.toBlankBramsKeyDef(sampleAlpha);
+        com.brams.orig.P1.y0 blankSpace = BramsThemes.toBlankBramsKeyDef(sampleSpace);
+        com.brams.orig.P1.y0 blankShift = BramsThemes.toBlankBramsKeyDef(sampleShift);
+        com.brams.orig.P1.y0 blankEnter = BramsThemes.toBlankBramsKeyDef(sampleEnter);
+        com.brams.orig.P1.y0 blankEmoji = BramsThemes.toBlankBramsKeyDef(sampleEmoji);
+
+        if (blankAlpha.a != com.brams.orig.P1.x0.h || !"".equals(blankAlpha.b)
+                || blankAlpha.e != null || blankAlpha.g != null
+                || blankAlpha.j != com.brams.orig.P1.z0.h) {
+            throw new AssertionError("Blank alpha key must preserve z0.h body tier while clearing label & hints!");
+        }
+        if (blankSpace.a != com.brams.orig.P1.x0.h || !"".equals(blankSpace.b)
+                || Math.abs(blankSpace.c - 4.5f) > 0.001f
+                || blankSpace.j != com.brams.orig.P1.z0.h) {
+            throw new AssertionError("Blank spacebar must convert to silent x0.h with width 4.5f & z0.h body tier!");
+        }
+        if (blankShift.a != com.brams.orig.P1.x0.m || !"".equals(blankShift.b)
+                || blankShift.j != com.brams.orig.P1.z0.i
+                || blankEmoji.a != com.brams.orig.P1.x0.m
+                || blankEmoji.j != com.brams.orig.P1.z0.i) {
+            throw new AssertionError("Blank modifier/emoji keys must convert to empty x0.m preserving z0.i modifier body tier!");
+        }
+        if (blankEnter.a != com.brams.orig.P1.x0.h || !"".equals(blankEnter.b)
+                || blankEnter.j != com.brams.orig.P1.z0.j) {
+            throw new AssertionError("Blank Enter key must convert to silent accented x0.h preserving z0.j accent body tier!");
+        }
+
+        com.brams.orig.P1.A1 sampleRow = new com.brams.orig.P1.A1(
+                java.util.Arrays.asList(sampleShift, sampleAlpha, sampleSpace, sampleEmoji, sampleEnter), 1.0f);
+        com.brams.orig.P1.b1 sampleB1 = new com.brams.orig.P1.b1(
+                java.util.Collections.singletonList(sampleRow), false, 1.0f);
+        if (BramsThemesUi.toBlankPreviewLayout(sampleB1, false) != sampleB1) {
+            throw new AssertionError("toBlankPreviewLayout(..., false) must return original layout untouched!");
+        }
+        com.brams.orig.P1.b1 blankB1 = BramsThemesUi.toBlankPreviewLayout(sampleB1, true);
+        com.brams.orig.P1.A1 outRow = (com.brams.orig.P1.A1) blankB1.a.get(0);
+        if (outRow.a.size() != 5
+                || ((com.brams.orig.P1.y0) outRow.a.get(0)).j != com.brams.orig.P1.z0.i
+                || ((com.brams.orig.P1.y0) outRow.a.get(4)).j != com.brams.orig.P1.z0.j
+                || !"".equals(((com.brams.orig.P1.y0) outRow.a.get(1)).b)) {
+            throw new AssertionError("toBlankPreviewLayout(..., true) failed to blank A1 preview rows!");
+        }
+
+        if (!BramsThemes.shouldBlankSoftKeyContent(true, false, false, false, false)
+                || BramsThemes.shouldBlankSoftKeyContent(false, false, false, false, false)
+                || BramsThemes.shouldBlankSoftKeyContent(true, true, false, false, false)
+                || BramsThemes.shouldBlankSoftKeyContent(true, false, true, false, false)
+                || BramsThemes.shouldBlankSoftKeyContent(true, false, false, true, false)
+                || BramsThemes.shouldBlankSoftKeyContent(true, false, false, false, true)) {
+            throw new AssertionError("shouldBlankSoftKeyContent must only blank body keyboard keys, never header/candidates/popups/utility panels!");
+        }
+
+        String[] blankQueries = new String[]{"phim trong", "phim tron", "blank keycaps", "an toan bo chu"};
+        for (int bq = 0; bq < blankQueries.length; bq++) {
+            java.util.List<GBramsSearch.SearchItem> bHits = GBramsSearch.search(cat125, blankQueries[bq]);
+            boolean foundBlank = false;
+            for (GBramsSearch.SearchItem si : bHits) {
+                if ("blank_keys".equals(si.id) && si.isToggle()) {
+                    foundBlank = true;
+                    break;
+                }
+            }
+            if (!foundBlank) {
+                throw new AssertionError("GBramsSearch failed to match 'blank_keys' toggle for query: " + blankQueries[bq]);
+            }
+        }
+        System.out.println("PASS TestCleanBrams v1.2.5: Universal Blank Keys ('Phím trống') across Brams 3D, Liquid, and Stock Gboard verified!");
     }
 }

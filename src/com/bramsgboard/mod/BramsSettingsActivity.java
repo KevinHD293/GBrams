@@ -522,7 +522,18 @@ public class BramsSettingsActivity extends Activity {
     }
 
     public void onSearchToggleMutated() {
-        // Keep Tab 0's 236-theme grid intact (refreshed via tabRefreshers[0]) while marking Tabs 1..3 for clean rebuild
+        // Keep Tab 0's 236-theme Brams grid intact (refreshed via tabRefreshers[0]) while marking Liquid/Gboard Tab 0 & Tabs 1..3 for clean rebuild
+        if (BramsThemes.isLiquidEngine(this) || BramsThemes.isGboardEngine(this)) {
+            tabBuilt[0] = false;
+            tabRefreshers[0] = null;
+            if (tabPanels[0] != null) {
+                tabPanels[0].removeAllViews();
+            }
+            if (tabStickyPanels[0] != null) {
+                toggleCanvasInTree(tabStickyPanels[0], false);
+                tabStickyPanels[0].removeAllViews();
+            }
+        }
         for (int i = 1; i < TAB_COUNT; i++) {
             tabBuilt[i] = false;
             tabRefreshers[i] = null;
@@ -533,6 +544,22 @@ public class BramsSettingsActivity extends Activity {
                 toggleCanvasInTree(tabStickyPanels[i], false);
                 tabStickyPanels[i].removeAllViews();
             }
+        }
+    }
+
+    public void onCrossTabAppearanceMutated() {
+        if (BramsThemes.isLiquidEngine(this) || BramsThemes.isGboardEngine(this)) {
+            tabBuilt[0] = false;
+            tabRefreshers[0] = null;
+            if (tabPanels[0] != null) {
+                tabPanels[0].removeAllViews();
+            }
+            if (tabStickyPanels[0] != null) {
+                toggleCanvasInTree(tabStickyPanels[0], false);
+                tabStickyPanels[0].removeAllViews();
+            }
+        } else if (tabRefreshers[0] != null) {
+            tabRefreshers[0].run();
         }
     }
 
@@ -576,6 +603,26 @@ public class BramsSettingsActivity extends Activity {
         titleRow.addView(verPill, vlp);
 
         box.addView(titleRow, new LinearLayout.LayoutParams(0, WRAP, 1f));
+
+        // Subtle HIG Coffee / Donate quick-action pill (accessible in 1 tap across all 4 tabs)
+        FrameLayout coffeePill = new FrameLayout(this);
+        GradientDrawable cfBg = new GradientDrawable();
+        cfBg.setCornerRadius(dp * 16f);
+        cfBg.setColor((AppleHigUi.IOS_ORANGE & 0x00FFFFFF) | (dark ? 0x2E000000 : 0x1A000000));
+        coffeePill.setBackground(cfBg);
+        AppleHigUi.VectorGlyphView cfIc = new AppleHigUi.VectorGlyphView(
+                this, AppleHigUi.ICON_COFFEE, dark ? 0xFFFF9F0A : AppleHigUi.IOS_ORANGE);
+        coffeePill.addView(cfIc, new FrameLayout.LayoutParams(px(17), px(17), Gravity.CENTER));
+        coffeePill.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                BramsSound.playFx(BramsSettingsActivity.this, BramsSound.FX_SWITCH);
+                openDonateSubPage();
+            }
+        });
+        LinearLayout.LayoutParams cflp = new LinearLayout.LayoutParams(px(32), px(32));
+        cflp.rightMargin = px(8);
+        box.addView(coffeePill, cflp);
 
         // Right action pill: "Gõ thử"
         LinearLayout testPill = new LinearLayout(this);
@@ -942,6 +989,23 @@ public class BramsSettingsActivity extends Activity {
     public void exitSearchAndOpenLanguageSettings() {
         exitSearchAndSwitchTab(3);
         openLanguageSettingsSubPage();
+    }
+
+    public void openDonateSubPage() {
+        String backLbl = (currentTab >= 0 && currentTab < AppleHigUi.TAB_LABELS.length)
+                ? AppleHigUi.TAB_LABELS[currentTab]
+                : "Bàn phím";
+        openSubPage(backLbl, "Ủng hộ tác giả", new SubPageBuilder() {
+            @Override
+            public void populate(BramsSettingsActivity act, LinearLayout subHost) {
+                GBramsDonateUi.populateDonatePage(act, subHost);
+            }
+        });
+    }
+
+    public void exitSearchAndOpenDonate() {
+        exitSearchAndSwitchTab(3);
+        openDonateSubPage();
     }
 
     public void startBackupExport() {

@@ -264,10 +264,12 @@ public final class BramsHook {
             Context ctx = inputView.getContext();
             if (BramsThemes.isLiquidEngine(ctx)) {
                 BramsThemes.ensureDetachedForLiquid(inputView);
+                BramsThemes.syncBlankKeysOnInputViewIfNeeded(inputView);
                 return;
             }
             if (BramsThemes.isGboardEngine(ctx)) {
                 BramsThemes.ensureDetachedForStockGboard(inputView);
+                BramsThemes.syncBlankKeysOnInputViewIfNeeded(inputView);
                 return;
             }
             BramsThemes.ensureDetachedFromLiquid(inputView);
@@ -466,11 +468,13 @@ public final class BramsHook {
                 if (!LiquidBridge.hasInputViewAncestor(softKeyView)) {
                     Glass.key(softKeyView);
                 }
+                BramsThemes.syncBlankStateOnBoundSoftKey(softKeyView);
             } else if (BramsThemes.isGboardEngine(ctx)) {
                 BramsThemes.restoreViewIfBramsMutated(softKeyView);
                 if (LiquidBridge.isLiquidOwnedDrawable(softKeyView.getBackground())) {
                     softKeyView.setBackground(null);
                 }
+                BramsThemes.syncBlankStateOnBoundSoftKey(softKeyView);
             }
             if (BramsPrefs.inHeader(softKeyView) || BramsPrefs.isCandidate(softKeyView)) {
                 BramsPrefs.syncSuggestionDividersInTree(
@@ -500,6 +504,7 @@ public final class BramsHook {
             Context ctx = softKeyView.getContext();
             if (BramsThemes.isLiquidEngine(ctx) || BramsThemes.isGboardEngine(ctx)) {
                 BramsThemes.restoreViewIfBramsMutated(softKeyView);
+                BramsThemes.syncBlankStateOnBoundSoftKey(softKeyView);
             }
             if (BramsPrefs.inHeader(softKeyView) || BramsPrefs.isCandidate(softKeyView)) {
                 BramsPrefs.syncSuggestionDividersInTree(
@@ -519,11 +524,13 @@ public final class BramsHook {
             if (BramsThemes.isLiquidEngine(ctx)) {
                 BramsThemes.restoreViewIfBramsMutated(softKeyView);
                 LiquidBridge.onLiquidSoftKeyBound(softKeyView);
+                BramsThemes.syncBlankStateOnBoundSoftKey(softKeyView);
             } else if (BramsThemes.isGboardEngine(ctx)) {
                 BramsThemes.restoreViewIfBramsMutated(softKeyView);
                 if (LiquidBridge.isLiquidOwnedDrawable(softKeyView.getBackground())) {
                     softKeyView.setBackground(null);
                 }
+                BramsThemes.syncBlankStateOnBoundSoftKey(softKeyView);
             } else {
                 BramsThemes.onSoftKeyBind(softKeyView);
             }

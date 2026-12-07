@@ -221,6 +221,20 @@ public final class LiquidThemesUi {
                     }
                 });
 
+        AppleHigUi.addSwitchRow(
+                p, lookCard, AppleHigUi.IOS_GRAY, AppleHigUi.ICON_KEYBOARD,
+                "Phím trống",
+                "Ẩn toàn bộ chữ, số, ký hiệu và biểu tượng trên phím",
+                BramsThemes.isBlankKeys(ctx),
+                new AppleHigUi.ToggleListener() {
+                    @Override
+                    public void onToggle(boolean checked) {
+                        BramsThemes.setBlankKeys(ctx, checked);
+                        act.onSearchToggleMutated();
+                        syncPreview.run();
+                    }
+                });
+
         AppleHigUi.addNavigationRow(
                 p, lookCard, AppleHigUi.IOS_INDIGO, AppleHigUi.ICON_SLIDERS,
                 "Tinh chỉnh thông số thấu kính",
@@ -868,13 +882,15 @@ public final class LiquidThemesUi {
                         canvas.drawRoundRect(rect, kr, kr, strokeP);
                     }
 
-                    txtP.setColor(dark ? 0xF2FFFFFF : 0xDE15161C);
-                    if ("GBrams".equals(lbl) || "?123".equals(lbl)) {
-                        txtP.setTextSize(9.5f * dp);
-                    } else {
-                        txtP.setTextSize(11f * dp);
+                    if (!BramsThemes.isBlankKeys(ctx)) {
+                        txtP.setColor(dark ? 0xF2FFFFFF : 0xDE15161C);
+                        if ("GBrams".equals(lbl) || "?123".equals(lbl)) {
+                            txtP.setTextSize(9.5f * dp);
+                        } else {
+                            txtP.setTextSize(11f * dp);
+                        }
+                        canvas.drawText(lbl, cx, cy + 3.6f * dp, txtP);
                     }
-                    canvas.drawText(lbl, cx, cy + 3.6f * dp, txtP);
                     curX += kw + gapX;
                 }
             }

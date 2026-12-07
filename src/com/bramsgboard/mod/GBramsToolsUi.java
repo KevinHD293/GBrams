@@ -178,6 +178,8 @@ public final class GBramsToolsUi {
                     populatePrivacyPage(a, host);
                 }
             });
+        } else if ("donate".equals(route)) {
+            act.openDonateSubPage();
         }
     }
 

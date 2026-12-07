@@ -167,10 +167,12 @@ public final class BramsThemesUi {
                 boolean dyn = android.os.Build.VERSION.SDK_INT >= 31 && BramsThemes.isGboardDynamicColor(act);
                 boolean numRow = GBramsEnginePrefs.getBool(act, GBramsEnginePrefs.KEY_NUMBER_ROW, false);
                 boolean sysFont = GBramsEnginePrefs.isSystemFontUnified(act);
-                stockPreview.updateState(dark, border, dyn, numRow, sysFont);
+                boolean blank = BramsThemes.isBlankKeys(act);
+                stockPreview.updateState(dark, border, dyn, numRow, sysFont, blank);
                 metaTv.setText("Giao diện Gboard gốc  ·  " + mLabel
                         + (dark ? " (Tối)" : " (Sáng)")
-                        + (border ? "  ·  Có viền phím" : "  ·  Không viền"));
+                        + (border ? "  ·  Có viền phím" : "  ·  Không viền")
+                        + (blank ? "  ·  Phím trống" : ""));
             }
         };
         refreshPreview.run();
@@ -238,6 +240,20 @@ public final class BramsThemesUi {
                     }
                 });
 
+        AppleHigUi.addSwitchRow(
+                p, optCard, AppleHigUi.IOS_GRAY, AppleHigUi.ICON_KEYBOARD,
+                "Phím trống",
+                "Ẩn toàn bộ chữ, số, ký hiệu và biểu tượng trên phím",
+                BramsThemes.isBlankKeys(act),
+                new AppleHigUi.ToggleListener() {
+                    @Override
+                    public void onToggle(boolean checked) {
+                        BramsThemes.setBlankKeys(act, checked);
+                        act.onSearchToggleMutated();
+                        refreshPreview.run();
+                    }
+                });
+
         AppleHigUi.mountInsetCard(p, host, optCard);
         AppleHigUi.addSectionFooter(
                 p, host,
@@ -255,6 +271,7 @@ public final class BramsThemesUi {
         private boolean dynamicColor;
         private boolean numberRow;
         private boolean systemFont;
+        private boolean blankKeys;
         private int pressedRow = -1;
         private int pressedCol = -1;
 
@@ -264,12 +281,13 @@ public final class BramsThemesUi {
             textPaint.setTextAlign(Paint.Align.CENTER);
         }
 
-        void updateState(boolean dark, boolean border, boolean dynamic, boolean numRow, boolean sysFont) {
+        void updateState(boolean dark, boolean border, boolean dynamic, boolean numRow, boolean sysFont, boolean blank) {
             this.dark = dark;
             this.keyBorder = border;
             this.dynamicColor = dynamic;
             this.numberRow = numRow;
             this.systemFont = sysFont;
+            this.blankKeys = blank;
             textPaint.setTypeface(BramsResContext.resolveKeyboardTypeface(getContext(), sysFont, 400));
             invalidate();
         }
@@ -365,12 +383,14 @@ public final class BramsThemesUi {
                         paint.setShadowLayer(0f, 0f, 0f, 0);
                     }
 
-                    String drawTxt = isSpace ? "Tiếng Việt" : lbl;
-                    textPaint.setColor(isEnter ? enterTxtCol : labelCol);
-                    textPaint.setTextSize(dp * (isSpace ? 11.5f : (lbl.length() > 1 ? 10.8f : 14.5f)));
-                    Paint.FontMetrics fm = textPaint.getFontMetrics();
-                    float baseline = tmp.centerY() - (fm.ascent + fm.descent) * 0.5f;
-                    canvas.drawText(drawTxt, tmp.centerX(), baseline, textPaint);
+                    if (!blankKeys) {
+                        String drawTxt = isSpace ? "Tiếng Việt" : lbl;
+                        textPaint.setColor(isEnter ? enterTxtCol : labelCol);
+                        textPaint.setTextSize(dp * (isSpace ? 11.5f : (lbl.length() > 1 ? 10.8f : 14.5f)));
+                        Paint.FontMetrics fm = textPaint.getFontMetrics();
+                        float baseline = tmp.centerY() - (fm.ascent + fm.descent) * 0.5f;
+                        canvas.drawText(drawTxt, tmp.centerX(), baseline, textPaint);
+                    }
 
                     curX += kw + gapX;
                 }
@@ -402,6 +422,38 @@ public final class BramsThemesUi {
         return filtered != null ? filtered : base;
     }
 
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    public static b1 toBlankPreviewLayout(b1 base, boolean blankKeys) {
+        if (base == null || !blankKeys || base.a == null) {
+            return base;
+        }
+        ArrayList outRows = new ArrayList(base.a.size());
+        boolean changed = false;
+        for (int i = 0, n = base.a.size(); i < n; i++) {
+            Object rowObj = base.a.get(i);
+            if (rowObj instanceof com.brams.orig.P1.A1) {
+                com.brams.orig.P1.A1 row = (com.brams.orig.P1.A1) rowObj;
+                List keys = row.a;
+                ArrayList blankKeysList = new ArrayList(keys != null ? keys.size() : 0);
+                if (keys != null) {
+                    for (int k = 0, kn = keys.size(); k < kn; k++) {
+                        Object ko = keys.get(k);
+                        if (ko instanceof com.brams.orig.P1.y0) {
+                            blankKeysList.add(BramsThemes.toBlankBramsKeyDef((com.brams.orig.P1.y0) ko));
+                        } else {
+                            blankKeysList.add(ko);
+                        }
+                    }
+                }
+                outRows.add(new com.brams.orig.P1.A1(blankKeysList, row.b));
+                changed = true;
+            } else {
+                outRows.add(rowObj);
+            }
+        }
+        return changed ? new b1(outRows, base.b, base.c) : base;
+    }
+
     public static b1 buildFullPreviewLayout(Context ctx) {
         if (ctx == null) {
             return buildFullPreviewLayoutPure(false, true, true, 0);
@@ -410,7 +462,8 @@ public final class BramsThemesUi {
         boolean showComma = GBramsEnginePrefs.getBool(ctx, GBramsEnginePrefs.KEY_COMMA, true);
         boolean showPeriod = GBramsEnginePrefs.getBool(ctx, GBramsEnginePrefs.KEY_PERIOD, true);
         int swMode = GBramsEnginePrefs.getSwitchKeyMode(ctx);
-        return buildFullPreviewLayoutPure(numRow, showComma, showPeriod, swMode);
+        b1 built = buildFullPreviewLayoutPure(numRow, showComma, showPeriod, swMode);
+        return toBlankPreviewLayout(built, BramsThemes.isBlankKeys(ctx));
     }
 
     static BramsCanvasView createInteractivePreviewCard(
@@ -443,7 +496,7 @@ public final class BramsThemesUi {
         livePreview.setLayout(buildFullPreviewLayout(ctx));
         livePreview.setPreviewToolbar(false);
         livePreview.setHeightPercent(pinnedDock ? 72 : 78);
-        livePreview.setSpaceLabel("GBrams");
+        livePreview.setSpaceLabel(BramsThemes.isBlankKeys(ctx) ? "" : "GBrams");
         BramsThemes.applySettingsToBramsView(ctx, livePreview, themeId, modeStr, false);
         attachInteractivePreviewTouch(ctx, livePreview);
 
@@ -500,6 +553,7 @@ public final class BramsThemesUi {
             @Override
             public void run() {
                 livePreview.setLayout(buildFullPreviewLayout(ctx));
+                livePreview.setSpaceLabel(BramsThemes.isBlankKeys(ctx) ? "" : "GBrams");
                 BramsThemes.applySettingsToBramsView(ctx, livePreview, selectedTheme[0], selectedMode[0], true);
                 livePreview.invalidate();
                 if (metaRef[0] != null) {
@@ -1038,10 +1092,16 @@ public final class BramsThemesUi {
 
         AppleHigUi.addSwitchRow(
                 p, card, AppleHigUi.IOS_GRAY, AppleHigUi.ICON_KEYBOARD,
-                "Phím trơn (ẩn toàn bộ ký tự)",
-                null,
+                "Phím trống",
+                "Ẩn toàn bộ chữ, số, ký hiệu và biểu tượng trên phím",
                 BramsThemes.isBlankKeys(ctx),
-                prefToggle(sp, BramsThemes.PREF_BLANK_KEYS, onChanged));
+                new AppleHigUi.ToggleListener() {
+                    @Override
+                    public void onToggle(boolean checked) {
+                        BramsThemes.setBlankKeys(ctx, checked);
+                        onChanged.run();
+                    }
+                });
 
         AppleHigUi.addSwitchRow(
                 p, card, AppleHigUi.IOS_PURPLE, AppleHigUi.ICON_SPARKLE,

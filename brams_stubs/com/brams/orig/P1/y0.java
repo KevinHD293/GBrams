@@ -23,7 +23,13 @@ public final class y0 {
         this.g = g;
         this.h = true;
         this.i = true;
-        this.j = z0.h;
+        if (accent || action == x0.k) {
+            this.j = z0.j;
+        } else if (action == x0.h || action == x0.l) {
+            this.j = z0.h;
+        } else {
+            this.j = z0.i;
+        }
         this.k = false;
         this.m = false;
     }

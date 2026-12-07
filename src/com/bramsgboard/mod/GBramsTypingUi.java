@@ -202,6 +202,19 @@ public final class GBramsTypingUi {
                     }
                 });
 
+        final AppleHigUi.HigSwitchView blankKeysSw = AppleHigUi.addSwitchRow(
+                p, layoutCard, AppleHigUi.IOS_GRAY, AppleHigUi.ICON_KEYBOARD,
+                "Phím trống",
+                "Ẩn toàn bộ chữ, số và biểu tượng trên phím ở cả 3 chế độ",
+                BramsThemes.isBlankKeys(ctx),
+                new AppleHigUi.ToggleListener() {
+                    @Override
+                    public void onToggle(boolean checked) {
+                        BramsThemes.setBlankKeys(ctx, checked);
+                        act.onCrossTabAppearanceMutated();
+                    }
+                });
+
         // Unified 3-Way Switch Key Control (replaces Gboard's 2 conflicting toggles!)
         AppleHigUi.addInsetSeparator(p, layoutCard, true);
         LinearLayout swKeyBox = new LinearLayout(ctx);
@@ -582,6 +595,22 @@ public final class GBramsTypingUi {
 
         AppleHigUi.mountInsetCard(p, host, sysCard);
 
+        // 7. ỦNG HỘ TÁC GIẢ (HIG-Synchronized MBBank VietQR & Humorous Coffee Station)
+        AppleHigUi.addSectionHeader(p, host, "Ủng hộ tác giả");
+        LinearLayout donateCard = AppleHigUi.createInsetCard(p);
+        AppleHigUi.addNavigationRow(
+                p, donateCard, AppleHigUi.IOS_ORANGE, AppleHigUi.ICON_COFFEE,
+                "Nuôi tác giả ly cà phê ☕",
+                "App 0đ, 0 quảng cáo — tiếp thêm caffeine để ra bản mới đều tay",
+                GBramsDonateUi.BANK_SHORT,
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        act.openDonateSubPage();
+                    }
+                });
+        AppleHigUi.mountInsetCard(p, host, donateCard);
+
         // Clean Apple HIG Product Footer
         TextView about = AppleHigUi.label(
                 ctx,
@@ -590,6 +619,13 @@ public final class GBramsTypingUi {
         about.setGravity(Gravity.CENTER);
         about.setLineSpacing(p.px(2f), 1.0f);
         about.setPadding(p.px(16f), p.px(20f), p.px(16f), p.px(12f));
+        about.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                BramsSound.playFx(ctx, BramsSound.FX_SWITCH);
+                act.openDonateSubPage();
+            }
+        });
         host.addView(about, new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP));
 
         final Runnable refreshDynamic = new Runnable() {
@@ -601,6 +637,9 @@ public final class GBramsTypingUi {
                 if (habitStatsValRef[0] != null) {
                     habitStatsValRef[0].setText(GBramsToolsUi.formatHabitSummaryBadge(ctx));
                     habitStatsValRef[0].setVisibility(View.VISIBLE);
+                }
+                if (blankKeysSw != null) {
+                    blankKeysSw.setChecked(BramsThemes.isBlankKeys(ctx), false);
                 }
                 populateSetupBannerIfNeeded(p, setupHost);
             }
