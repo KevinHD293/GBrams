@@ -454,10 +454,12 @@ public final class LiquidBridge {
         if (pid >= 0 && pid < MAX_PTRS) {
             sPtrKey[pid] = key;
         }
-        sRippleX[sRippleHead] = x;
-        sRippleY[sRippleHead] = y;
-        sRippleStartMs[sRippleHead] = now;
-        sRippleHead = (sRippleHead + 1) % RIPPLE_SLOTS;
+        if (key == null || !"space".equals(com.bramsgboard.mod.BramsPrefs.classifyKeyKind(key))) {
+            sRippleX[sRippleHead] = x;
+            sRippleY[sRippleHead] = y;
+            sRippleStartMs[sRippleHead] = now;
+            sRippleHead = (sRippleHead + 1) % RIPPLE_SLOTS;
+        }
         if (inputView != null) {
             inputView.invalidate();
         }

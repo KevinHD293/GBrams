@@ -381,6 +381,21 @@ public final class BramsLatinBridge {
             qbc kd = ev.b[0];
             if (kd == null) return false;
             int code = kd.c;
+            boolean isGlideEv = (ev.t != null && ev.t.length > 0) || code == -10028 || code == -10029;
+            if (!isGlideEv) {
+                if (code == KeyEvent.KEYCODE_SPACE
+                        || (kd.e instanceof CharSequence && " ".equals(kd.e.toString()))) {
+                    BramsHook.noteSpaceKeyEvent();
+                } else if (code == KeyEvent.KEYCODE_DEL
+                        || code >= 0
+                        || code == -10043
+                        || code == -10027
+                        || code == -10009
+                        || code == -10012
+                        || code == -10013) {
+                    BramsHook.noteTapKeyCommitted();
+                }
+            }
 
             int lang = resolveSmartLang(ime);
             // Skip wasted native Delight5 asyncPreemptiveDecode (-20003) when GBramsSmartEngine owns typing!
@@ -430,6 +445,21 @@ public final class BramsLatinBridge {
             qbc kd = ev.b[0];
             if (kd == null) return false;
             int code = kd.c;
+            boolean isGlideEv = (ev.t != null && ev.t.length > 0) || code == -10028 || code == -10029;
+            if (!isGlideEv) {
+                if (code == KeyEvent.KEYCODE_SPACE
+                        || (kd.e instanceof CharSequence && " ".equals(kd.e.toString()))) {
+                    BramsHook.noteSpaceKeyEvent();
+                } else if (code == KeyEvent.KEYCODE_DEL
+                        || code >= 0
+                        || code == -10043
+                        || code == -10027
+                        || code == -10009
+                        || code == -10012
+                        || code == -10013) {
+                    BramsHook.noteTapKeyCommitted();
+                }
+            }
 
             // Globe key: honor 1-language lock, or step cleanly across all enabled languages
             if ((code == KEYCODE_GLOBE_NEXT_LANG || code == KEYCODE_GLOBE_NEXT_LANG_ALL)
@@ -1035,21 +1065,74 @@ public final class BramsLatinBridge {
         }
     }
 
-    /** Pure predicate for suppressing Gboard's Glide wave trail when finishing a typed word + pressing Spacebar. */
+    public static final long POST_SPACE_WAVE_COOLDOWN_MS = 450L;
+    public static final long POST_TAP_WAVE_COOLDOWN_MS = 220L;
+
+    /** Backward-compatible 3-arg overload delegating to full Spacebar wave suppression predicate. */
     public static boolean shouldSuppressSpaceWave(
             boolean isComposingWord, int activePointerCount, boolean anyPointerOnSpace) {
-        return isComposingWord || activePointerCount > 1 || anyPointerOnSpace;
+        return shouldSuppressSpaceWave(isComposingWord, activePointerCount, anyPointerOnSpace, false, -1L, -1L);
     }
 
-    /** Called by LatinGestureMotionEventHandler.t() before spawning GestureOverlayView wave trail. */
+    /**
+     * Complete pure predicate for suppressing Gboard's Glide wave trail during AND after pressing Spacebar,
+     * multi-thumb overlap, or rapid tap typing (when Phenotype min_tap_gesture_interval qhz.b == 0).
+     */
+    public static boolean shouldSuppressSpaceWave(
+            boolean isComposingWord,
+            int activePointerCount,
+            boolean anyPointerOnSpace,
+            boolean spaceTouchedInSession,
+            long sinceLastSpaceMs,
+            long sinceLastTapCommitMs) {
+        if (isComposingWord || activePointerCount > 1 || anyPointerOnSpace || spaceTouchedInSession) {
+            return true;
+        }
+        if (sinceLastSpaceMs >= 0L && sinceLastSpaceMs < POST_SPACE_WAVE_COOLDOWN_MS) {
+            return true;
+        }
+        if (sinceLastTapCommitMs >= 0L && sinceLastTapCommitMs < POST_TAP_WAVE_COOLDOWN_MS) {
+            return true;
+        }
+        return false;
+    }
+
+    /** Pure predicate for erasing/skipping GestureOverlayView's 1000ms residual wave trail during & after Spacebar. */
+    public static boolean shouldSuppressWaveOverlayPure(
+            int activePointerCount,
+            boolean anyPointerOnSpace,
+            boolean spaceTouchedInSession,
+            long sinceLastSpaceMs) {
+        if (activePointerCount > 1 || anyPointerOnSpace || spaceTouchedInSession) {
+            return true;
+        }
+        return sinceLastSpaceMs >= 0L && sinceLastSpaceMs < POST_SPACE_WAVE_COOLDOWN_MS;
+    }
+
+    /** Called by GestureOverlayView.onDraw(Canvas) to erase & skip drawing residual wave trail on/after Spacebar. */
+    public static boolean shouldSuppressActiveGestureWaveOverlay() {
+        try {
+            long now = BramsHook.safeUptimeMillis();
+            return shouldSuppressWaveOverlayPure(
+                    BramsHook.getActivePointerCount(),
+                    BramsHook.isAnyPointerOnSpace(),
+                    BramsHook.isSpaceTouchedInCurrentSession(),
+                    BramsHook.millisSinceLastSpaceEvent(now));
+        } catch (Throwable ignore) {
+            return false;
+        }
+    }
+
+    /** Called by AbstractGestureMotionEventHandler.t() & LatinGestureMotionEventHandler.t() before spawning wave trail. */
     public static boolean shouldSuppressSpaceWaveGesture(
             View keyboardView, android.util.SparseArray<?> downViews) {
         try {
             boolean composing = isAnyComposing();
-            int ptrCount = downViews != null ? downViews.size() : 0;
-            boolean onSpace = false;
-            if (downViews != null) {
-                for (int i = 0; i < ptrCount; i++) {
+            int downSize = downViews != null ? downViews.size() : 0;
+            int ptrCount = Math.max(downSize, BramsHook.getActivePointerCount());
+            boolean onSpace = BramsHook.isAnyPointerOnSpace();
+            if (!onSpace && downViews != null) {
+                for (int i = 0; i < downSize; i++) {
                     Object v = downViews.valueAt(i);
                     if (v instanceof View && "space".equals(BramsPrefs.classifyKeyKind((View) v))) {
                         onSpace = true;
@@ -1067,7 +1150,14 @@ public final class BramsLatinBridge {
                     }
                 }
             }
-            return shouldSuppressSpaceWave(composing, ptrCount, onSpace);
+            long now = BramsHook.safeUptimeMillis();
+            return shouldSuppressSpaceWave(
+                    composing,
+                    ptrCount,
+                    onSpace,
+                    BramsHook.isSpaceTouchedInCurrentSession(),
+                    BramsHook.millisSinceLastSpaceEvent(now),
+                    BramsHook.millisSinceLastTapCommit(now));
         } catch (Throwable ignore) {
             return false;
         }

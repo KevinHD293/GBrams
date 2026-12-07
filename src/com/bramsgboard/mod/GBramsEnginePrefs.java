@@ -30,7 +30,10 @@ public final class GBramsEnginePrefs {
         void putBoolean(Context ctx, String key, boolean val);
         int getStringInt(Context ctx, String key, int defVal);
         void putStringInt(Context ctx, String key, int val);
+        String getString(Context ctx, String key, String defVal);
+        void putString(Context ctx, String key, String val);
         void remove(Context ctx, String key);
+        void requestResetInputView();
         InputConnection getActiveInputConnection(InputMethodService ims);
         EditorInfo getActiveEditorInfo(InputMethodService ims);
         Object extractSoftKeyDef(View v);
@@ -70,6 +73,7 @@ public final class GBramsEnginePrefs {
     public static final String KEY_LONG_PRESS_DELAY = "key_long_press_delay";
     public static final String KEY_SHOW_LAUNCHER_ICON = "show_launcher_icon";
     public static final String KEY_SYSTEM_FONT = "use_system_font";
+    public static final String KEY_KEY_BORDER = "enable_key_border";
     public static final String KEY_GBOARD_SOUND = "enable_sound_on_keypress";
     public static final String KEY_ONE_HANDED_MODE = "one_handed_mode";
     public static final String KEY_ONE_HANDED_FOLDABLE = "keyboard_mode_foldable_one_handed_mode";
@@ -203,6 +207,38 @@ public final class GBramsEnginePrefs {
         if (sp != null) sp.edit().putString(key, Integer.toString(val)).apply();
     }
 
+    public static String getString(Context ctx, String key, String defVal) {
+        if (ctx == null || key == null) return defVal;
+        try {
+            Backend b = backend();
+            if (b != null) return b.getString(ctx, key, defVal);
+        } catch (Throwable ignore) {}
+        SharedPreferences sp = fallbackSp(ctx);
+        return sp != null ? sp.getString(key, defVal) : defVal;
+    }
+
+    public static void putString(Context ctx, String key, String val) {
+        if (ctx == null || key == null) return;
+        try {
+            Backend b = backend();
+            if (b != null) {
+                b.putString(ctx, key, val);
+                return;
+            }
+        } catch (Throwable ignore) {}
+        SharedPreferences sp = fallbackSp(ctx);
+        if (sp != null) sp.edit().putString(key, val).apply();
+    }
+
+    public static void requestResetInputView() {
+        try {
+            Backend b = backend();
+            if (b != null) {
+                b.requestResetInputView();
+            }
+        } catch (Throwable ignore) {}
+    }
+
     public static void removeKey(Context ctx, String key) {
         if (ctx == null) return;
         try {
@@ -317,6 +353,18 @@ public final class GBramsEnginePrefs {
     public static void setSystemFontUnified(Context ctx, boolean useSysFont) {
         BramsThemes.setSystemFont(ctx, useSysFont);
         putBool(ctx, KEY_SYSTEM_FONT, useSysFont);
+        if (ctx != null && BramsThemes.isGboardEngine(ctx)) {
+            requestResetInputView();
+        }
+    }
+
+    public static boolean isGboardKeyBorderEnabled(Context ctx) {
+        return getBool(ctx, KEY_KEY_BORDER, true);
+    }
+
+    public static void setGboardKeyBorderEnabled(Context ctx, boolean enabled) {
+        putBool(ctx, KEY_KEY_BORDER, enabled);
+        requestResetInputView();
     }
 
     public static int getSwitchKeyMode(Context ctx) {

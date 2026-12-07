@@ -181,8 +181,8 @@ public final class TestCleanBrams {
                 + "and all v1.0.1 crash-fix & battery-saving invariants verified!");
 
         // 8. Verify v1.0.2 Apple HIG Design System, Unified 4-Tab Architecture & Zero-Overlap State Sync!
-        if (!"1.2.3".equals(AppleHigUi.GBRAMS_VERSION)) {
-            throw new AssertionError("Expected GBRAMS_VERSION 1.2.3, got " + AppleHigUi.GBRAMS_VERSION);
+        if (!"1.2.4".equals(AppleHigUi.GBRAMS_VERSION)) {
+            throw new AssertionError("Expected GBRAMS_VERSION 1.2.4, got " + AppleHigUi.GBRAMS_VERSION);
         }
         AppleHigUi.HigPalette lightHig = AppleHigUi.HigPalette.forColors(false, 1.0f);
         AppleHigUi.HigPalette darkHig = AppleHigUi.HigPalette.forColors(true, 1.0f);
@@ -296,10 +296,11 @@ public final class TestCleanBrams {
         if (!c11.isFile() || c11.length() < 280_000) {
             throw new AssertionError("Missing verbatim LiquidGboard 18.6.3 classes11.dex: " + c11);
         }
-        if (BramsThemes.ENGINE_IDS.length != 2
+        if (BramsThemes.ENGINE_IDS.length != 3
                 || !"brams".equals(BramsThemes.ENGINE_IDS[0])
-                || !"liquid".equals(BramsThemes.ENGINE_IDS[1])) {
-            throw new AssertionError("Expected 2 appearance engines: brams and liquid!");
+                || !"liquid".equals(BramsThemes.ENGINE_IDS[1])
+                || !"gboard".equals(BramsThemes.ENGINE_IDS[2])) {
+            throw new AssertionError("Expected 3 appearance engines: brams, liquid, and gboard!");
         }
         if (!"brams".equals(BramsThemes.normalizeEngineId(null))
                 || !"liquid".equals(BramsThemes.normalizeEngineId("liquid"))
@@ -758,8 +759,8 @@ public final class TestCleanBrams {
         System.out.println("PASS TestCleanBrams v1.0.4: Brams Bare-Switch Entrance Animation, Android 13-16 SubPage Back Navigation, Vietnamese Function Search, and Verbatim Brams Spacebar Swipe & 2D Hold-Trackpad verified!");
 
         // 20. Verify v1.0.5+ Release — Version 1.0.9, Liquid Anti-Flicker Guards & Large-Font Update Popup Layout:
-        if (!"1.2.3".equals(AppleHigUi.GBRAMS_VERSION)) {
-            throw new AssertionError("Expected AppleHigUi.GBRAMS_VERSION == '1.2.3', got '" + AppleHigUi.GBRAMS_VERSION + "'");
+        if (!"1.2.4".equals(AppleHigUi.GBRAMS_VERSION)) {
+            throw new AssertionError("Expected AppleHigUi.GBRAMS_VERSION == '1.2.4', got '" + AppleHigUi.GBRAMS_VERSION + "'");
         }
 
         // 20a. Liquid anti-flicker guards:
@@ -4118,5 +4119,279 @@ public final class TestCleanBrams {
             throw new AssertionError("Missing required smali_patches for TextShortcutsRuntime or Spacebar Wave removal!");
         }
         System.out.println("PASS TestCleanBrams v1.2.3: System Font, 3-Mode Auto-Correction, Native Text Shortcuts, Liquid UI & Spacebar Wave Suppression verified!");
+
+        // 48. Verify v1.2.4 Fixes (1: Complete Spacebar Wave Removal, 2: Stock Gboard Theme Auto/Light/Dark No-RGB, 3: Habit Data Backup/Restore & GitHub OTA Flush):
+        // 48a. Item 1 — Post-Spacebar & Poisoned-Session Wave Suppression + Overlay Erase Gate:
+        try {
+            Class<?> bridgeCls124 = Class.forName("BramsLatinBridge");
+            java.lang.reflect.Method suppressWave6 = bridgeCls124.getMethod(
+                    "shouldSuppressSpaceWave",
+                    boolean.class, int.class, boolean.class, boolean.class, long.class, long.class);
+            // Post-Spacebar cooldown (composing already cleared to false, 1 finger, off spacebar, 120ms after Spacebar) MUST suppress wave:
+            if (!((Boolean) suppressWave6.invoke(null, Boolean.FALSE, Integer.valueOf(1), Boolean.FALSE,
+                    Boolean.FALSE, Long.valueOf(120L), Long.valueOf(900L))).booleanValue()) {
+                throw new AssertionError("shouldSuppressSpaceWave must suppress wave during post-Spacebar cooldown!");
+            }
+            // Session that touched Spacebar or had multi-touch overlap MUST stay suppressed until all fingers lift:
+            if (!((Boolean) suppressWave6.invoke(null, Boolean.FALSE, Integer.valueOf(1), Boolean.FALSE,
+                    Boolean.TRUE, Long.valueOf(800L), Long.valueOf(800L))).booleanValue()) {
+                throw new AssertionError("shouldSuppressSpaceWave must suppress wave when spaceTouchedInSession is latched!");
+            }
+            // Post-tap key commit throttle (replaces dead Phenotype qhz.b == 0):
+            if (!((Boolean) suppressWave6.invoke(null, Boolean.FALSE, Integer.valueOf(1), Boolean.FALSE,
+                    Boolean.FALSE, Long.valueOf(800L), Long.valueOf(110L))).booleanValue()) {
+                throw new AssertionError("shouldSuppressSpaceWave must suppress wave right after tap key commit!");
+            }
+            // Genuine deliberate single-finger Glide gesture across letters MUST still be allowed:
+            if (((Boolean) suppressWave6.invoke(null, Boolean.FALSE, Integer.valueOf(1), Boolean.FALSE,
+                    Boolean.FALSE, Long.valueOf(800L), Long.valueOf(600L))).booleanValue()) {
+                throw new AssertionError("shouldSuppressSpaceWave must allow genuine single-finger Glide typing!");
+            }
+
+            java.lang.reflect.Method suppressOverlayPure = bridgeCls124.getMethod(
+                    "shouldSuppressWaveOverlayPure",
+                    int.class, boolean.class, boolean.class, long.class);
+            if (!((Boolean) suppressOverlayPure.invoke(null, Integer.valueOf(2), Boolean.FALSE, Boolean.FALSE, Long.valueOf(900L))).booleanValue()
+                    || !((Boolean) suppressOverlayPure.invoke(null, Integer.valueOf(1), Boolean.TRUE, Boolean.FALSE, Long.valueOf(900L))).booleanValue()
+                    || !((Boolean) suppressOverlayPure.invoke(null, Integer.valueOf(1), Boolean.FALSE, Boolean.TRUE, Long.valueOf(900L))).booleanValue()
+                    || !((Boolean) suppressOverlayPure.invoke(null, Integer.valueOf(0), Boolean.FALSE, Boolean.FALSE, Long.valueOf(150L))).booleanValue()
+                    || ((Boolean) suppressOverlayPure.invoke(null, Integer.valueOf(1), Boolean.FALSE, Boolean.FALSE, Long.valueOf(900L))).booleanValue()) {
+                throw new AssertionError("BramsLatinBridge.shouldSuppressWaveOverlayPure truth table mismatch!");
+            }
+
+            BramsHook.resetSpaceWaveStateForTest();
+            BramsHook.noteSpaceKeyEvent();
+            java.lang.reflect.Method suppressActiveOverlay = bridgeCls124.getMethod("shouldSuppressActiveGestureWaveOverlay");
+            if (!((Boolean) suppressActiveOverlay.invoke(null)).booleanValue()) {
+                throw new AssertionError("shouldSuppressActiveGestureWaveOverlay must return true immediately after noteSpaceKeyEvent()!");
+            }
+            BramsHook.resetSpaceWaveStateForTest();
+        } catch (Throwable t) {
+            if (t instanceof AssertionError) throw (AssertionError) t;
+            throw new RuntimeException(t);
+        }
+        if (!new java.io.File("smali_patches/c1/com/google/android/apps/inputmethod/libs/gestureui/AbstractGestureMotionEventHandler.smali").isFile()
+                || !new java.io.File("smali_patches/c2/com/google/android/apps/inputmethod/libs/gestureui/GestureOverlayView.smali").isFile()) {
+            throw new AssertionError("Missing smali_patches for AbstractGestureMotionEventHandler or GestureOverlayView!");
+        }
+
+        // 48b. Item 2 — Stock Gboard Theme ("gboard") alongside "brams" & "liquid", System/Light/Dark, No RGB:
+        if (BramsThemes.ENGINE_IDS.length != 3
+                || !"brams".equals(BramsThemes.ENGINE_IDS[0])
+                || !"liquid".equals(BramsThemes.ENGINE_IDS[1])
+                || !"gboard".equals(BramsThemes.ENGINE_IDS[2])
+                || BramsThemes.ENGINE_LABELS.length != 3
+                || !"Gboard".equals(BramsThemes.ENGINE_LABELS[2])) {
+            throw new AssertionError("BramsThemes must expose 3 engines: Brams, Liquid, Gboard!");
+        }
+        if (!"gboard".equals(BramsThemes.normalizeEngineId("gboard"))
+                || !"gboard".equals(BramsThemes.normalizeEngineId("GBOARD"))
+                || BramsThemes.engineIndexForId("gboard") != 2
+                || BramsThemes.shouldRunBramsRenderer("gboard")
+                || BramsThemes.shouldRunLiquidRenderer("gboard")
+                || !BramsThemes.shouldRunGboardStockTheme("gboard")
+                || BramsThemes.shouldRunGboardStockTheme("brams")
+                || BramsThemes.shouldRunGboardStockTheme("liquid")) {
+            throw new AssertionError("BramsThemes stock Gboard engine routing failed!");
+        }
+        if (!"system".equals(BramsThemes.normalizeGboardThemeMode(null))
+                || !"system".equals(BramsThemes.normalizeGboardThemeMode("auto"))
+                || !"light".equals(BramsThemes.normalizeGboardThemeMode("light"))
+                || !"dark".equals(BramsThemes.normalizeGboardThemeMode("dark"))) {
+            throw new AssertionError("BramsThemes.normalizeGboardThemeMode failed!");
+        }
+        if (!BramsThemes.resolveGboardStockDark("system", true)
+                || BramsThemes.resolveGboardStockDark("system", false)
+                || BramsThemes.resolveGboardStockDark("light", true)
+                || !BramsThemes.resolveGboardStockDark("dark", false)) {
+            throw new AssertionError("BramsThemes.resolveGboardStockDark failed Auto/Light/Dark truth table!");
+        }
+        if (!BramsThemes.shouldRefreshForSystemUiMode("gboard", "system", Boolean.FALSE, true)
+                || BramsThemes.shouldRefreshForSystemUiMode("gboard", "system", Boolean.TRUE, true)
+                || BramsThemes.shouldRefreshForSystemUiMode("gboard", "light", Boolean.FALSE, true)
+                || BramsThemes.shouldRefreshForSystemUiMode("gboard", "dark", Boolean.TRUE, false)) {
+            throw new AssertionError("BramsThemes.shouldRefreshForSystemUiMode failed for stock Gboard theme!");
+        }
+        if (!BramsThemes.isRgbAllowedForEngine("brams")
+                || !BramsThemes.isRgbAllowedForEngine("liquid")
+                || BramsThemes.isRgbAllowedForEngine("gboard")) {
+            throw new AssertionError("Stock Gboard theme MUST disallow RGB while Brams and Liquid allow RGB!");
+        }
+        if (BramsThemes.gboardThemeResForStock(false, 34, false) != 0x7f1408e0
+                || BramsThemes.gboardThemeResForStock(true, 34, false) != 0x7f1408df
+                || BramsThemes.gboardThemeResForStock(false, 34, true) != 0x7f1408da
+                || BramsThemes.gboardThemeResForStock(true, 34, true) != 0x7f1408d9
+                || BramsThemes.gboardThemeResForStock(false, 30, false) != 0x7f1408e2
+                || BramsThemes.gboardThemeResForStock(true, 30, false) != 0x7f1408e1) {
+            throw new AssertionError("BramsThemes.gboardThemeResForStock resource ID mapping mismatch!");
+        }
+        if (!"enable_key_border".equals(GBramsEnginePrefs.KEY_KEY_BORDER)) {
+            throw new AssertionError("GBramsEnginePrefs.KEY_KEY_BORDER must equal 'enable_key_border'!");
+        }
+        java.util.List<GBramsSearch.SearchItem> cat124 = GBramsSearch.buildCatalog(null);
+        if (GBramsSearch.search(cat124, "giao dien gboard goc").isEmpty()) {
+            throw new AssertionError("GBramsSearch must index stock Gboard theme!");
+        }
+
+        // 48c. Item 3 — Habit Learning Backup & Restore + Atomic OTA Flush Preservation:
+        if (!"smart_habits".equals(GBramsBackupManager.STORE_HABITS)) {
+            throw new AssertionError("GBramsBackupManager.STORE_HABITS must equal 'smart_habits'!");
+        }
+        byte[] allBytes = new byte[257];
+        for (int bi = 0; bi < allBytes.length; bi++) {
+            allBytes[bi] = (byte) (bi & 0xFF);
+        }
+        String b64Encoded = GBramsSmartEngine.encodeBase64Pure(allBytes);
+        byte[] b64Decoded = GBramsSmartEngine.decodeBase64Pure(b64Encoded);
+        if (!java.util.Arrays.equals(allBytes, b64Decoded)
+                || GBramsSmartEngine.decodeBase64Pure("%%%NOT_BASE64%%%") != null) {
+            throw new AssertionError("GBramsSmartEngine pure Base64 codec failed round-trip or invalid rejection!");
+        }
+
+        java.io.File tmpHabitRoot = null;
+        try {
+            tmpHabitRoot = java.nio.file.Files.createTempDirectory("gbrams_habit_124").toFile();
+            final java.io.File smartDir = new java.io.File(tmpHabitRoot, "smart_ime");
+            smartDir.mkdirs();
+
+            final byte[] sampleViDict = new byte[]{0x78, 0x56, 0x34, 0x12, 0x01, (byte) 0x92, 'v', 'i', '-', 'h', 'a', 'b', 'i', 't'};
+            final byte[] sampleEnDict = new byte[]{0x78, 0x56, 0x34, 0x12, 0x01, (byte) 0x92, 'e', 'n', '-', 'h', 'a', 'b', 'i', 't'};
+            final byte[] sampleBlBin = new byte[]{0x42, 0x4C, 0x01, 0x02, 0x03};
+            final java.util.concurrent.atomic.AtomicInteger flushCalls = new java.util.concurrent.atomic.AtomicInteger(0);
+
+            GBramsSmartEngine.NativeBackend diskMock = new GBramsSmartEngine.NativeBackend() {
+                @Override public boolean ensureLoaded(int[] fb, int[] bl, int bc, String ubp, int[] fw, int[] wl, int wc) { return true; }
+                @Override public void configureVietEngine(int m, boolean ma, boolean ms, boolean sc, boolean ar, boolean et, boolean qp, boolean qs) {}
+                @Override public void vietReset() {}
+                @Override public int vietProcess(int cp) { return 0; }
+                @Override public void vietPass(int cp) {}
+                @Override public int vietBackspace() { return 0; }
+                @Override public String vietGetProcessedString() { return ""; }
+                @Override public boolean vietDidRestoreKeyStrokes() { return false; }
+                @Override public long openViMainDict(String packPath) { return 101L; }
+                @Override public long openSubDict(String p, long off, long len) { return 102L; }
+                @Override public long openUpdatableDict(String p, long len) {
+                    java.io.File f = new java.io.File(p);
+                    if (!f.isFile() || f.length() < 6) return 0L;
+                    try {
+                        byte[] b = java.nio.file.Files.readAllBytes(f.toPath());
+                        if (b[0] != 0x78 || b[1] != 0x56) return 999L; // non-402 / corrupt sentinel
+                        return p.contains(".vi.") ? 301L : 302L;
+                    } catch (Throwable err) {
+                        return 0L;
+                    }
+                }
+                @Override public long createMemoryHistoryDict(String n, String l, long ts) {
+                    return "vi".equals(l) ? 401L : 402L;
+                }
+                @Override public int getFormatVersion(long ptr) { return ptr == 999L ? 100 : 402; }
+                @Override public boolean isCorrupted(long ptr) { return ptr == 999L; }
+                @Override public boolean needsGc(long ptr, boolean m) { return false; }
+                @Override public boolean flushDict(long ptr, String p, boolean gc) {
+                    flushCalls.incrementAndGet();
+                    try {
+                        byte[] payload = (ptr == 301L || ptr == 201L) ? sampleViDict
+                                : ((ptr == 302L || ptr == 202L) ? sampleEnDict : new byte[]{0x78, 0x56, 0, 0, 0, 0});
+                        java.nio.file.Files.write(new java.io.File(p).toPath(), payload);
+                        return true;
+                    } catch (Throwable err) {
+                        return false;
+                    }
+                }
+                @Override public void closeDict(long ptr) {}
+                @Override public long openSession(String l, long ptr, long sz) { return ptr + 1000L; }
+                @Override public void closeSession(long s) {}
+                @Override public long createProximity(String l, int kw, int kh, int gw, int gh, int cw, int ch, int[] gc, int kc, int[] kx, int[] ky, int[] kws, int[] khs, int[] kcs) { return 501L; }
+                @Override public void releaseProximity(long p) {}
+                @Override public int correctKeyTouch(long p, int x, int y, int cp, int[] rc, int rl, long mp) { return cp; }
+                @Override public int getProbability(long ptr, int[] wc) { return 0; }
+                @Override public float calcNormalizedScore(int[] b, int[] a, int sc) { return 1.0f; }
+                @Override public void querySuggestions(long dp, long mp, long pp, long sp, int[] xc, int[] yc, int[] tm, int[] pid, int[] ic, int isz, int[] so, int[][] pw, boolean[] bos, int[] oc, int[] ocp, int[] osc, int[] osi, int[] ot, int[] oac, int[] owp, int[] olm, float[] lw, boolean up, int dst, boolean be, int[] oft, boolean[] oia, long dl) {}
+                @Override public boolean addUnigram(long hp, int[] wc, int pr, int ts) { return true; }
+                @Override public int nextHistoryWord(long dp, int tok, int[] ocp, boolean[] obos) { return 0; }
+                @Override public void getWordProperty(long dp, int[] wc, boolean bos, int[] ocp, boolean[] ofl, int[] oph, java.util.ArrayList<int[]> obt, java.util.ArrayList<int[]> oba, java.util.ArrayList<int[]> ost, java.util.ArrayList<Integer> osp) {}
+                @Override public boolean addNgrams(long hp, long sp, long[] mp, int[][] ws, int mn, int ts) { return true; }
+                @Override public long createAutoCorr(long sp, int[] xc, int[] yc, int[] tm, int[] pid, int[] rc, int rl, int[] cc, int mode, int vm, int et, int ms, int vsc, int qp, int qs, int[] so, int[][] pw, int[] oc, float[] lw) { return 0L; }
+                @Override public boolean startAppendableCorr(long acp, long mp, long pp) { return false; }
+                @Override public void appendCorrInput(long acp, long pp, long mp, int x, int y, int rc) {}
+                @Override public boolean wordExistsInAnyDict(long acp, long mp, long ep, long hp, long bcp, int[] cc, int cl) { return false; }
+                @Override public boolean getAppendableCorrResult(long mp, long acp, int[] cc, int cl, int[] bsh, boolean hbsh, int[] oc, int[] osc, float[] lw, int[] ocnt, int[] osf, boolean ds) { return false; }
+                @Override public void destroyAutoCorr(long acp) {}
+                @Override public void addUserBlackWord(int[] c, int l) {}
+                @Override public void flushUserBlacklist(String p) {
+                    try {
+                        java.nio.file.Files.write(new java.io.File(p).toPath(), sampleBlBin);
+                    } catch (Throwable ignore) {}
+                }
+                @Override public void reinitBlacklist(int[] fb, int[] bl, int bc, String p) {}
+            };
+
+            GBramsSmartEngine.bindHabitStorageDirForTest(smartDir, diskMock, 201L, 202L);
+            // Feed an unfinished sentence (no trailing period!) to prove OTA / Backup flush commits sSentenceBuf:
+            GBramsSmartEngine.feedCommittedTextForLearning(
+                    GBramsSmartEngine.LANG_VI, "Chúc buổi sáng bình yên", true);
+            if (GBramsSmartEngine.getNormalSentenceCountForTest() != 0) {
+                throw new AssertionError("Unfinished sentence without punctuation must wait in sSentenceBuf until flush!");
+            }
+            // Pre-OTA synchronous flush must commit sSentenceBuf AND atomically write VI/EN history + blacklist + .bak:
+            GBramsSmartEngine.flushLearnedHabitsNow(null);
+            if (GBramsSmartEngine.getNormalSentenceCountForTest() != 1 || flushCalls.get() < 2) {
+                throw new AssertionError("flushLearnedHabitsNow must commit pending sSentenceBuf and flush VI & EN history dicts!");
+            }
+            java.io.File viFile = new java.io.File(smartDir, "UserHistoryDictionary.vi.dict");
+            java.io.File enFile = new java.io.File(smartDir, "UserHistoryDictionary.en.dict");
+            java.io.File blFile = new java.io.File(smartDir, "user_blacklist.bin");
+            if (!viFile.isFile() || !enFile.isFile()
+                    || !java.util.Arrays.equals(sampleViDict, java.nio.file.Files.readAllBytes(viFile.toPath()))
+                    || !java.util.Arrays.equals(sampleEnDict, java.nio.file.Files.readAllBytes(enFile.toPath()))) {
+                throw new AssertionError("flushLearnedHabitsNow failed to write history dictionary files atomically!");
+            }
+            java.nio.file.Files.write(blFile.toPath(), sampleBlBin);
+
+            // Export habit snapshot -> JSON -> Wipe -> Restore -> Verify 100% round-trip:
+            java.util.Map<String, Object> habitSnap = GBramsSmartEngine.exportHabitStore(null);
+            java.util.Map<String, java.util.Map<String, Object>> stores124 =
+                    new java.util.LinkedHashMap<String, java.util.Map<String, Object>>();
+            stores124.put(GBramsBackupManager.STORE_HABITS, habitSnap);
+            String habitBackupJson = GBramsBackupManager.encodeStoresToJson(stores124, "1.2.4", 1765500000000L);
+            GBramsBackupManager.ParsedBackup parsedHabitBk = GBramsBackupManager.decodeJsonToStores(habitBackupJson);
+
+            GBramsSmartEngine.clearLearnedHabits(null);
+            if (GBramsSmartEngine.getNormalSentenceCountForTest() != 0 || blFile.exists()) {
+                throw new AssertionError("clearLearnedHabits must reset counters and remove user_blacklist.bin!");
+            }
+
+            boolean restoredOk = GBramsSmartEngine.restoreHabitStore(
+                    null, parsedHabitBk.stores.get(GBramsBackupManager.STORE_HABITS));
+            if (!restoredOk
+                    || GBramsSmartEngine.getNormalSentenceCountForTest() != 1
+                    || !java.util.Arrays.equals(sampleViDict, java.nio.file.Files.readAllBytes(viFile.toPath()))
+                    || !java.util.Arrays.equals(sampleEnDict, java.nio.file.Files.readAllBytes(enFile.toPath()))
+                    || !java.util.Arrays.equals(sampleBlBin, java.nio.file.Files.readAllBytes(blFile.toPath()))) {
+                throw new AssertionError("restoreHabitStore failed to restore VI/EN history dicts, user_blacklist.bin, and sentence counts!");
+            }
+
+            // Tampered / corrupted non-402 dictionary payload in backup JSON must be rejected without clobbering valid dicts:
+            java.util.Map<String, Object> badHabitMap = new java.util.LinkedHashMap<String, Object>();
+            badHabitMap.put("vi_history_b64", GBramsSmartEngine.encodeBase64Pure(new byte[]{0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06}));
+            GBramsSmartEngine.restoreHabitStore(null, badHabitMap);
+            if (!java.util.Arrays.equals(sampleViDict, java.nio.file.Files.readAllBytes(viFile.toPath()))) {
+                throw new AssertionError("Corrupted non-402 backup dict payload must NOT overwrite existing valid history dictionary!");
+            }
+        } catch (Throwable t) {
+            if (t instanceof AssertionError) throw (AssertionError) t;
+            throw new RuntimeException(t);
+        } finally {
+            GBramsSmartEngine.resetBackendForTest();
+            if (tmpHabitRoot != null) {
+                java.io.File[] sub = new java.io.File(tmpHabitRoot, "smart_ime").listFiles();
+                if (sub != null) {
+                    for (java.io.File f : sub) f.delete();
+                }
+                new java.io.File(tmpHabitRoot, "smart_ime").delete();
+                tmpHabitRoot.delete();
+            }
+        }
+        System.out.println("PASS TestCleanBrams v1.2.4: Complete Spacebar Wave Removal, Stock Gboard Theme (Auto/Light/Dark, No RGB), and Habit Learning Backup/Restore + OTA Preservation verified!");
     }
 }

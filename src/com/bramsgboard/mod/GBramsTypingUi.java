@@ -505,8 +505,8 @@ public final class GBramsTypingUi {
 
         AppleHigUi.addNavigationRow(
                 p, backupCard, AppleHigUi.IOS_BLUE, AppleHigUi.ICON_CLOUD_DOWNLOAD,
-                "Sao lưu cài đặt ra tệp",
-                "Lưu chủ đề, âm phím, LED RGB, ngôn ngữ, kiểu gõ & bố cục (.json)",
+                "Sao lưu cài đặt & thói quen ra tệp",
+                "Lưu chủ đề, âm phím, LED RGB, ngôn ngữ, kiểu gõ & dữ liệu học thói quen (.json)",
                 "Xuất tệp",
                 new Runnable() {
                     @Override
@@ -517,8 +517,8 @@ public final class GBramsTypingUi {
 
         AppleHigUi.addNavigationRow(
                 p, backupCard, AppleHigUi.IOS_GREEN, AppleHigUi.ICON_SPARKLE,
-                "Khôi phục cài đặt từ tệp",
-                "Nhập tệp sao lưu (.json) và áp dụng ngay không cần khởi động lại",
+                "Khôi phục cài đặt & thói quen từ tệp",
+                "Nhập tệp sao lưu (.json), khôi phục cài đặt & dữ liệu học thói quen ngay lập tức",
                 "Nhập tệp",
                 new Runnable() {
                     @Override
@@ -787,7 +787,7 @@ public final class GBramsTypingUi {
                         act,
                         "Đã sao lưu thành công",
                         "Đã xuất trọn vẹn " + check.totalEntries
-                                + " mục cài đặt (Giao diện Brams & Liquid, Âm phím, Đèn RGB, Ngôn ngữ, Kiểu gõ & Bố cục) ra tệp JSON.",
+                                + " mục cài đặt & dữ liệu học thói quen (Giao diện, Âm phím, Đèn RGB, Ngôn ngữ, Kiểu gõ, Từ vựng đã học & Bố cục) ra tệp JSON.",
                         false,
                         null);
             } catch (Throwable err) {
@@ -811,8 +811,8 @@ public final class GBramsTypingUi {
                     int n;
                     while ((n = is.read(buf)) >= 0) {
                         total += n;
-                        if (total > 8 * 1024 * 1024) {
-                            throw new IllegalArgumentException("Tệp vượt quá giới hạn 8 MB");
+                        if (total > 24 * 1024 * 1024) {
+                            throw new IllegalArgumentException("Tệp vượt quá giới hạn 24 MB");
                         }
                         bos.write(buf, 0, n);
                     }
@@ -824,8 +824,11 @@ public final class GBramsTypingUi {
                 String body = preview.isLegacyPatchesFormat
                         ? "Tệp sao lưu định dạng tiện ích mở rộng đã sẵn sàng khôi phục."
                         : ("Phiên bản tệp: GBrams " + (!preview.appVersion.isEmpty() ? preview.appVersion : "1.x")
-                                + "\nSố mục cài đặt: " + preview.totalEntries
-                                + "\n\nToàn bộ chủ đề, kính lỏng Liquid, âm phím, LED RGB, ngôn ngữ, kiểu gõ và bố cục sẽ được áp dụng ngay lập tức.");
+                                + "\nSố mục sao lưu: " + preview.totalEntries
+                                + (preview.stores.containsKey(GBramsBackupManager.STORE_HABITS)
+                                        ? "\nDữ liệu học thói quen: Có bản sao lưu từ vựng & ngữ cảnh"
+                                        : "")
+                                + "\n\nToàn bộ chủ đề, âm phím, LED RGB, ngôn ngữ, kiểu gõ, dữ liệu học thói quen và bố cục sẽ được áp dụng ngay lập tức.");
                 showBackupStatusDialog(
                         act,
                         "Khôi phục cài đặt GBrams?",

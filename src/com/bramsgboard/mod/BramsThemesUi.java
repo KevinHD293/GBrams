@@ -99,8 +99,9 @@ public final class BramsThemesUi {
         final AppleHigUi.HigPalette p = act.hig;
         final LinearLayout sticky = act.prepareStickyTop();
         boolean isLiquid = BramsThemes.isLiquidEngine(act);
+        boolean isGboard = !isLiquid && BramsThemes.isGboardEngine(act);
 
-        // Pinned top 2-way Appearance Engine Switcher: Brams | Liquid
+        // Pinned top 3-way Appearance Engine Switcher: Brams | Liquid | Gboard
         LinearLayout switcherWrap = new LinearLayout(act);
         switcherWrap.setOrientation(LinearLayout.VERTICAL);
         switcherWrap.setPadding(p.px(16), p.px(2), p.px(16), p.px(isLiquid ? 8 : 4));
@@ -124,9 +125,263 @@ public final class BramsThemesUi {
         if (isLiquid) {
             act.setLiquidBackdropActive(true);
             return LiquidThemesUi.populateLiquidTab(act, host, sticky);
+        } else if (isGboard) {
+            act.setLiquidBackdropActive(false);
+            return populateGboardStockTab(act, p, host, sticky);
         } else {
             act.setLiquidBackdropActive(false);
             return populateThemesHost(act, p, act.sp, host, sticky);
+        }
+    }
+
+    private static Runnable populateGboardStockTab(
+            final BramsSettingsActivity act,
+            final AppleHigUi.HigPalette p,
+            LinearLayout host,
+            LinearLayout sticky) {
+        LinearLayout previewOuter = new LinearLayout(act);
+        previewOuter.setOrientation(LinearLayout.VERTICAL);
+        previewOuter.setPadding(p.px(16f), p.px(2f), p.px(16f), p.px(8f));
+
+        LinearLayout previewCard = AppleHigUi.createInsetCard(p);
+        previewCard.setPadding(p.px(8f), p.px(8f), p.px(8f), p.px(7f));
+
+        final GboardStockPreviewView stockPreview = new GboardStockPreviewView(act, p.dp);
+        int pvH = p.px(GBramsEnginePrefs.getBool(act, GBramsEnginePrefs.KEY_NUMBER_ROW, false) ? 186f : 164f);
+        previewCard.addView(stockPreview, new LinearLayout.LayoutParams(MATCH, pvH));
+
+        final TextView metaTv = AppleHigUi.label(act, "", 12f, p.secondaryLabel, 0);
+        metaTv.setPadding(p.px(4f), p.px(5f), p.px(4f), 0);
+        previewCard.addView(metaTv, new LinearLayout.LayoutParams(MATCH, WRAP));
+        previewOuter.addView(previewCard, new LinearLayout.LayoutParams(MATCH, WRAP));
+        sticky.addView(previewOuter, new LinearLayout.LayoutParams(MATCH, WRAP));
+
+        final Runnable refreshPreview = new Runnable() {
+            @Override
+            public void run() {
+                String mode = BramsThemes.getGboardThemeMode(act);
+                int mIdx = BramsThemes.gboardModeIndexForId(mode);
+                String mLabel = BramsThemes.GBOARD_MODE_LABELS_VI[mIdx];
+                boolean dark = BramsThemes.isActiveBramsDark(act);
+                boolean border = GBramsEnginePrefs.isGboardKeyBorderEnabled(act);
+                boolean dyn = android.os.Build.VERSION.SDK_INT >= 31 && BramsThemes.isGboardDynamicColor(act);
+                boolean numRow = GBramsEnginePrefs.getBool(act, GBramsEnginePrefs.KEY_NUMBER_ROW, false);
+                boolean sysFont = GBramsEnginePrefs.isSystemFontUnified(act);
+                stockPreview.updateState(dark, border, dyn, numRow, sysFont);
+                metaTv.setText("Giao diện Gboard gốc  ·  " + mLabel
+                        + (dark ? " (Tối)" : " (Sáng)")
+                        + (border ? "  ·  Có viền phím" : "  ·  Không viền"));
+            }
+        };
+        refreshPreview.run();
+
+        AppleHigUi.addSectionHeader(p, host, "Chế độ sáng / tối");
+        LinearLayout modeCard = AppleHigUi.createInsetCard(p);
+        LinearLayout segBox = new LinearLayout(act);
+        segBox.setOrientation(LinearLayout.VERTICAL);
+        segBox.setPadding(p.px(14f), p.px(12f), p.px(14f), p.px(12f));
+        int curModeIdx = BramsThemes.gboardModeIndexForId(BramsThemes.getGboardThemeMode(act));
+        LinearLayout modeSeg = AppleHigUi.createSegmentedControl(
+                p, BramsThemes.GBOARD_MODE_LABELS_VI, curModeIdx,
+                new AppleHigUi.SegmentListener() {
+                    @Override
+                    public void onSelect(int index) {
+                        BramsThemes.setGboardThemeMode(act, BramsThemes.GBOARD_MODE_IDS[index]);
+                        refreshPreview.run();
+                    }
+                });
+        segBox.addView(modeSeg, new LinearLayout.LayoutParams(MATCH, WRAP));
+        modeCard.addView(segBox, new LinearLayout.LayoutParams(MATCH, WRAP));
+        AppleHigUi.mountInsetCard(p, host, modeCard);
+
+        AppleHigUi.addSectionHeader(p, host, "Tuỳ chọn giao diện Gboard gốc");
+        LinearLayout optCard = AppleHigUi.createInsetCard(p);
+
+        AppleHigUi.addSwitchRow(
+                p, optCard, AppleHigUi.IOS_BLUE, AppleHigUi.ICON_KEYBOARD,
+                "Viền phím",
+                "Hiển thị khung phím bo tròn chuẩn Gboard",
+                GBramsEnginePrefs.isGboardKeyBorderEnabled(act),
+                new AppleHigUi.ToggleListener() {
+                    @Override
+                    public void onToggle(boolean checked) {
+                        GBramsEnginePrefs.setGboardKeyBorderEnabled(act, checked);
+                        refreshPreview.run();
+                    }
+                });
+
+        if (android.os.Build.VERSION.SDK_INT >= 31) {
+            AppleHigUi.addSwitchRow(
+                    p, optCard, AppleHigUi.IOS_TEAL, AppleHigUi.ICON_PALETTE,
+                    "Màu linh hoạt theo hệ thống",
+                    "Đồng bộ tông màu Material You từ hình nền Android 12+",
+                    BramsThemes.isGboardDynamicColor(act),
+                    new AppleHigUi.ToggleListener() {
+                        @Override
+                        public void onToggle(boolean checked) {
+                            BramsThemes.setGboardDynamicColor(act, checked);
+                            refreshPreview.run();
+                        }
+                    });
+        }
+
+        AppleHigUi.addSwitchRow(
+                p, optCard, AppleHigUi.IOS_INDIGO, AppleHigUi.ICON_FONT,
+                "Phông chữ hệ thống",
+                "Dùng kiểu chữ mặc định của điện thoại trên bàn phím",
+                GBramsEnginePrefs.isSystemFontUnified(act),
+                new AppleHigUi.ToggleListener() {
+                    @Override
+                    public void onToggle(boolean checked) {
+                        GBramsEnginePrefs.setSystemFontUnified(act, checked);
+                        refreshPreview.run();
+                    }
+                });
+
+        AppleHigUi.mountInsetCard(p, host, optCard);
+        AppleHigUi.addSectionFooter(
+                p, host,
+                "Giao diện Gboard gốc từ Google hỗ trợ tự động chuyển Sáng / Tối theo hệ thống hoặc tự chọn thủ công. Chế độ giao diện này không cho phép bật đèn RGB.");
+        return refreshPreview;
+    }
+
+    static final class GboardStockPreviewView extends View {
+        private final float dp;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF tmp = new RectF();
+        private boolean dark;
+        private boolean keyBorder = true;
+        private boolean dynamicColor;
+        private boolean numberRow;
+        private boolean systemFont;
+        private int pressedRow = -1;
+        private int pressedCol = -1;
+
+        GboardStockPreviewView(Context ctx, float dp) {
+            super(ctx);
+            this.dp = dp;
+            textPaint.setTextAlign(Paint.Align.CENTER);
+        }
+
+        void updateState(boolean dark, boolean border, boolean dynamic, boolean numRow, boolean sysFont) {
+            this.dark = dark;
+            this.keyBorder = border;
+            this.dynamicColor = dynamic;
+            this.numberRow = numRow;
+            this.systemFont = sysFont;
+            textPaint.setTypeface(BramsResContext.resolveKeyboardTypeface(getContext(), sysFont, 400));
+            invalidate();
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent event) {
+            if (event == null) return false;
+            int act = event.getActionMasked();
+            if (act == MotionEvent.ACTION_DOWN || act == MotionEvent.ACTION_MOVE) {
+                String[][] rows = LiquidThemesUi.LiquidGlassRgbPreviewView.resolvePreviewRows(numberRow);
+                int w = getWidth();
+                int h = getHeight();
+                if (w > 0 && h > 0 && rows.length > 0) {
+                    float padV = dp * 6f;
+                    float rowH = (h - padV * 2f) / rows.length;
+                    int r = Math.max(0, Math.min(rows.length - 1, (int) ((event.getY() - padV) / Math.max(1f, rowH))));
+                    int cols = rows[r].length;
+                    int c = Math.max(0, Math.min(cols - 1, (int) ((event.getX() / w) * cols)));
+                    if (r != pressedRow || c != pressedCol) {
+                        pressedRow = r;
+                        pressedCol = c;
+                        invalidate();
+                    }
+                }
+                return true;
+            }
+            if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
+                pressedRow = -1;
+                pressedCol = -1;
+                invalidate();
+                return true;
+            }
+            return super.onTouchEvent(event);
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            int w = getWidth();
+            int h = getHeight();
+            if (w <= 0 || h <= 0) return;
+
+            int bgCol = dark ? (dynamicColor ? 0xFF171C23 : 0xFF1B1B1F)
+                    : (dynamicColor ? 0xFFE9EFF8 : 0xFFECEEF4);
+            int keyCol = dark ? (dynamicColor ? 0xFF2B313B : 0xFF303136)
+                    : 0xFFFFFFFF;
+            int fnCol = dark ? (dynamicColor ? 0xFF212731 : 0xFF24262B)
+                    : (dynamicColor ? 0xFFD2DDF0 : 0xFFD5DAE4);
+            int enterCol = dark ? 0xFFA8C7FA : 0xFF1B6EF3;
+            int enterTxtCol = dark ? 0xFF062E6F : 0xFFFFFFFF;
+            int labelCol = dark ? 0xFFE3E2E6 : 0xFF1B1B1F;
+            int pressCol = dark ? 0xFF44474F : 0xFFDCE1EC;
+
+            tmp.set(0f, 0f, w, h);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(bgCol);
+            canvas.drawRoundRect(tmp, dp * 11f, dp * 11f, paint);
+
+            String[][] rows = LiquidThemesUi.LiquidGlassRgbPreviewView.resolvePreviewRows(numberRow);
+            float padH = dp * 5f;
+            float padV = dp * 6f;
+            float gapX = dp * 4.2f;
+            float gapY = dp * 5.2f;
+            float availW = w - padH * 2f;
+            float rowH = (h - padV * 2f - gapY * (rows.length - 1)) / rows.length;
+            float rad = dp * 7.5f;
+
+            for (int r = 0; r < rows.length; r++) {
+                String[] row = rows[r];
+                float totalWeight = 0f;
+                for (int c = 0; c < row.length; c++) {
+                    totalWeight += keyWeight(row[c]);
+                }
+                float top = padV + r * (rowH + gapY);
+                float curX = padH;
+                float usableRowW = availW - gapX * (row.length - 1);
+                for (int c = 0; c < row.length; c++) {
+                    String lbl = row[c];
+                    float kw = usableRowW * (keyWeight(lbl) / totalWeight);
+                    tmp.set(curX, top, curX + kw, top + rowH);
+                    boolean isEnter = "⏎".equals(lbl);
+                    boolean isSpace = "space".equalsIgnoreCase(lbl) || "GBrams".equalsIgnoreCase(lbl) || lbl.length() > 4;
+                    boolean isFn = !isSpace && !isEnter && (lbl.length() > 1 || "⇧".equals(lbl) || "⌫".equals(lbl));
+                    boolean isPressed = (r == pressedRow && c == pressedCol);
+
+                    if (keyBorder || isEnter || isSpace || isPressed) {
+                        paint.setColor(isPressed ? pressCol : (isEnter ? enterCol : (isFn ? fnCol : keyCol)));
+                        if (!dark && keyBorder && !isEnter && !isPressed) {
+                            paint.setShadowLayer(dp * 0.8f, 0f, dp * 0.7f, 0x22000000);
+                        } else {
+                            paint.setShadowLayer(0f, 0f, 0f, 0);
+                        }
+                        canvas.drawRoundRect(tmp, isEnter || isFn ? rowH * 0.42f : rad, isEnter || isFn ? rowH * 0.42f : rad, paint);
+                        paint.setShadowLayer(0f, 0f, 0f, 0);
+                    }
+
+                    String drawTxt = isSpace ? "Tiếng Việt" : lbl;
+                    textPaint.setColor(isEnter ? enterTxtCol : labelCol);
+                    textPaint.setTextSize(dp * (isSpace ? 11.5f : (lbl.length() > 1 ? 10.8f : 14.5f)));
+                    Paint.FontMetrics fm = textPaint.getFontMetrics();
+                    float baseline = tmp.centerY() - (fm.ascent + fm.descent) * 0.5f;
+                    canvas.drawText(drawTxt, tmp.centerX(), baseline, textPaint);
+
+                    curX += kw + gapX;
+                }
+            }
+        }
+
+        private static float keyWeight(String lbl) {
+            if (lbl == null) return 1f;
+            if ("space".equalsIgnoreCase(lbl) || "GBrams".equalsIgnoreCase(lbl) || lbl.length() > 4) return 4.6f;
+            if ("?123".equals(lbl) || "⏎".equals(lbl) || "⇧".equals(lbl) || "⌫".equals(lbl)) return 1.45f;
+            return 1f;
         }
     }
 

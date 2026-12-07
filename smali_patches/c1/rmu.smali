@@ -110,7 +110,7 @@
 
     move-result v0
 
-    if-eqz v0, :cond_brams_mode
+    if-eqz v0, :cond_check_gboard_stock
 
     invoke-static {p0}, Lcom/bramsgboard/mod/BramsHook;->isBramsDark(Landroid/content/Context;)Z
 
@@ -121,6 +121,15 @@
     move-result-object v0
 
     return-object v0
+
+    :cond_check_gboard_stock
+    invoke-static {p0}, Lcom/bramsgboard/mod/BramsHook;->resolveStockGboardThemeRes(Landroid/content/Context;)I
+
+    move-result v1
+
+    if-eqz v1, :cond_brams_mode
+
+    goto :goto_brams_ret
 
     :cond_brams_mode
     invoke-static {p0}, Lcom/bramsgboard/mod/BramsHook;->isBramsDark(Landroid/content/Context;)Z

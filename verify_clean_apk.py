@@ -381,7 +381,9 @@ for dex_f, single_cls, expected_sym, strict_zero in [
     (f"{CLEAN}/verify_dex/classes1.dex" if os.path.isfile(f"{CLEAN}/verify_dex/classes1.dex") else f"{CLEAN}/verify_dex/classes.dex", "com.google.android.libraries.inputmethod.motioneventhandler.scrubmove.ScrubMoveMotionEventHandler", "return false", True),
     (f"{CLEAN}/verify_dex/classes2.dex", "com.google.android.libraries.inputmethod.freecursor.TriggerFreeCursorMotionEventHandler", "public final void g(MotionEvent motionEvent) {\n    }", False),
     (f"{CLEAN}/verify_dex/classes.dex", "pdd", "stripComposingUnderline", True),
+    (f"{CLEAN}/verify_dex/classes.dex", "com.google.android.apps.inputmethod.libs.gestureui.AbstractGestureMotionEventHandler", "shouldSuppressSpaceWaveGesture", False),
     (f"{CLEAN}/verify_dex/classes.dex", "com.google.android.apps.inputmethod.libs.latin5.handler.LatinGestureMotionEventHandler", "shouldSuppressSpaceWaveGesture", True),
+    (f"{CLEAN}/verify_dex/classes2.dex", "com.google.android.apps.inputmethod.libs.gestureui.GestureOverlayView", "shouldSuppressActiveGestureWaveOverlay", True),
     (f"{CLEAN}/verify_dex/classes2.dex", "com.google.android.libraries.inputmethod.widgets.ChordTrackOverlayView", "shouldSuppressChordTrackOverlay", True),
     (f"{CLEAN}/verify_dex/classes6.dex", "dev.jason.gboardpatches.extension.textshortcuts.GboardTextShortcutsRuntime", "shouldDeferTextShortcutsToSmartEngine", False),
     (f"{CLEAN}/verify_dex/classes6.dex", "dev.jason.gboardpatches.extension.settings.GboardPatchesSettingsActivity", "maybeRedirectPatchesSettings", False),
@@ -459,7 +461,7 @@ for root_s in (c10_smali_dir, c11_smali_dir, c12_smali_dir, f"{CLEAN}/bsm_c1", f
         for fn in fns:
             if not fn.endswith(".smali"):
                 continue
-            if root_s.endswith("bsm_c1") and fn not in ("qvt.smali", "fdm.smali", "pga.smali", "pev.smali", "peu.smali", "sfc.smali", "pfi.smali", "xqp.smali"):
+            if root_s.endswith("bsm_c1") and fn not in ("qvt.smali", "fdm.smali", "pga.smali", "pev.smali", "peu.smali", "sfc.smali", "pfi.smali", "xqp.smali", "pjh.smali"):
                 continue
             cls_desc = None
             for line in open(os.path.join(dp, fn), "r", errors="ignore"):

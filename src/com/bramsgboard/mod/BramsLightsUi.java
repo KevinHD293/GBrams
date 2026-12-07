@@ -56,6 +56,28 @@ public final class BramsLightsUi {
 
     public static Runnable populateLightsTab(final BramsSettingsActivity act, LinearLayout host) {
         final AppleHigUi.HigPalette p = act.hig;
+        if (!BramsThemes.isRgbAllowedForEngine(BramsThemes.getAppearanceEngine(act))) {
+            act.setLiquidBackdropActive(false);
+            act.clearStickyTop();
+            AppleHigUi.addSectionHeader(p, host, "Đèn nền & Hiệu ứng RGB");
+            LinearLayout lockCard = AppleHigUi.createInsetCard(p);
+            AppleHigUi.addNavigationRow(
+                    p, lockCard, AppleHigUi.IOS_GRAY, PATH_RAINBOW,
+                    "Giao diện Gboard gốc không hỗ trợ RGB",
+                    "Chạm để chuyển sang giao diện Brams hoặc Liquid nếu muốn dùng đèn RGB",
+                    "Đổi",
+                    new Runnable() {
+                        @Override
+                        public void run() {
+                            act.switchToTab(0);
+                        }
+                    });
+            AppleHigUi.mountInsetCard(p, host, lockCard);
+            AppleHigUi.addSectionFooter(
+                    p, host,
+                    "Theo thiết kế giao diện Gboard gốc từ Google, toàn bộ hiệu ứng đèn nền RGB được tắt hoàn toàn ở chế độ này.");
+            return null;
+        }
         final RgbMiniBoardView[] miniBoards = new RgbMiniBoardView[BramsEffects.RGB_MODES.length];
 
         // 0. Pinned Interactive Keyboard Live Preview at top of Tab 3 (3D Brams OR Liquid Glass RGB!)

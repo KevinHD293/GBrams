@@ -87,12 +87,17 @@ public final class BramsThemes {
     public static final String PREF_SYSTEM_FONT = "brams_system_font";
     public static final String PREF_APPEARANCE_ENGINE = "gbrams_appearance_engine";
     public static final String PREF_LIQUID_SAVED_GLASS_ON = "gbrams_liquid_saved_glass_on";
+    public static final String PREF_GBOARD_THEME_MODE = "gbrams_gboard_theme_mode"; // system | light | dark
+    public static final String PREF_GBOARD_DYNAMIC_COLOR = "gbrams_gboard_dynamic_color";
 
-    public static final String[] ENGINE_IDS = {"brams", "liquid"};
-    public static final String[] ENGINE_LABELS = {"Brams", "Liquid"};
+    public static final String[] ENGINE_IDS = {"brams", "liquid", "gboard"};
+    public static final String[] ENGINE_LABELS = {"Brams", "Liquid", "Gboard"};
 
     public static final String[] MODE_IDS = {"system", "light", "dark", "amoled"};
     public static final String[] MODE_LABELS_VI = {"Tự động", "Sáng", "Tối", "OLED"};
+
+    public static final String[] GBOARD_MODE_IDS = {"system", "light", "dark"};
+    public static final String[] GBOARD_MODE_LABELS_VI = {"Theo hệ thống", "Sáng", "Tối"};
 
     // Compatibility constants for BramsLightsUi spring preview accent lookup
     public static final int C_KEY_ACCENT = 0;
@@ -125,6 +130,10 @@ public final class BramsThemes {
     private static final int GBOARD_SILK_LIGHT_RES = 0x7f1408da;
     private static final int GBOARD_THEME_DARK_RES = 0x7f1408db;
     private static final int GBOARD_THEME_LIGHT_RES = 0x7f1408dc;
+    private static final int GBOARD_M3_DARK_RES = 0x7f1408df;
+    private static final int GBOARD_M3_LIGHT_RES = 0x7f1408e0;
+    private static final int GBOARD_MAT_DARK_RES = 0x7f1408e1;
+    private static final int GBOARD_MAT_LIGHT_RES = 0x7f1408e2;
 
     private static final int TAG_KEY_BINDING = 0x62720301;
     private static final int TAG_APPLIED_TXT_COL = 0x62720304;
@@ -174,6 +183,8 @@ public final class BramsThemes {
     private static volatile boolean sPasswordField = false;
     private static volatile String sAppearanceEngine = "brams";
     private static volatile boolean sLiquidSavedGlassOn = true;
+    private static volatile String sGboardThemeMode = "system";
+    private static volatile boolean sGboardDynamicColor = false;
     private static volatile WeakReference<View> sActiveInputViewRef;
     private static volatile String sLastEngineAppliedOnInputView = "";
     private static volatile int sEngineSwitchEpoch = 1;
@@ -344,7 +355,7 @@ public final class BramsThemes {
                 prefListener = new SharedPreferences.OnSharedPreferenceChangeListener() {
                     @Override
                     public void onSharedPreferenceChanged(SharedPreferences prefs, String key) {
-                        if (key == null || key.startsWith("brams_")) {
+                        if (key == null || key.startsWith("brams_") || key.startsWith("gbrams_")) {
                             reloadPrefs(app);
                             onAppearancePrefsChanged();
                             syncGboardInternalDarkIfNeeded(app);
@@ -398,6 +409,8 @@ public final class BramsThemes {
                 BramsCustomKeysUi.parseAppliedMap(sp.getString(BramsCustomKeysUi.PREF_CUSTOM_KEYS, "")));
         sAppearanceEngine = normalizeEngineId(sp.getString(PREF_APPEARANCE_ENGINE, "brams"));
         sLiquidSavedGlassOn = sp.getBoolean(PREF_LIQUID_SAVED_GLASS_ON, true);
+        sGboardThemeMode = normalizeGboardThemeMode(sp.getString(PREF_GBOARD_THEME_MODE, "system"));
+        sGboardDynamicColor = sp.getBoolean(PREF_GBOARD_DYNAMIC_COLOR, false);
     }
 
     private static int clamp(int v, int lo, int hi) {
@@ -413,7 +426,11 @@ public final class BramsThemes {
             liveIv = BramsHook.getLastInputView();
         }
         if (!shouldRunBramsRenderer(sAppearanceEngine)) {
-            LiquidBridge.onLightingPrefsChanged(liveIv);
+            if (shouldRunLiquidRenderer(sAppearanceEngine)) {
+                LiquidBridge.onLightingPrefsChanged(liveIv);
+            } else if (liveIv != null) {
+                liveIv.invalidate();
+            }
             return;
         }
         BramsCanvasView host = sLiveCanvas;
@@ -431,6 +448,11 @@ public final class BramsThemes {
         reloadPrefs(app);
         View liveIv = sActiveInputViewRef != null ? sActiveInputViewRef.get() : BramsHook.getLastInputView();
         LiquidBridge.syncMasterEngine(app, "liquid".equals(sAppearanceEngine), sLiquidSavedGlassOn, liveIv);
+        sLastKnownThemeSpec = null;
+        if ("gboard".equals(sAppearanceEngine) && liveIv != null) {
+            sLastEngineAppliedOnInputView = "";
+            ensureDetachedForStockGboard(liveIv);
+        }
         syncGboardInternalDarkIfNeeded(app);
         onAppearancePrefsChanged();
     }
@@ -945,11 +967,18 @@ public final class BramsThemes {
     }
 
     public static String normalizeEngineId(String raw) {
-        return "liquid".equals(raw) ? "liquid" : "brams";
+        if (raw == null) return "brams";
+        String low = raw.trim().toLowerCase(Locale.ROOT);
+        if ("liquid".equals(low)) return "liquid";
+        if ("gboard".equals(low)) return "gboard";
+        return "brams";
     }
 
     public static int engineIndexForId(String engineId) {
-        return "liquid".equals(normalizeEngineId(engineId)) ? 1 : 0;
+        String norm = normalizeEngineId(engineId);
+        if ("liquid".equals(norm)) return 1;
+        if ("gboard".equals(norm)) return 2;
+        return 0;
     }
 
     public static boolean shouldRunBramsRenderer(String engineId) {
@@ -960,6 +989,82 @@ public final class BramsThemes {
         return "liquid".equals(normalizeEngineId(engineId));
     }
 
+    public static boolean shouldRunGboardStockTheme(String engineId) {
+        return "gboard".equals(normalizeEngineId(engineId));
+    }
+
+    public static boolean isRgbAllowedForEngine(String engineId) {
+        return !shouldRunGboardStockTheme(engineId);
+    }
+
+    public static String normalizeGboardThemeMode(String raw) {
+        if (raw == null) return "system";
+        String low = raw.trim().toLowerCase(Locale.ROOT);
+        if ("light".equals(low)) return "light";
+        if ("dark".equals(low)) return "dark";
+        return "system";
+    }
+
+    public static int gboardModeIndexForId(String mode) {
+        String norm = normalizeGboardThemeMode(mode);
+        if ("light".equals(norm)) return 1;
+        if ("dark".equals(norm)) return 2;
+        return 0;
+    }
+
+    public static boolean resolveGboardStockDark(String gboardMode, boolean systemDark) {
+        String norm = normalizeGboardThemeMode(gboardMode);
+        if ("light".equals(norm)) return false;
+        if ("dark".equals(norm)) return true;
+        return systemDark;
+    }
+
+    public static String getGboardThemeMode(Context ctx) {
+        ensurePrefs(ctx);
+        return sGboardThemeMode;
+    }
+
+    public static void setGboardThemeMode(Context ctx, String mode) {
+        if (ctx == null) return;
+        ensurePrefs(ctx);
+        String norm = normalizeGboardThemeMode(mode);
+        sGboardThemeMode = norm;
+        SharedPreferences sp = BramsPrefs.get(ctx);
+        if (sp != null) {
+            sp.edit().putString(PREF_GBOARD_THEME_MODE, norm).apply();
+        }
+        sLastKnownThemeSpec = null;
+        syncGboardInternalDarkIfNeeded(ctx);
+        GBramsEnginePrefs.requestResetInputView();
+        View liveIv = sActiveInputViewRef != null ? sActiveInputViewRef.get() : BramsHook.getLastInputView();
+        if (liveIv != null) {
+            syncStockGboardNavigationBar(liveIv, isActiveBramsDark(ctx));
+            liveIv.invalidate();
+        }
+    }
+
+    public static boolean isGboardDynamicColor(Context ctx) {
+        ensurePrefs(ctx);
+        return sGboardDynamicColor;
+    }
+
+    public static void setGboardDynamicColor(Context ctx, boolean enabled) {
+        if (ctx == null) return;
+        ensurePrefs(ctx);
+        sGboardDynamicColor = enabled;
+        SharedPreferences sp = BramsPrefs.get(ctx);
+        if (sp != null) {
+            sp.edit().putBoolean(PREF_GBOARD_DYNAMIC_COLOR, enabled).apply();
+        }
+        sLastKnownThemeSpec = null;
+        syncGboardInternalDarkIfNeeded(ctx);
+        GBramsEnginePrefs.requestResetInputView();
+        View liveIv = sActiveInputViewRef != null ? sActiveInputViewRef.get() : BramsHook.getLastInputView();
+        if (liveIv != null) {
+            liveIv.invalidate();
+        }
+    }
+
     public static String getAppearanceEngine(Context ctx) {
         ensurePrefs(ctx);
         return sAppearanceEngine;
@@ -968,6 +1073,11 @@ public final class BramsThemes {
     public static boolean isLiquidEngine(Context ctx) {
         ensurePrefs(ctx);
         return shouldRunLiquidRenderer(sAppearanceEngine);
+    }
+
+    public static boolean isGboardEngine(Context ctx) {
+        ensurePrefs(ctx);
+        return shouldRunGboardStockTheme(sAppearanceEngine);
     }
 
     public static void setLiquidGlassToggleSaved(Context ctx, boolean checked) {
@@ -989,12 +1099,22 @@ public final class BramsThemes {
         }
         View liveIv = sActiveInputViewRef != null ? sActiveInputViewRef.get() : null;
         boolean liquid = shouldRunLiquidRenderer(norm);
+        boolean gboard = shouldRunGboardStockTheme(norm);
+        sLastKnownThemeSpec = null;
         if (liquid) {
             if (liveIv != null) {
                 sLastEngineAppliedOnInputView = "";
                 ensureDetachedForLiquid(liveIv);
             } else {
                 LiquidBridge.syncMasterEngine(ctx, true, sLiquidSavedGlassOn, null);
+            }
+        } else if (gboard) {
+            LiquidBridge.syncMasterEngine(ctx, false, sLiquidSavedGlassOn, liveIv);
+            LiquidBridge.releaseForceNight(ctx);
+            sLastAppliedSystemDark = null;
+            if (liveIv != null) {
+                sLastEngineAppliedOnInputView = "";
+                ensureDetachedForStockGboard(liveIv);
             }
         } else {
             LiquidBridge.syncMasterEngine(ctx, false, sLiquidSavedGlassOn, liveIv);
@@ -1006,6 +1126,9 @@ public final class BramsThemes {
             onAppearancePrefsChanged();
         }
         syncGboardInternalDarkIfNeeded(ctx);
+        if (gboard || !"gboard".equals(sLastEngineAppliedOnInputView)) {
+            GBramsEnginePrefs.requestResetInputView();
+        }
         if (liveIv != null) {
             liveIv.requestLayout();
             liveIv.invalidate();
@@ -1030,6 +1153,8 @@ public final class BramsThemes {
                             try {
                                 if (isLiquidEngine(inputView.getContext())) {
                                     ensureDetachedForLiquid(inputView);
+                                } else if (isGboardEngine(inputView.getContext())) {
+                                    ensureDetachedForStockGboard(inputView);
                                 }
                             } catch (Throwable ignore) {}
                         }
@@ -1047,6 +1172,8 @@ public final class BramsThemes {
                     }
                     if (v.getWindowVisibility() == View.VISIBLE && isLiquidEngine(v.getContext())) {
                         ensureDetachedForLiquid(v);
+                    } else if (v.getWindowVisibility() == View.VISIBLE && isGboardEngine(v.getContext())) {
+                        ensureDetachedForStockGboard(v);
                     }
                 } catch (Throwable ignore) {}
             }
@@ -1191,6 +1318,102 @@ public final class BramsThemes {
         sGen++;
     }
 
+    /**
+     * Restores 100% pure stock Gboard view tree & navigation bar when switching from Brams or Liquid -> Gboard.
+     * Strictly disables both Brams P1.a1 and LiquidGlass/RGB overlays.
+     */
+    public static void ensureDetachedForStockGboard(View inputView) {
+        if (inputView == null) return;
+        registerInputView(inputView);
+        Context ctx = inputView.getContext();
+        boolean firstSwitch = !"gboard".equals(sLastEngineAppliedOnInputView);
+        if (firstSwitch) {
+            sLastEngineAppliedOnInputView = "gboard";
+            sLastNavColor = 0;
+            onKeyTouchCancelAll(null);
+            if (sLiveCanvas != null) {
+                sLiveCanvas.pauseAndReleaseTransient();
+            }
+            LiquidBridge.syncMasterEngine(ctx, false, sLiquidSavedGlassOn, inputView);
+            LiquidBridge.releaseForceNight(ctx);
+            LiquidBridge.enforceOpaqueIfReady(inputView, false, false);
+            if (inputView instanceof ViewGroup) {
+                stripLiquidDrawablesInTree((ViewGroup) inputView, 0);
+                restoreTreeFromBrams((ViewGroup) inputView, 0);
+            }
+            View root = inputView.getRootView();
+            if (root instanceof ViewGroup && root != inputView) {
+                clearBramsNavBarFrame((ViewGroup) root, 0);
+            }
+        }
+        if (sEverRenderedBrams && inputView instanceof ViewGroup) {
+            View body = inputView.findViewById(ID_BODY_HOLDER);
+            if (body instanceof ViewGroup && hasBramsMutatedInSubtree(body, 0)) {
+                restoreTreeFromBrams((ViewGroup) body, 0);
+            }
+            View hdr = inputView.findViewById(ID_HEADER_HOLDER);
+            if (hdr instanceof ViewGroup && hasBramsMutatedInSubtree(hdr, 0)) {
+                restoreTreeFromBrams((ViewGroup) hdr, 0);
+            }
+            View topHdr = inputView.findViewById(ID_TOP_HEADER_HOLDER);
+            if (topHdr instanceof ViewGroup && hasBramsMutatedInSubtree(topHdr, 0)) {
+                restoreTreeFromBrams((ViewGroup) topHdr, 0);
+            }
+        }
+        syncStockGboardNavigationBar(inputView, isActiveBramsDark(ctx));
+    }
+
+    private static void clearBramsNavBarFrame(ViewGroup vg, int depth) {
+        if (depth > 5) return;
+        for (int i = 0, n = vg.getChildCount(); i < n; i++) {
+            View c = vg.getChildAt(i);
+            if (c == null) continue;
+            String cls = c.getClass().getName();
+            if (cls.endsWith("NavigationBarFrame")) {
+                if (c.getTag(TAG_APPLIED_BG_COL) != null && c.getBackground() instanceof ColorDrawable) {
+                    c.setBackground(null);
+                    c.setTag(TAG_APPLIED_BG_COL, null);
+                }
+                return;
+            }
+            if (c instanceof ViewGroup && !cls.endsWith(".InputView")) {
+                clearBramsNavBarFrame((ViewGroup) c, depth + 1);
+            }
+        }
+    }
+
+    private static void syncStockGboardNavigationBar(View inputView, boolean dark) {
+        try {
+            int navCol = dark ? 0xFF1B1B1F : 0xFFECEEF4;
+            Window win = BramsPrefs.findImeWindow(inputView);
+            if (win != null) {
+                View root = inputView.getRootView();
+                View prevRoot = sLastNavRootRef != null ? sLastNavRootRef.get() : null;
+                boolean winMismatch = (Build.VERSION.SDK_INT >= 21) && (win.getNavigationBarColor() != navCol);
+                if (navCol == sLastNavColor && root == prevRoot && !winMismatch) return;
+                win.setNavigationBarColor(navCol);
+                if (Build.VERSION.SDK_INT >= 29) {
+                    win.setNavigationBarContrastEnforced(false);
+                }
+                if (Build.VERSION.SDK_INT >= 28) {
+                    win.setNavigationBarDividerColor(0);
+                }
+                View decor = win.getDecorView();
+                if (decor != null && Build.VERSION.SDK_INT >= 26) {
+                    int vis = decor.getSystemUiVisibility();
+                    if (!dark) {
+                        vis |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+                    } else {
+                        vis &= ~View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+                    }
+                    decor.setSystemUiVisibility(vis);
+                }
+                sLastNavColor = navCol;
+                sLastNavRootRef = root != null ? new WeakReference<View>(root) : null;
+            }
+        } catch (Throwable ignore) {}
+    }
+
     private static void restoreTreeFromBrams(ViewGroup vg, int depth) {
         if (depth > 12) return;
         vg.setTag(TAG_BRAMS_MUTATED, null);
@@ -1274,7 +1497,7 @@ public final class BramsThemes {
         SharedPreferences sp = BramsPrefs.get(ctx);
         if (sp != null) sp.edit().putBoolean(PREF_SYSTEM_FONT, useSysFont).apply();
         onAppearancePrefsChanged();
-        if (!shouldRunBramsRenderer(sAppearanceEngine)) {
+        if (shouldRunLiquidRenderer(sAppearanceEngine)) {
             View liveIv = sActiveInputViewRef != null ? sActiveInputViewRef.get() : BramsHook.getLastInputView();
             if (liveIv != null) {
                 LiquidBridge.restyleSubtree(liveIv, liveIv);
@@ -1368,9 +1591,23 @@ public final class BramsThemes {
         return dark ? GBOARD_THEME_DARK_RES : GBOARD_THEME_LIGHT_RES;
     }
 
+    public static int gboardThemeResForStock(boolean dark, int sdkInt, boolean dynamicColor) {
+        if (sdkInt >= 31) {
+            if (dynamicColor) {
+                return dark ? GBOARD_SILK_DARK_RES : GBOARD_SILK_LIGHT_RES;
+            }
+            return dark ? GBOARD_M3_DARK_RES : GBOARD_M3_LIGHT_RES;
+        }
+        return dark ? GBOARD_MAT_DARK_RES : GBOARD_MAT_LIGHT_RES;
+    }
+
     public static int gboardThemeResForEngine(String engineId, boolean dark) {
-        if ("liquid".equals(normalizeEngineId(engineId))) {
+        String norm = normalizeEngineId(engineId);
+        if ("liquid".equals(norm)) {
             return dark ? GBOARD_SILK_DARK_RES : GBOARD_SILK_LIGHT_RES;
+        }
+        if ("gboard".equals(norm)) {
+            return gboardThemeResForStock(dark, Build.VERSION.SDK_INT, sGboardDynamicColor);
         }
         return gboardBareThemeResForDark(dark);
     }
@@ -1454,9 +1691,16 @@ public final class BramsThemes {
 
     public static boolean shouldRefreshForSystemUiMode(
             String engineId, String themeMode, Boolean prevSysDark, boolean newSysDark) {
-        if (!shouldRunBramsRenderer(engineId)) return false;
-        if (modeToInt(themeMode) != 0) return false;
-        return prevSysDark == null || prevSysDark.booleanValue() != newSysDark;
+        String norm = normalizeEngineId(engineId);
+        if ("brams".equals(norm)) {
+            if (modeToInt(themeMode) != 0) return false;
+            return prevSysDark == null || prevSysDark.booleanValue() != newSysDark;
+        }
+        if ("gboard".equals(norm)) {
+            if (!"system".equals(normalizeGboardThemeMode(themeMode))) return false;
+            return prevSysDark == null || prevSysDark.booleanValue() != newSysDark;
+        }
+        return false;
     }
 
     public static boolean isSystemDarkLive(Context ctx) {
@@ -1498,7 +1742,7 @@ public final class BramsThemes {
         sCachedLiveSysDark = null;
         if (ctx == null) return;
         ensurePrefs(ctx);
-        if (shouldRunBramsRenderer(sAppearanceEngine)) {
+        if (!shouldRunLiquidRenderer(sAppearanceEngine)) {
             LiquidBridge.releaseForceNight(ctx);
         }
         if (cfg != null) {
@@ -1509,12 +1753,20 @@ public final class BramsThemes {
         }
         BramsResContext.syncConfigurationIfNeeded(ctx, cfg);
         boolean nowSysDark = isSystemDarkLive(ctx);
-        if (shouldRefreshForSystemUiMode(sAppearanceEngine, sThemeMode, sLastAppliedSystemDark, nowSysDark)) {
+        String activeMode = shouldRunGboardStockTheme(sAppearanceEngine) ? sGboardThemeMode : sThemeMode;
+        if (shouldRefreshForSystemUiMode(sAppearanceEngine, activeMode, sLastAppliedSystemDark, nowSysDark)) {
             sLastAppliedSystemDark = Boolean.valueOf(nowSysDark);
             onAppearancePrefsChanged();
+            sLastKnownThemeSpec = null;
             syncGboardInternalDarkIfNeeded(ctx);
+            if (shouldRunGboardStockTheme(sAppearanceEngine)) {
+                GBramsEnginePrefs.requestResetInputView();
+            }
             View liveIv = sActiveInputViewRef != null ? sActiveInputViewRef.get() : null;
             if (liveIv != null) {
+                if (shouldRunGboardStockTheme(sAppearanceEngine)) {
+                    syncStockGboardNavigationBar(liveIv, nowSysDark);
+                }
                 liveIv.invalidate();
             }
         }
@@ -1802,6 +2054,11 @@ public final class BramsThemes {
                 sLastKnownDark = Boolean.valueOf(dark);
                 return dark;
             }
+            if (isGboardEngine(context)) {
+                boolean dark = resolveGboardStockDark(sGboardThemeMode, isSystemDarkLive(context));
+                sLastKnownDark = Boolean.valueOf(dark);
+                return dark;
+            }
             q0 pal = getActiveBramsPalette(context);
             boolean dark = pal != null && pal.a;
             sLastKnownDark = Boolean.valueOf(dark);
@@ -1841,6 +2098,8 @@ public final class BramsThemes {
             boolean nowDark;
             if (isLiquidEngine(ctx)) {
                 nowDark = LiquidBridge.isDark(ctx);
+            } else if (isGboardEngine(ctx)) {
+                nowDark = resolveGboardStockDark(sGboardThemeMode, isSystemDarkLive(ctx));
             } else {
                 q0 pal = getActiveBramsPalette(ctx);
                 if (pal == null) return;
@@ -1853,6 +2112,7 @@ public final class BramsThemes {
                 return;
             }
             sLastKnownThemeSpec = validThemeSpec;
+            GBramsEnginePrefs.putString(ctx, prefKey, validThemeSpec);
             SharedPreferences defSp = PreferenceManager.getDefaultSharedPreferences(ctx);
             if (defSp != null && !validThemeSpec.equals(defSp.getString(prefKey, null))) {
                 defSp.edit().putString(prefKey, validThemeSpec).apply();

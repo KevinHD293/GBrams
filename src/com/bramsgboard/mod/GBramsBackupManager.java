@@ -38,6 +38,7 @@ public final class GBramsBackupManager {
     public static final String STORE_ENGINE = "gboard_engine";
     public static final String STORE_PATCHES = "gboard_patches";
     public static final String STORE_SHORTCUTS = "gboard_shortcuts";
+    public static final String STORE_HABITS = "smart_habits";
 
     private static final String[] ENGINE_BOOL_KEYS = {
         GBramsEnginePrefs.KEY_NUMBER_ROW,
@@ -59,6 +60,7 @@ public final class GBramsBackupManager {
         GBramsEnginePrefs.KEY_KEY_POPUP,
         GBramsEnginePrefs.KEY_SHOW_LAUNCHER_ICON,
         GBramsEnginePrefs.KEY_SYSTEM_FONT,
+        GBramsEnginePrefs.KEY_KEY_BORDER,
         GBramsEnginePrefs.KEY_GBOARD_SOUND
     };
 
@@ -82,6 +84,7 @@ public final class GBramsBackupManager {
         false, // KEY_KEY_POPUP
         true,  // KEY_SHOW_LAUNCHER_ICON
         false, // KEY_SYSTEM_FONT
+        true,  // KEY_KEY_BORDER
         true   // KEY_GBOARD_SOUND
     };
 
@@ -135,8 +138,14 @@ public final class GBramsBackupManager {
         if (ctx == null) throw new IllegalArgumentException("Context required");
         Map<String, Map<String, Object>> stores = new LinkedHashMap<String, Map<String, Object>>();
 
+        // Flush any buffered/dirty learned habit data & counters into BramsPrefs + smart_ime/ before snapshotting!
+        Map<String, Object> habitsSnap = GBramsSmartEngine.exportHabitStore(ctx);
+
         SharedPreferences bramsSp = BramsPrefs.get(ctx);
         stores.put(STORE_BRAMS, snapshotSharedPrefs(bramsSp));
+        if (habitsSnap != null && !habitsSnap.isEmpty()) {
+            stores.put(STORE_HABITS, habitsSnap);
+        }
 
         SharedPreferences liqSp = null;
         try {
@@ -552,6 +561,15 @@ public final class GBramsBackupManager {
                 appliedStores++;
                 appliedEntries += shortcutsMap.size();
             } catch (Throwable ignore) {}
+        }
+
+        // Restore learned habit dictionaries (VI/EN format-402 history + user blacklist + sentence counters)
+        Map<String, Object> habitsMap = parsed.stores.get(STORE_HABITS);
+        if (habitsMap != null && !habitsMap.isEmpty()) {
+            if (GBramsSmartEngine.restoreHabitStore(ctx, habitsMap)) {
+                appliedStores++;
+                appliedEntries += habitsMap.size();
+            }
         }
 
         // Reload 100% of in-memory caches immediately without requiring process restart

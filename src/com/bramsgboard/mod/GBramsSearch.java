@@ -236,16 +236,41 @@ public final class GBramsSearch {
 
         list.add(new SearchItem(
                 "engine", AppleHigUi.IOS_BLUE, AppleHigUi.ICON_PALETTE,
-                "Chế độ giao diện Brams 3D / Liquid",
+                "Chế độ giao diện Brams / Liquid / Gboard",
                 "Giao diện › Bộ dựng hình bàn phím",
-                "appearance engine brams 3d mechanical liquidgboard kinh long trong suot blur",
+                "appearance engine brams 3d mechanical liquidgboard kinh long trong suot blur gboard goc stock",
                 null,
                 new ValueProvider() {
                     @Override public String currentValue(Context c) {
-                        return (c != null && BramsThemes.isLiquidEngine(c)) ? "Liquid" : "Brams";
+                        if (c == null) return "Brams";
+                        if (BramsThemes.isLiquidEngine(c)) return "Liquid";
+                        if (BramsThemes.isGboardEngine(c)) return "Gboard";
+                        return "Brams";
                     }
                 },
                 toTab0));
+
+        list.add(new SearchItem(
+                "gboard_stock_theme", AppleHigUi.IOS_GREEN, AppleHigUi.ICON_KEYBOARD,
+                "Giao diện Gboard gốc (Sáng / Tối)",
+                "Giao diện › Chế độ Gboard",
+                "giao dien gboard goc stock theme material 3 sang toi theo he thong vien phim khong rgb",
+                null,
+                new ValueProvider() {
+                    @Override public String currentValue(Context c) {
+                        if (c == null) return "Theo hệ thống";
+                        int idx = BramsThemes.gboardModeIndexForId(BramsThemes.getGboardThemeMode(c));
+                        return BramsThemes.GBOARD_MODE_LABELS_VI[idx];
+                    }
+                },
+                new NavAction() {
+                    @Override public void open(BramsSettingsActivity act) {
+                        if (!BramsThemes.isGboardEngine(act)) {
+                            BramsThemes.setAppearanceEngine(act, "gboard");
+                        }
+                        act.exitSearchAndSwitchTab(0);
+                    }
+                }));
 
         list.add(new SearchItem(
                 "theme_mode", AppleHigUi.IOS_ORANGE, AppleHigUi.ICON_SUN,
@@ -306,7 +331,7 @@ public final class GBramsSearch {
                 null,
                 new NavAction() {
                     @Override public void open(BramsSettingsActivity act) {
-                        if (BramsThemes.isLiquidEngine(act)) {
+                        if (BramsThemes.isLiquidEngine(act) || BramsThemes.isGboardEngine(act)) {
                             act.exitSearchAndSwitchTab(0);
                         } else {
                             act.exitSearchAndOpenFrameTypography();
@@ -899,9 +924,9 @@ public final class GBramsSearch {
 
         list.add(new SearchItem(
                 "backup_export", AppleHigUi.IOS_BLUE, AppleHigUi.ICON_CLOUD_DOWNLOAD,
-                "Sao lưu cài đặt ra tệp (.json)",
+                "Sao lưu cài đặt & thói quen (.json)",
                 "Bàn phím › Sao lưu & Khôi phục cài đặt",
-                "sao luu cai dat xuat tep backup export json luu cau hinh chu de",
+                "sao luu cai dat du lieu hoc thoi quen xuat tep backup export json luu cau hinh chu de",
                 null, null,
                 new NavAction() {
                     @Override public void open(BramsSettingsActivity act) {
@@ -912,9 +937,9 @@ public final class GBramsSearch {
 
         list.add(new SearchItem(
                 "backup_restore", AppleHigUi.IOS_GREEN, AppleHigUi.ICON_SPARKLE,
-                "Khôi phục cài đặt từ tệp (.json)",
+                "Khôi phục cài đặt & thói quen (.json)",
                 "Bàn phím › Sao lưu & Khôi phục cài đặt",
-                "khoi phuc cai dat nhap tep restore import json nap cau hinh",
+                "khoi phuc cai dat du lieu hoc thoi quen nhap tep restore import json nap cau hinh",
                 null, null,
                 new NavAction() {
                     @Override public void open(BramsSettingsActivity act) {

@@ -705,6 +705,11 @@ public final class GBramsUpdater {
 
     public static void installApk(final Activity act, final File apkFile, final String fallbackUrl) {
         if (apkFile == null || !apkFile.isFile()) return;
+        if (act != null) {
+            try {
+                GBramsSmartEngine.flushLearnedHabitsNow(act);
+            } catch (Throwable ignore) {}
+        }
         sPendingFallbackUrl = fallbackUrl;
         boolean actNull = act == null;
         boolean finishing = !actNull && act.isFinishing();
@@ -764,6 +769,9 @@ public final class GBramsUpdater {
         Thread t = new Thread(new Runnable() {
             @Override
             public void run() {
+                try {
+                    GBramsSmartEngine.flushLearnedHabitsNow(appCtx);
+                } catch (Throwable ignore) {}
                 PackageInstaller installer = appCtx.getPackageManager().getPackageInstaller();
                 PackageInstaller.SessionParams params =
                         new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);

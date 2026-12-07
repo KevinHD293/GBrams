@@ -1,3 +1,13 @@
+## 1.2.4
+- **Triệt tiêu hoàn toàn hiệu ứng dạng sóng sau khi bấm phím cách**:
+  - Khắc phục nguyên nhân gốc khiến vệt sóng gõ lướt (`GestureOverlayView`) vẫn xuất hiện ngay sau khi nhấn phím cách (khi bộ đệm từ vừa chốt xong và cờ `min_tap_gesture_interval` mặc định bằng `0`), đồng thời khoá phiên chạm đa ngón / chạm phím cách từ `AbstractGestureMotionEventHandler` đến lớp vẽ `GestureOverlayView.onDraw` (xoá trắng tức thì bộ đệm `ALPHA_8` `1000ms` và bỏ gợn sóng trên phím cách ở chế độ Liquid), vẫn giữ nguyên gõ lướt đơn ngón bình thường trên vùng phím chữ.
+- **Bổ sung giao diện Gboard gốc (`Brams` · `Liquid` · `Gboard`) không RGB**:
+  - Thêm chế độ giao diện **Gboard** nguyên bản (Material 3 / Silk) bên cạnh **Brams** và **Liquid** ngay trên thanh chọn đầu tab **Giao diện**, hỗ trợ đầy đủ **Theo hệ thống**, **Sáng**, **Tối** thủ công, tuỳ chọn **Viền phím**, **Màu linh hoạt theo hệ thống (Android 12+)** và **Phông chữ hệ thống**.
+  - Tắt và khoá hoàn toàn hiệu ứng đèn nền **RGB** khi đang sử dụng giao diện **Gboard** gốc theo đúng thiết kế nguyên bản.
+- **Sao lưu & Khôi phục dữ liệu học thói quen + Bảo toàn 100% khi cập nhật trực tiếp từ GitHub**:
+  - Bổ sung kho `smart_habits` vào tệp Sao lưu & Khôi phục (`.json`), xuất và nạp nguyên vẹn từ điển thói quen cá nhân Tiếng Việt & Tiếng Anh (`UserHistoryDictionary.vi.dict`, `UserHistoryDictionary.en.dict`), danh sách từ loại trừ (`user_blacklist.bin`) và bộ đếm câu đã phân tích với kiểm tra định dạng an toàn `format 402` (vẫn tương thích ngược 100% với tệp sao lưu cũ).
+  - Bổ sung cơ chế ghi đồng bộ nguyên tử (`.tmp` + bản dự phòng `.bak`) ngay khi ẩn bàn phím, tạm dừng Cài đặt và ngay trước khi `GBramsUpdater` cài bản cập nhật mới tải trực tiếp từ GitHub để không mất bất kỳ từ vựng hay ngữ cảnh nào đang học trong RAM.
+
 ## 1.2.3
 - **Sửa triệt để cài đặt Phông chữ hệ thống trên cả hai giao diện Brams 3D và Liquid**:
   - Trích xuất trực tiếp phông chữ thương hiệu `Google Sans Flex` đóng gói sẵn và đồng bộ đủ 3 độ đậm (`400`, `500`, `600`) vào toàn bộ trường vẽ ký tự nắp phím của nhân **Brams 3D** (`e3`, `f3`, `g3`, `i3`), thanh gợi ý từ, thanh công cụ và toàn bộ nắp phím / khung xem trước của **Liquid**, giúp chuyển đổi tức thì giữa phông chữ `Google Sans Flex` và phông chữ mặc định của hệ thống.

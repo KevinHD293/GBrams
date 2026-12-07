@@ -8,6 +8,7 @@ import android.graphics.Canvas;
 import android.graphics.drawable.Drawable;
 import android.inputmethodservice.InputMethodService;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.text.Spannable;
 import android.text.SpannableString;
 import android.text.Spanned;
@@ -42,8 +43,62 @@ public final class BramsHook {
     private static int sTouchRingHead;
     private static volatile Runnable sComposingFinisher;
     private static volatile Runnable sComposingCommitOnlyFinisher;
+    private static volatile int sActivePointerCount;
+    private static volatile int sSpacePointerMask;
+    private static volatile boolean sSpaceTouchedInSession;
+    private static volatile long sLastSpaceEventUptimeMs = -1L;
+    private static volatile long sLastTapCommitUptimeMs = -1L;
 
     private BramsHook() {}
+
+    public static long safeUptimeMillis() {
+        try {
+            return SystemClock.uptimeMillis();
+        } catch (UnsatisfiedLinkError e) {
+            return System.nanoTime() / 1000000L;
+        }
+    }
+
+    public static void noteSpaceKeyEvent() {
+        sLastSpaceEventUptimeMs = safeUptimeMillis();
+        if (sActivePointerCount > 0) {
+            sSpaceTouchedInSession = true;
+        }
+    }
+
+    public static void noteTapKeyCommitted() {
+        sLastTapCommitUptimeMs = safeUptimeMillis();
+    }
+
+    public static int getActivePointerCount() {
+        return sActivePointerCount;
+    }
+
+    public static boolean isAnyPointerOnSpace() {
+        return sSpacePointerMask != 0;
+    }
+
+    public static boolean isSpaceTouchedInCurrentSession() {
+        return sSpaceTouchedInSession;
+    }
+
+    public static long millisSinceLastSpaceEvent(long nowUptimeMs) {
+        long ts = sLastSpaceEventUptimeMs;
+        return ts < 0L ? -1L : Math.max(0L, nowUptimeMs - ts);
+    }
+
+    public static long millisSinceLastTapCommit(long nowUptimeMs) {
+        long ts = sLastTapCommitUptimeMs;
+        return ts < 0L ? -1L : Math.max(0L, nowUptimeMs - ts);
+    }
+
+    public static void resetSpaceWaveStateForTest() {
+        sActivePointerCount = 0;
+        sSpacePointerMask = 0;
+        sSpaceTouchedInSession = false;
+        sLastSpaceEventUptimeMs = -1L;
+        sLastTapCommitUptimeMs = -1L;
+    }
 
     public static int getLastTouchX() {
         return sLastTouchX;
@@ -190,8 +245,11 @@ public final class BramsHook {
                 sLastInputViewRef = new WeakReference<View>(inputView);
             }
             BramsThemes.registerInputView(inputView);
-            if (BramsThemes.isLiquidEngine(inputView.getContext())) {
+            Context ctx = inputView.getContext();
+            if (BramsThemes.isLiquidEngine(ctx)) {
                 BramsThemes.ensureDetachedForLiquid(inputView);
+            } else if (BramsThemes.isGboardEngine(ctx)) {
+                BramsThemes.ensureDetachedForStockGboard(inputView);
             }
         } catch (Throwable ignore) {}
     }
@@ -203,8 +261,13 @@ public final class BramsHook {
             if (sLastInputViewRef == null || sLastInputViewRef.get() != inputView) {
                 sLastInputViewRef = new WeakReference<View>(inputView);
             }
-            if (BramsThemes.isLiquidEngine(inputView.getContext())) {
+            Context ctx = inputView.getContext();
+            if (BramsThemes.isLiquidEngine(ctx)) {
                 BramsThemes.ensureDetachedForLiquid(inputView);
+                return;
+            }
+            if (BramsThemes.isGboardEngine(ctx)) {
+                BramsThemes.ensureDetachedForStockGboard(inputView);
                 return;
             }
             BramsThemes.ensureDetachedFromLiquid(inputView);
@@ -223,7 +286,9 @@ public final class BramsHook {
     public static void onInputViewDispatchDrawPost(View inputView, Canvas canvas) {
         if (inputView == null || canvas == null) return;
         try {
-            if (BramsThemes.isLiquidEngine(inputView.getContext())) {
+            Context ctx = inputView.getContext();
+            if (BramsThemes.isLiquidEngine(ctx)
+                    && BramsThemes.isRgbAllowedForEngine(BramsThemes.getAppearanceEngine(ctx))) {
                 LiquidBridge.renderLiquidLightingPost(inputView, canvas);
             }
         } catch (Throwable ignore) {}
@@ -240,6 +305,7 @@ public final class BramsHook {
         try {
             Context ctx = inputView.getContext();
             boolean liquid = BramsThemes.isLiquidEngine(ctx);
+            boolean gboardStock = !liquid && BramsThemes.isGboardEngine(ctx);
             if (BramsSpacebarController.isDispatchingDownstreamCancel()) {
                 if (liquid) {
                     Haptics.touchConsume(inputView, ev);
@@ -253,26 +319,41 @@ public final class BramsHook {
                 int pid = ev.getPointerId(idx);
                 float x = ev.getX(idx);
                 float y = ev.getY(idx);
+                int ptrCount = ev.getPointerCount();
+                sActivePointerCount = ptrCount;
+                if (action == MotionEvent.ACTION_DOWN) {
+                    sSpacePointerMask = 0;
+                    sSpaceTouchedInSession = false;
+                } else if (ptrCount > 1) {
+                    sSpaceTouchedInSession = true;
+                }
                 if (sLastInputViewRef == null || sLastInputViewRef.get() != inputView) {
                     sLastInputViewRef = new WeakReference<View>(inputView);
                 }
                 View key = BramsPrefs.findSoftKeyAt(inputView, x, y);
                 recordTouchSample(extractKeyCharQuick(key), Math.round(x), Math.round(y));
                 if (key != null) {
+                    String downKind = BramsPrefs.classifyKeyKind(key);
+                    if ("space".equals(downKind)) {
+                        if (pid >= 0 && pid < 31) {
+                            sSpacePointerMask |= (1 << pid);
+                        }
+                        sSpaceTouchedInSession = true;
+                        sLastSpaceEventUptimeMs = safeUptimeMillis();
+                    }
                     BramsSound.onPointerDown(ctx, pid, key);
-                    if (!liquid) {
-                        BramsThemes.onKeyTouchDown(inputView, pid, key);
-                    } else {
+                    if (liquid) {
                         LiquidBridge.onLiquidTouchDown(inputView, pid, key, x, y);
+                    } else if (!gboardStock) {
+                        BramsThemes.onKeyTouchDown(inputView, pid, key);
                     }
                     if (action == MotionEvent.ACTION_DOWN
-                            && ev.getPointerCount() == 1
+                            && ptrCount == 1
                             && !BramsPrefs.inHeader(key)
                             && !BramsPrefs.isCandidate(key)) {
-                        String kind = BramsPrefs.classifyKeyKind(key);
-                        if ("space".equals(kind)) {
+                        if ("space".equals(downKind)) {
                             BramsSpacebarController.onSpacePointerDown(inputView, ev.getDownTime(), pid, x, y);
-                        } else if (isBottomRowReclutchKey(inputView, key, y, kind)) {
+                        } else if (isBottomRowReclutchKey(inputView, key, y, downKind)) {
                             if (!BramsSpacebarController.onReclutchKeyPointerDown(
                                     inputView, ev.getDownTime(), pid, x, y)) {
                                 BramsSpacebarController.onNonSpacePointerDown();
@@ -285,18 +366,43 @@ public final class BramsHook {
                     }
                 }
             } else if (action == MotionEvent.ACTION_MOVE) {
-                boolean spaceConsumed = BramsSpacebarController.onTouchMove(inputView, ev, liquid);
-                if (!liquid) {
-                    int count = ev.getPointerCount();
-                    for (int i = 0; i < count; i++) {
-                        int pid = ev.getPointerId(i);
-                        BramsThemes.onKeyTouchMove(inputView, pid, ev.getX(i), ev.getY(i));
+                int count = ev.getPointerCount();
+                sActivePointerCount = count;
+                if (count > 0) {
+                    sLastTouchX = Math.round(ev.getX(0));
+                    sLastTouchY = Math.round(ev.getY(0));
+                }
+                if (count > 1) {
+                    sSpaceTouchedInSession = true;
+                }
+                for (int i = 0; i < count; i++) {
+                    int pid = ev.getPointerId(i);
+                    float px = ev.getX(i);
+                    float py = ev.getY(i);
+                    if (pid >= 0 && pid < 31 && (sSpacePointerMask & (1 << pid)) != 0) {
+                        sSpaceTouchedInSession = true;
+                        sLastSpaceEventUptimeMs = safeUptimeMillis();
+                    } else {
+                        View mk = BramsPrefs.findSoftKeyAt(inputView, px, py);
+                        if (mk != null && "space".equals(BramsPrefs.classifyKeyKind(mk))) {
+                            if (pid >= 0 && pid < 31) {
+                                sSpacePointerMask |= (1 << pid);
+                            }
+                            sSpaceTouchedInSession = true;
+                            sLastSpaceEventUptimeMs = safeUptimeMillis();
+                        }
                     }
-                } else {
-                    int count = ev.getPointerCount();
+                }
+                boolean spaceConsumed = BramsSpacebarController.onTouchMove(inputView, ev, liquid);
+                if (liquid) {
                     for (int i = 0; i < count; i++) {
                         int pid = ev.getPointerId(i);
                         LiquidBridge.onLiquidTouchMove(inputView, pid, ev.getX(i), ev.getY(i));
+                    }
+                } else if (!gboardStock) {
+                    for (int i = 0; i < count; i++) {
+                        int pid = ev.getPointerId(i);
+                        BramsThemes.onKeyTouchMove(inputView, pid, ev.getX(i), ev.getY(i));
                     }
                 }
                 if (spaceConsumed) {
@@ -305,23 +411,40 @@ public final class BramsHook {
             } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP) {
                 int idx = ev.getActionIndex();
                 int pid = ev.getPointerId(idx);
+                if (pid >= 0 && pid < 31 && (sSpacePointerMask & (1 << pid)) != 0) {
+                    sLastSpaceEventUptimeMs = safeUptimeMillis();
+                    sSpacePointerMask &= ~(1 << pid);
+                }
+                if (action == MotionEvent.ACTION_UP || ev.getPointerCount() <= 1) {
+                    if (sSpaceTouchedInSession) {
+                        sLastSpaceEventUptimeMs = safeUptimeMillis();
+                    }
+                    sActivePointerCount = 0;
+                    sSpacePointerMask = 0;
+                    sSpaceTouchedInSession = false;
+                } else {
+                    sActivePointerCount = Math.max(0, ev.getPointerCount() - 1);
+                }
                 boolean spaceConsumed = BramsSpacebarController.onPointerUp(inputView, pid, ev.getX(idx), liquid);
                 BramsSound.onPointerUp(pid);
-                if (!liquid) {
-                    BramsThemes.onKeyTouchUp(inputView, pid);
-                } else {
+                if (liquid) {
                     LiquidBridge.onLiquidTouchUp(inputView, pid);
+                } else if (!gboardStock) {
+                    BramsThemes.onKeyTouchUp(inputView, pid);
                 }
                 if (spaceConsumed) {
                     return true;
                 }
             } else if (action == MotionEvent.ACTION_CANCEL) {
+                sActivePointerCount = 0;
+                sSpacePointerMask = 0;
+                sSpaceTouchedInSession = false;
                 BramsSpacebarController.cancelAll(inputView);
                 BramsSound.onAllPointersCancel();
-                if (!liquid) {
-                    BramsThemes.onKeyTouchCancelAll(inputView);
-                } else {
+                if (liquid) {
                     LiquidBridge.onLiquidTouchCancelAll(inputView);
+                } else if (!gboardStock) {
+                    BramsThemes.onKeyTouchCancelAll(inputView);
                 }
             }
 
@@ -342,6 +465,11 @@ public final class BramsHook {
                 BramsThemes.restoreViewIfBramsMutated(softKeyView);
                 if (!LiquidBridge.hasInputViewAncestor(softKeyView)) {
                     Glass.key(softKeyView);
+                }
+            } else if (BramsThemes.isGboardEngine(ctx)) {
+                BramsThemes.restoreViewIfBramsMutated(softKeyView);
+                if (LiquidBridge.isLiquidOwnedDrawable(softKeyView.getBackground())) {
+                    softKeyView.setBackground(null);
                 }
             }
             if (BramsPrefs.inHeader(softKeyView) || BramsPrefs.isCandidate(softKeyView)) {
@@ -370,7 +498,7 @@ public final class BramsHook {
         if (softKeyView == null) return;
         try {
             Context ctx = softKeyView.getContext();
-            if (BramsThemes.isLiquidEngine(ctx)) {
+            if (BramsThemes.isLiquidEngine(ctx) || BramsThemes.isGboardEngine(ctx)) {
                 BramsThemes.restoreViewIfBramsMutated(softKeyView);
             }
             if (BramsPrefs.inHeader(softKeyView) || BramsPrefs.isCandidate(softKeyView)) {
@@ -391,6 +519,11 @@ public final class BramsHook {
             if (BramsThemes.isLiquidEngine(ctx)) {
                 BramsThemes.restoreViewIfBramsMutated(softKeyView);
                 LiquidBridge.onLiquidSoftKeyBound(softKeyView);
+            } else if (BramsThemes.isGboardEngine(ctx)) {
+                BramsThemes.restoreViewIfBramsMutated(softKeyView);
+                if (LiquidBridge.isLiquidOwnedDrawable(softKeyView.getBackground())) {
+                    softKeyView.setBackground(null);
+                }
             } else {
                 BramsThemes.onSoftKeyBind(softKeyView);
             }
@@ -473,9 +606,13 @@ public final class BramsHook {
     /** GoogleInputMethodService.onWindowHidden() hook for stopping animations, entrance audio & trackpad state. */
     public static void onImeWindowHidden(Context ctx) {
         try {
+            sActivePointerCount = 0;
+            sSpacePointerMask = 0;
+            sSpaceTouchedInSession = false;
             BramsSpacebarController.cancelAll(null);
             BramsThemes.onKeyboardWindowHidden(ctx);
             BramsSound.onKeyboardDeactivate();
+            GBramsSmartEngine.flushPendingHistoryAsync();
             GBramsPowerController.onImeWindowHidden(ctx);
         } catch (Throwable ignore) {}
     }
@@ -606,6 +743,16 @@ public final class BramsHook {
         } catch (Throwable ignore) {
             return false;
         }
+    }
+
+    /** rmu.D(Context, boolean): returns non-zero stock Gboard theme string resource ID when "gboard" engine is selected. */
+    public static int resolveStockGboardThemeRes(Context ctx) {
+        try {
+            if (BramsThemes.isGboardEngine(ctx)) {
+                return BramsThemes.gboardThemeResForEngine("gboard", BramsThemes.isActiveBramsDark(ctx));
+            }
+        } catch (Throwable ignore) {}
+        return 0;
     }
 
     /** Pure route classifier for Gboard's SettingsActivity (100% Unified Apple HIG UI — zero SUBPAGE leaks). */

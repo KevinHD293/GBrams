@@ -1349,6 +1349,15 @@ public final class GBramsSmartEngine {
         invalidateTextShortcutsCache();
         resetComposingState();
         if (ctx != null) {
+            Context storageCtx = resolveStorageContext(ctx);
+            SharedPreferences sp = BramsPrefs.get(storageCtx);
+            if (sp != null) {
+                synchronized (ENGINE_LOCK) {
+                    sWrongSpecialCount = sp.getInt(PREF_WRONG_SPECIAL_COUNT, sWrongSpecialCount);
+                    sNormalSentenceCount = sp.getInt(PREF_NORMAL_SENTENCE_COUNT, sNormalSentenceCount);
+                    sNonAccentSentenceCount = sp.getInt(PREF_NON_ACCENT_SENTENCE_COUNT, sNonAccentSentenceCount);
+                }
+            }
             getAutoCorrectMode(ctx);
             isSmartSpellCheckEnabled(ctx);
             isHabitLearningEnabled(ctx);
@@ -1916,6 +1925,88 @@ public final class GBramsSmartEngine {
         }
     }
 
+    private static void copyFileAtomic(File src, File dst) {
+        if (src == null || dst == null || !src.isFile()) return;
+        File tmp = new File(dst.getParentFile(), dst.getName() + ".cpy");
+        java.io.FileInputStream in = null;
+        FileOutputStream out = null;
+        try {
+            in = new java.io.FileInputStream(src);
+            out = new FileOutputStream(tmp);
+            byte[] buf = new byte[16384];
+            int r;
+            while ((r = in.read(buf)) > 0) {
+                out.write(buf, 0, r);
+            }
+            out.getFD().sync();
+            out.close();
+            out = null;
+            in.close();
+            in = null;
+            if (dst.exists()) {
+                dst.delete();
+            }
+            if (!tmp.renameTo(dst)) {
+                tmp.delete();
+            }
+        } catch (Throwable ignore) {
+            tmp.delete();
+        } finally {
+            try { if (out != null) out.close(); } catch (Throwable ignore) {}
+            try { if (in != null) in.close(); } catch (Throwable ignore) {}
+        }
+    }
+
+    private static void writeBytesAtomic(File dst, byte[] data) throws Exception {
+        File parent = dst.getParentFile();
+        if (parent != null && !parent.exists()) {
+            parent.mkdirs();
+        }
+        File tmp = new File(parent, dst.getName() + ".wtmp");
+        FileOutputStream out = new FileOutputStream(tmp);
+        try {
+            out.write(data);
+            out.getFD().sync();
+        } finally {
+            out.close();
+        }
+        if (dst.isFile() && dst.length() > 0L) {
+            copyFileAtomic(dst, new File(parent, dst.getName() + ".bak"));
+            dst.delete();
+        }
+        if (!tmp.renameTo(dst)) {
+            copyFileAtomic(tmp, dst);
+            tmp.delete();
+        }
+    }
+
+    private static boolean flushDictAtomicLocked(NativeBackend b, long dictPtr, String targetPath, boolean withGc) {
+        if (b == null || dictPtr == 0L || targetPath == null || targetPath.isEmpty()) return false;
+        File target = new File(targetPath);
+        File parent = target.getParentFile();
+        if (parent != null && !parent.exists()) {
+            parent.mkdirs();
+        }
+        File tmp = new File(targetPath + ".tmp");
+        if (tmp.exists()) {
+            tmp.delete();
+        }
+        boolean ok = b.flushDict(dictPtr, tmp.getAbsolutePath(), withGc);
+        if (!ok || !tmp.isFile() || tmp.length() <= 0L) {
+            tmp.delete();
+            return false;
+        }
+        if (target.isFile() && target.length() > 0L) {
+            copyFileAtomic(target, new File(targetPath + ".bak"));
+            target.delete();
+        }
+        if (!tmp.renameTo(target)) {
+            copyFileAtomic(tmp, target);
+            tmp.delete();
+        }
+        return target.isFile() && target.length() > 0L;
+    }
+
     private static long openOrCreateHistoryLocked(NativeBackend b, File file, String name, String locale) {
         if (file.isFile() && file.length() > 0L) {
             long ptr = b.openUpdatableDict(file.getAbsolutePath(), file.length());
@@ -1926,10 +2017,28 @@ public final class GBramsSmartEngine {
                 b.closeDict(ptr);
             }
         }
+        File bak = new File(file.getAbsolutePath() + ".bak");
+        if (bak.isFile() && bak.length() > 0L) {
+            long bakPtr = b.openUpdatableDict(bak.getAbsolutePath(), bak.length());
+            if (bakPtr != 0L) {
+                boolean validBak = b.getFormatVersion(bakPtr) == 402 && !b.isCorrupted(bakPtr);
+                b.closeDict(bakPtr);
+                if (validBak) {
+                    copyFileAtomic(bak, file);
+                    long restoredPtr = b.openUpdatableDict(file.getAbsolutePath(), file.length());
+                    if (restoredPtr != 0L && b.getFormatVersion(restoredPtr) == 402 && !b.isCorrupted(restoredPtr)) {
+                        return restoredPtr;
+                    }
+                    if (restoredPtr != 0L) {
+                        b.closeDict(restoredPtr);
+                    }
+                }
+            }
+        }
         long nowSec = Math.max(1L, System.currentTimeMillis() / 1000L);
         long memPtr = b.createMemoryHistoryDict(name, locale, nowSec);
         if (memPtr != 0L) {
-            b.flushDict(memPtr, file.getAbsolutePath(), false);
+            flushDictAtomicLocked(b, memPtr, file.getAbsolutePath(), false);
         }
         return memPtr;
     }
@@ -4179,7 +4288,6 @@ public final class GBramsSmartEngine {
 
     public static void onImeDeactivate(Context ctx, int activeLang, boolean canLearn) {
         boolean needFlushNow = false;
-        long nowMs = safeUptimeMillis();
         synchronized (ENGINE_LOCK) {
             sPendingRevert = null;
             resetComposingStateLocked();
@@ -4187,7 +4295,7 @@ public final class GBramsSmartEngine {
                 learnSentenceLocked(activeLang, sSentenceBuf.toString());
             }
             sSentenceBuf.setLength(0);
-            needFlushNow = sReady && shouldFlushHistoryImmediately(false, sHistoryDirty, nowMs, sLastHistoryFlushUptimeMs);
+            needFlushNow = sReady && sHistoryDirty;
         }
         if (needFlushNow) {
             scheduleHistoryFlushAsync();
@@ -4197,10 +4305,356 @@ public final class GBramsSmartEngine {
     public static void flushPendingHistoryAsync() {
         boolean dirty;
         synchronized (ENGINE_LOCK) {
+            if (sReady && sSentenceBuf.length() > 0 && isHabitLearningEnabled(sAppCtx)) {
+                learnSentenceLocked(sComposingLang, sSentenceBuf.toString());
+                sSentenceBuf.setLength(0);
+            }
             dirty = sHistoryDirty && sReady;
         }
         if (dirty) {
             scheduleHistoryFlushAsync();
+        }
+    }
+
+    /**
+     * Synchronously commits any buffered sentence, flushes Vietnamese & English history dictionaries
+     * atomically (with .bak safety), and commits sentence counters before Backup export or GitHub OTA install.
+     */
+    public static void flushLearnedHabitsNow(Context ctx) {
+        Context effCtx = resolveStorageContext(ctx != null ? ctx : sAppCtx);
+        synchronized (ENGINE_LOCK) {
+            if (sReady) {
+                if (sSentenceBuf.length() > 0 && isHabitLearningEnabled(effCtx)) {
+                    learnSentenceLocked(sComposingLang, sSentenceBuf.toString());
+                }
+                sSentenceBuf.setLength(0);
+                if (sViHistoryPtr != 0L && sViHistPath != null) {
+                    boolean gc = sBackend.needsGc(sViHistoryPtr, true);
+                    flushDictAtomicLocked(sBackend, sViHistoryPtr, sViHistPath, gc);
+                }
+                if (sEnHistoryPtr != 0L && sEnHistPath != null) {
+                    boolean gc = sBackend.needsGc(sEnHistoryPtr, true);
+                    flushDictAtomicLocked(sBackend, sEnHistoryPtr, sEnHistPath, gc);
+                }
+                sHistoryDirty = false;
+                sLastHistoryFlushUptimeMs = safeUptimeMillis();
+            }
+            if (effCtx != null) {
+                SharedPreferences sp = BramsPrefs.get(effCtx);
+                if (sp != null) {
+                    sp.edit()
+                            .putInt(PREF_WRONG_SPECIAL_COUNT, sWrongSpecialCount)
+                            .putInt(PREF_NORMAL_SENTENCE_COUNT, sNormalSentenceCount)
+                            .putInt(PREF_NON_ACCENT_SENTENCE_COUNT, sNonAccentSentenceCount)
+                            .commit();
+                }
+            }
+        }
+    }
+
+    private static void ensureInitializedReady(Context ctx, long maxWaitMs) {
+        if (sReady || ctx == null) return;
+        ensureInitializedAsync(ctx);
+        long deadline = safeUptimeMillis() + Math.max(50L, maxWaitMs);
+        while (!sReady && sInitRunning && safeUptimeMillis() < deadline) {
+            try {
+                Thread.sleep(15L);
+            } catch (InterruptedException ie) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+        }
+    }
+
+    private static final char[] B64_ALPHABET =
+            "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".toCharArray();
+    private static final int[] B64_INV = new int[128];
+    static {
+        Arrays.fill(B64_INV, -1);
+        for (int i = 0; i < B64_ALPHABET.length; i++) {
+            B64_INV[B64_ALPHABET[i]] = i;
+        }
+        B64_INV['='] = -2;
+    }
+
+    public static String encodeBase64Pure(byte[] data) {
+        if (data == null || data.length == 0) return "";
+        int len = data.length;
+        StringBuilder sb = new StringBuilder(((len + 2) / 3) * 4);
+        int i = 0;
+        while (i < len) {
+            int b0 = data[i++] & 0xFF;
+            int b1 = (i < len) ? (data[i++] & 0xFF) : -1;
+            int b2 = (i < len) ? (data[i++] & 0xFF) : -1;
+            sb.append(B64_ALPHABET[b0 >>> 2]);
+            if (b1 < 0) {
+                sb.append(B64_ALPHABET[(b0 & 0x03) << 4]);
+                sb.append("==");
+            } else if (b2 < 0) {
+                sb.append(B64_ALPHABET[((b0 & 0x03) << 4) | (b1 >>> 4)]);
+                sb.append(B64_ALPHABET[(b1 & 0x0F) << 2]);
+                sb.append('=');
+            } else {
+                sb.append(B64_ALPHABET[((b0 & 0x03) << 4) | (b1 >>> 4)]);
+                sb.append(B64_ALPHABET[((b1 & 0x0F) << 2) | (b2 >>> 6)]);
+                sb.append(B64_ALPHABET[b2 & 0x3F]);
+            }
+        }
+        return sb.toString();
+    }
+
+    public static byte[] decodeBase64Pure(String b64) {
+        if (b64 == null) return null;
+        int n = b64.length();
+        if (n == 0) return new byte[0];
+        int[] quad = new int[4];
+        int qLen = 0;
+        java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream((n * 3) / 4 + 4);
+        boolean seenPad = false;
+        for (int i = 0; i < n; i++) {
+            char c = b64.charAt(i);
+            if (c == ' ' || c == '\n' || c == '\r' || c == '\t') continue;
+            if (c >= 128) return null;
+            int v = B64_INV[c];
+            if (v == -1) return null;
+            if (v == -2) {
+                seenPad = true;
+            } else if (seenPad) {
+                return null;
+            }
+            quad[qLen++] = v;
+            if (qLen == 4) {
+                if (quad[0] < 0 || quad[1] < 0) return null;
+                bos.write((quad[0] << 2) | (quad[1] >>> 4));
+                if (quad[2] >= 0) {
+                    bos.write(((quad[1] & 0x0F) << 4) | (quad[2] >>> 2));
+                    if (quad[3] >= 0) {
+                        bos.write(((quad[2] & 0x03) << 6) | quad[3]);
+                    }
+                } else if (quad[3] >= 0) {
+                    return null;
+                }
+                qLen = 0;
+            }
+        }
+        if (qLen != 0) return null;
+        return bos.toByteArray();
+    }
+
+    private static File resolveHabitDirLocked(Context ctx) {
+        if (sViHistPath != null) {
+            File p = new File(sViHistPath).getParentFile();
+            if (p != null) return p;
+        }
+        Context eff = resolveStorageContext(ctx != null ? ctx : sAppCtx);
+        return eff != null ? new File(eff.getFilesDir(), "smart_ime") : null;
+    }
+
+    private static byte[] readCappedFileWithBakFallback(File primary, int maxBytes) {
+        if (primary == null) return null;
+        File candidate = (primary.isFile() && primary.length() > 0L)
+                ? primary
+                : new File(primary.getAbsolutePath() + ".bak");
+        if (!candidate.isFile()) return null;
+        long len = candidate.length();
+        if (len <= 0L || len > maxBytes) return null;
+        java.io.FileInputStream in = null;
+        try {
+            byte[] buf = new byte[(int) len];
+            in = new java.io.FileInputStream(candidate);
+            int off = 0;
+            while (off < buf.length) {
+                int r = in.read(buf, off, buf.length - off);
+                if (r <= 0) break;
+                off += r;
+            }
+            return off == buf.length ? buf : Arrays.copyOf(buf, off);
+        } catch (Throwable ignore) {
+            return null;
+        } finally {
+            try { if (in != null) in.close(); } catch (Throwable ignore) {}
+        }
+    }
+
+    /** Exports learned Vietnamese & English history dictionaries, user blacklist, and habit counters for Backup. */
+    public static Map<String, Object> exportHabitStore(Context ctx) {
+        flushLearnedHabitsNow(ctx);
+        Context effCtx = resolveStorageContext(ctx != null ? ctx : sAppCtx);
+        synchronized (ENGINE_LOCK) {
+            Map<String, Object> out = new LinkedHashMap<String, Object>();
+            File dir = resolveHabitDirLocked(effCtx);
+            if (dir != null) {
+                File viF = sViHistPath != null ? new File(sViHistPath) : new File(dir, "UserHistoryDictionary.vi.dict");
+                File enF = sEnHistPath != null ? new File(sEnHistPath) : new File(dir, "UserHistoryDictionary.en.dict");
+                File blF = sUserBlacklistPath != null ? new File(sUserBlacklistPath) : new File(dir, "user_blacklist.bin");
+                byte[] viBytes = readCappedFileWithBakFallback(viF, 6 * 1024 * 1024);
+                if (viBytes != null && viBytes.length > 0) {
+                    out.put("vi_history_b64", encodeBase64Pure(viBytes));
+                }
+                byte[] enBytes = readCappedFileWithBakFallback(enF, 6 * 1024 * 1024);
+                if (enBytes != null && enBytes.length > 0) {
+                    out.put("en_history_b64", encodeBase64Pure(enBytes));
+                }
+                byte[] blBytes = readCappedFileWithBakFallback(blF, 2 * 1024 * 1024);
+                if (blBytes != null && blBytes.length > 0) {
+                    out.put("user_blacklist_b64", encodeBase64Pure(blBytes));
+                }
+            }
+            int wrongCnt = sWrongSpecialCount;
+            int normCnt = sNormalSentenceCount;
+            int nonAccCnt = sNonAccentSentenceCount;
+            if (!sReady && effCtx != null) {
+                SharedPreferences sp = BramsPrefs.get(effCtx);
+                if (sp != null) {
+                    wrongCnt = sp.getInt(PREF_WRONG_SPECIAL_COUNT, wrongCnt);
+                    normCnt = sp.getInt(PREF_NORMAL_SENTENCE_COUNT, normCnt);
+                    nonAccCnt = sp.getInt(PREF_NON_ACCENT_SENTENCE_COUNT, nonAccCnt);
+                }
+            }
+            out.put("wrong_special_count", Integer.valueOf(wrongCnt));
+            out.put("normal_sentence_count", Integer.valueOf(normCnt));
+            out.put("non_accent_sentence_count", Integer.valueOf(nonAccCnt));
+            return out;
+        }
+    }
+
+    private static boolean validateRestoredHistoryCandidateLocked(File dir, String tmpName, byte[] payload) {
+        if (dir == null || payload == null || payload.length < 6 || payload.length > 6 * 1024 * 1024) {
+            return false;
+        }
+        if (!sReady) {
+            return true;
+        }
+        File probe = new File(dir, tmpName);
+        try {
+            writeBytesAtomic(probe, payload);
+            long ptr = sBackend.openUpdatableDict(probe.getAbsolutePath(), probe.length());
+            if (ptr == 0L) return false;
+            boolean ok = sBackend.getFormatVersion(ptr) == 402 && !sBackend.isCorrupted(ptr);
+            sBackend.closeDict(ptr);
+            return ok;
+        } catch (Throwable err) {
+            return false;
+        } finally {
+            probe.delete();
+            new File(probe.getAbsolutePath() + ".bak").delete();
+        }
+    }
+
+    /** Atomically restores learned Vietnamese & English history dictionaries, user blacklist, and habit counters. */
+    public static boolean restoreHabitStore(Context ctx, Map<String, Object> habitMap) {
+        if (habitMap == null || habitMap.isEmpty()) return false;
+        if (ctx != null && sInitRunning) {
+            ensureInitializedReady(ctx, 1500L);
+        }
+        Context effCtx = resolveStorageContext(ctx != null ? ctx : sAppCtx);
+        synchronized (ENGINE_LOCK) {
+            File dir = resolveHabitDirLocked(effCtx);
+            if (dir != null && !dir.exists()) {
+                dir.mkdirs();
+            }
+            boolean applied = false;
+            sPendingRevert = null;
+            sSentenceBuf.setLength(0);
+            sHistoryDirty = false;
+
+            Object viObj = habitMap.get("vi_history_b64");
+            if (dir != null && viObj instanceof String && !((String) viObj).isEmpty()) {
+                byte[] viBytes = decodeBase64Pure((String) viObj);
+                if (validateRestoredHistoryCandidateLocked(dir, "vi_restore_probe.tmp", viBytes)) {
+                    File viTarget = sViHistPath != null ? new File(sViHistPath) : new File(dir, "UserHistoryDictionary.vi.dict");
+                    if (sReady) {
+                        if (sViHistSessionPtr != 0L) {
+                            sBackend.closeSession(sViHistSessionPtr);
+                            sViHistSessionPtr = 0L;
+                        }
+                        if (sViHistoryPtr != 0L) {
+                            sBackend.closeDict(sViHistoryPtr);
+                            sViHistoryPtr = 0L;
+                        }
+                    }
+                    try {
+                        writeBytesAtomic(viTarget, viBytes);
+                        applied = true;
+                    } catch (Throwable ignore) {}
+                    if (sReady) {
+                        sViHistoryPtr = openOrCreateHistoryLocked(sBackend, viTarget, "UserHistoryDictionary.vi", "vi");
+                        if (sViHistoryPtr != 0L) {
+                            sViHistSessionPtr = sBackend.openSession("vi", sViHistoryPtr, 0L);
+                        }
+                    }
+                }
+            }
+
+            Object enObj = habitMap.get("en_history_b64");
+            if (dir != null && enObj instanceof String && !((String) enObj).isEmpty()) {
+                byte[] enBytes = decodeBase64Pure((String) enObj);
+                if (validateRestoredHistoryCandidateLocked(dir, "en_restore_probe.tmp", enBytes)) {
+                    File enTarget = sEnHistPath != null ? new File(sEnHistPath) : new File(dir, "UserHistoryDictionary.en.dict");
+                    if (sReady) {
+                        if (sEnHistSessionPtr != 0L) {
+                            sBackend.closeSession(sEnHistSessionPtr);
+                            sEnHistSessionPtr = 0L;
+                        }
+                        if (sEnHistoryPtr != 0L) {
+                            sBackend.closeDict(sEnHistoryPtr);
+                            sEnHistoryPtr = 0L;
+                        }
+                    }
+                    try {
+                        writeBytesAtomic(enTarget, enBytes);
+                        applied = true;
+                    } catch (Throwable ignore) {}
+                    if (sReady) {
+                        sEnHistoryPtr = openOrCreateHistoryLocked(sBackend, enTarget, "UserHistoryDictionary.en", "en");
+                        if (sEnHistoryPtr != 0L) {
+                            sEnHistSessionPtr = sBackend.openSession("en", sEnHistoryPtr, 0L);
+                        }
+                    }
+                }
+            }
+
+            Object blObj = habitMap.get("user_blacklist_b64");
+            if (dir != null && blObj instanceof String && !((String) blObj).isEmpty()) {
+                byte[] blBytes = decodeBase64Pure((String) blObj);
+                if (blBytes != null && blBytes.length > 0 && blBytes.length <= 2 * 1024 * 1024) {
+                    File blTarget = sUserBlacklistPath != null ? new File(sUserBlacklistPath) : new File(dir, "user_blacklist.bin");
+                    try {
+                        writeBytesAtomic(blTarget, blBytes);
+                        applied = true;
+                        if (sReady) {
+                            File packFile = new File(dir, "smart_dict_pack.bin");
+                            ParsedWordList bl = readPackedWordList(
+                                    packFile, SmartNativeBridge.OFF_BLACKLIST_TXT, (int) SmartNativeBridge.LEN_BLACKLIST_TXT);
+                            sBackend.reinitBlacklist(bl.flatCodes, bl.lengths, bl.count, blTarget.getAbsolutePath());
+                        }
+                    } catch (Throwable ignore) {}
+                }
+            }
+
+            if (habitMap.get("wrong_special_count") instanceof Number) {
+                sWrongSpecialCount = Math.max(0, ((Number) habitMap.get("wrong_special_count")).intValue());
+                applied = true;
+            }
+            if (habitMap.get("normal_sentence_count") instanceof Number) {
+                sNormalSentenceCount = Math.max(0, ((Number) habitMap.get("normal_sentence_count")).intValue());
+                applied = true;
+            }
+            if (habitMap.get("non_accent_sentence_count") instanceof Number) {
+                sNonAccentSentenceCount = Math.max(0, ((Number) habitMap.get("non_accent_sentence_count")).intValue());
+                applied = true;
+            }
+            if (effCtx != null) {
+                SharedPreferences sp = BramsPrefs.get(effCtx);
+                if (sp != null) {
+                    sp.edit()
+                            .putInt(PREF_WRONG_SPECIAL_COUNT, sWrongSpecialCount)
+                            .putInt(PREF_NORMAL_SENTENCE_COUNT, sNormalSentenceCount)
+                            .putInt(PREF_NON_ACCENT_SENTENCE_COUNT, sNonAccentSentenceCount)
+                            .commit();
+                }
+            }
+            return applied;
         }
     }
 
@@ -4225,11 +4679,11 @@ public final class GBramsSmartEngine {
             if (!sHistoryDirty || !sReady) return;
             if (sViHistoryPtr != 0L && sViHistPath != null) {
                 boolean gc = sBackend.needsGc(sViHistoryPtr, true);
-                sBackend.flushDict(sViHistoryPtr, sViHistPath, gc);
+                flushDictAtomicLocked(sBackend, sViHistoryPtr, sViHistPath, gc);
             }
             if (sEnHistoryPtr != 0L && sEnHistPath != null) {
                 boolean gc = sBackend.needsGc(sEnHistoryPtr, true);
-                sBackend.flushDict(sEnHistoryPtr, sEnHistPath, gc);
+                flushDictAtomicLocked(sBackend, sEnHistoryPtr, sEnHistPath, gc);
             }
             sHistoryDirty = false;
             sLastHistoryFlushUptimeMs = safeUptimeMillis();
@@ -4261,8 +4715,11 @@ public final class GBramsSmartEngine {
                 if (storageCtx != null) {
                     File dir = new File(storageCtx.getFilesDir(), "smart_ime");
                     new File(dir, "UserHistoryDictionary.vi.dict").delete();
+                    new File(dir, "UserHistoryDictionary.vi.dict.bak").delete();
                     new File(dir, "UserHistoryDictionary.en.dict").delete();
+                    new File(dir, "UserHistoryDictionary.en.dict.bak").delete();
                     new File(dir, "user_blacklist.bin").delete();
+                    new File(dir, "user_blacklist.bin.bak").delete();
                 }
                 return;
             }
@@ -4285,6 +4742,7 @@ public final class GBramsSmartEngine {
             }
             if (sViHistPath != null) {
                 new File(sViHistPath).delete();
+                new File(sViHistPath + ".bak").delete();
                 sViHistoryPtr = openOrCreateHistoryLocked(b, new File(sViHistPath), "UserHistoryDictionary.vi", "vi");
                 if (sViHistoryPtr != 0L) {
                     sViHistSessionPtr = b.openSession("vi", sViHistoryPtr, 0L);
@@ -4292,6 +4750,7 @@ public final class GBramsSmartEngine {
             }
             if (sEnHistPath != null) {
                 new File(sEnHistPath).delete();
+                new File(sEnHistPath + ".bak").delete();
                 sEnHistoryPtr = openOrCreateHistoryLocked(b, new File(sEnHistPath), "UserHistoryDictionary.en", "en");
                 if (sEnHistoryPtr != 0L) {
                     sEnHistSessionPtr = b.openSession("en", sEnHistoryPtr, 0L);
@@ -4299,6 +4758,7 @@ public final class GBramsSmartEngine {
             }
             if (sUserBlacklistPath != null) {
                 new File(sUserBlacklistPath).delete();
+                new File(sUserBlacklistPath + ".bak").delete();
             }
         }
     }
@@ -4884,7 +5344,7 @@ public final class GBramsSmartEngine {
     /** Returns privacy-safe aggregate habit statistics across Vietnamese & English history dictionaries. */
     public static HabitStats getLearnedHabitStats(Context ctx) {
         if (!sReady && ctx != null) {
-            ensureInitializedAsync(ctx);
+            ensureInitializedReady(ctx, 1500L);
         }
         synchronized (ENGINE_LOCK) {
             Context effCtx = ctx != null ? resolveStorageContext(ctx) : sAppCtx;
@@ -5343,6 +5803,9 @@ public final class GBramsSmartEngine {
             sViHistSessionPtr = 0L;
             sEnHistoryPtr = 0L;
             sEnHistSessionPtr = 0L;
+            sViHistPath = null;
+            sEnHistPath = null;
+            sUserBlacklistPath = null;
             sDefaultProxPtr = 0L;
             sProxPtr = 0L;
             sActiveAutoCorrPtr = 0L;
@@ -5362,5 +5825,19 @@ public final class GBramsSmartEngine {
 
     public static int getNormalSentenceCountForTest() {
         return sNormalSentenceCount;
+    }
+
+    public static void bindHabitStorageDirForTest(
+            File smartImeDir, NativeBackend mock, long viHistPtr, long enHistPtr) {
+        installMockReadyEngineForTest(mock);
+        synchronized (ENGINE_LOCK) {
+            sViHistoryPtr = viHistPtr;
+            sViHistSessionPtr = mock.openSession("vi", viHistPtr, 0L);
+            sEnHistoryPtr = enHistPtr;
+            sEnHistSessionPtr = mock.openSession("en", enHistPtr, 0L);
+            sViHistPath = new File(smartImeDir, "UserHistoryDictionary.vi.dict").getAbsolutePath();
+            sEnHistPath = new File(smartImeDir, "UserHistoryDictionary.en.dict").getAbsolutePath();
+            sUserBlacklistPath = new File(smartImeDir, "user_blacklist.bin").getAbsolutePath();
+        }
     }
 }

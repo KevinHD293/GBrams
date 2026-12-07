@@ -73,10 +73,41 @@ public final class GBramsDefaultBridge implements GBramsEnginePrefs.Backend {
     }
 
     @Override
+    public String getString(Context ctx, String key, String defVal) {
+        qvt p = prefs(ctx);
+        return p != null ? p.d(key, defVal) : defVal;
+    }
+
+    @Override
+    public void putString(Context ctx, String key, String val) {
+        qvt p = prefs(ctx);
+        if (p != null) {
+            p.i(key, val);
+        }
+    }
+
+    @Override
     public void remove(Context ctx, String key) {
         qvt p = prefs(ctx);
         if (p != null) {
             p.w(key);
+        }
+    }
+
+    @Override
+    public void requestResetInputView() {
+        Runnable task = new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    pjh.a();
+                } catch (Throwable ignore) {}
+            }
+        };
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            task.run();
+        } else {
+            mainHandler().post(task);
         }
     }
 

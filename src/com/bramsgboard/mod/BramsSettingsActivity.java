@@ -1318,6 +1318,7 @@ public class BramsSettingsActivity extends Activity {
 
     @Override
     protected void onPause() {
+        GBramsSmartEngine.flushPendingHistoryAsync();
         GBramsUpdater.onActivityPause(this);
         if (liquidBackdrop != null) {
             liquidBackdrop.setRunning(false);
