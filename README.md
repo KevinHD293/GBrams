@@ -8,7 +8,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Android-10%2B%20(API%2029%E2%80%9336)-3DDC84?logo=android&logoColor=white" alt="Android 10+">
   <img src="https://img.shields.io/badge/Arch-arm64--v8a-007AFF" alt="arm64-v8a">
-  <img src="https://img.shields.io/badge/Version-1.2.5-5856D6" alt="Version 1.2.5">
+  <img src="https://img.shields.io/badge/Version-1.2.6-5856D6" alt="Version 1.2.6">
   <img src="https://img.shields.io/badge/Donate-MBBank%20VietQR-FF9500" alt="MBBank VietQR">
 </p>
 
@@ -27,7 +27,7 @@ Dự án được phát triển phục vụ mục đích học tập, nghiên c�
 ### 1. Kiến trúc 3 chế độ giao diện độc lập (`Brams` · `Liquid` · `Gboard`)
 - **Chế độ phím cơ 3D (`Brams Engine`)**: Mô phỏng phím cơ 3D với 236 chủ đề màu sắc, 18 dáng nắp phím, 83 nắp phím nghệ thuật tuỳ chỉnh, lò xo đàn hồi vật lý, 13 hiệu ứng ánh sáng RGB, hiệu ứng sập nắp phím khi mở và khung xem trước trực tiếp ngay trong Cài đặt.
 - **Chế độ kính lỏng (`LiquidGlass Engine`)**: Tích hợp lớp khúc xạ thấu kính và làm mờ nền thời gian thực (hỗ trợ cơ chế phần cứng trên Honor MagicOS và Universal Blur / `RenderEffect` kèm ánh sáng RGB xuyên mặt kính trên các thiết bị Android phổ thông).
-- **Chế độ nguyên bản (`Gboard Stock`)**: Hỗ trợ giao diện Material 3 tinh gọn (**Theo hệ thống**, **Sáng**, **Tối**), tuỳ chọn viền phím, màu linh hoạt hệ thống (Android 12+) và khoá hoàn toàn đèn nền RGB.
+- **Chế độ nguyên bản (`Gboard Stock`)**: Hỗ trợ giao diện Material 3 tinh gọn (**Theo hệ thống**, **Sáng**, **Tối**), tuỳ chọn viền phím, màu linh hoạt hệ thống (Android 12+) và mở khoá trọn vẹn 13 hiệu ứng ánh sáng LED RGB / đổi màu phím nhấn / hắt sáng cạnh phím.
 - **Chế độ Phím trống toàn diện (`Blank Keys`)**: Ẩn sạch 100% chữ cái, số, ký hiệu phụ, nhãn phím cách và mọi biểu tượng phím chức năng trên cả 3 chế độ hiển thị dành cho người thích bàn phím tối giản hoặc luyện gõ mù (vẫn giữ nguyên thanh gợi ý từ, thanh công cụ và bảng Emoji / Bảng nhớ tạm).
 
 ### 2. Trải nghiệm gõ Tiếng Việt C++, Học thói quen & Âm thanh 0ms

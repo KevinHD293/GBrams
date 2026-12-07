@@ -252,9 +252,9 @@ public final class GBramsSearch {
 
         list.add(new SearchItem(
                 "gboard_stock_theme", AppleHigUi.IOS_GREEN, AppleHigUi.ICON_KEYBOARD,
-                "Giao diện Gboard gốc (Sáng / Tối)",
+                "Giao diện Gboard gốc (Sáng / Tối / RGB)",
                 "Giao diện › Chế độ Gboard",
-                "giao dien gboard goc stock theme material 3 sang toi theo he thong vien phim khong rgb",
+                "giao dien gboard goc stock theme material 3 sang toi theo he thong vien phim rgb led",
                 null,
                 new ValueProvider() {
                     @Override public String currentValue(Context c) {

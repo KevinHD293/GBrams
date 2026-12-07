@@ -1,3 +1,10 @@
+## 1.2.6
+- **Khắc phục triệt để lỗi trắng màn hình Cài đặt khi bật / tắt công tắc Phím trống**:
+  - Sửa nguyên nhân gốc trong cơ chế làm mới bộ đệm giữa các tab (`BramsSettingsActivity.shouldInvalidateCachedTabPanel`): tuyệt đối không xoá cây giao diện (`removeAllViews`) của tab đang hiển thị trực tiếp trước mắt người dùng khi gạt công tắc tại chỗ (**Phím trống**, **Phông chữ hệ thống**…), chỉ đánh dấu làm mới các tab đang ẩn ở hậu cảnh và đồng bộ mượt khung xem trước ngay lập tức.
+- **Mở khoá toàn diện 13 chế độ đèn LED RGB & Ánh sáng cho bàn phím Gboard gốc**:
+  - Mở khoá trọn vẹn tab **Ánh sáng** khi sử dụng giao diện **Gboard gốc** (`Brams` · `Liquid` · `Gboard`), hỗ trợ đầy đủ 13 hiệu ứng đèn RGB động/tĩnh, 24 màu sắc + cầu vồng, tốc độ hiệu ứng, đổi màu phím đang nhấn (`Theo chủ đề` · `Ứng dụng` · `Tự chọn`) và hắt sáng cạnh phím lân cận ngay trên nền phím Material 3 (tự ngắt 0% CPU khi đóng bàn phím).
+  - Nâng cấp khung xem trước trực tiếp của giao diện **Gboard gốc** tại cả tab **Giao diện** và tab **Ánh sáng** để hiển thị chuyển động đèn RGB và phản hồi chạm phím theo thời gian thực.
+
 ## 1.2.5
 - **Bổ sung tính năng Phím trống (ẩn toàn bộ hiển thị trên phím ở tất cả các chế độ)**:
   - Thêm công tắc **Phím trống** hoạt động đồng bộ tức thì trên cả 3 chế độ giao diện (**Brams 3D**, **Liquid** và **Gboard gốc**) cùng toàn bộ khung xem trước trực tiếp trong Cài đặt.

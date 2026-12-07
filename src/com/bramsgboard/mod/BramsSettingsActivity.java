@@ -521,20 +521,29 @@ public class BramsSettingsActivity extends Activity {
         }
     }
 
-    public void onSearchToggleMutated() {
-        // Keep Tab 0's 236-theme Brams grid intact (refreshed via tabRefreshers[0]) while marking Liquid/Gboard Tab 0 & Tabs 1..3 for clean rebuild
-        if (BramsThemes.isLiquidEngine(this) || BramsThemes.isGboardEngine(this)) {
-            tabBuilt[0] = false;
-            tabRefreshers[0] = null;
-            if (tabPanels[0] != null) {
-                tabPanels[0].removeAllViews();
-            }
-            if (tabStickyPanels[0] != null) {
-                toggleCanvasInTree(tabStickyPanels[0], false);
-                tabStickyPanels[0].removeAllViews();
-            }
+    /**
+     * Pure safety guard for cross-tab cache invalidation:
+     * - NEVER tears down the tab panel currently visible on screen (!inSubPage && !searchActive && tabIdx == currentTab),
+     *   preventing in-place toggle switches (such as "Phím trống" or "Phông chữ hệ thống") from blanking the screen.
+     * - NEVER tears down Brams Tab 0's heavy 236-theme grid (refreshed in-place via tabRefreshers[0]).
+     */
+    public static boolean shouldInvalidateCachedTabPanel(
+            int tabIdx, int currentTab, boolean inSubPage, boolean searchActive, boolean isBramsTab0) {
+        if (tabIdx == 0 && isBramsTab0) {
+            return false;
         }
-        for (int i = 1; i < TAB_COUNT; i++) {
+        if (!inSubPage && !searchActive && tabIdx == currentTab) {
+            return false;
+        }
+        return true;
+    }
+
+    private void invalidateOffscreenCachedTabs() {
+        boolean isBramsTab0 = !BramsThemes.isLiquidEngine(this) && !BramsThemes.isGboardEngine(this);
+        for (int i = 0; i < TAB_COUNT; i++) {
+            if (!shouldInvalidateCachedTabPanel(i, currentTab, inSubPage, searchActive, isBramsTab0)) {
+                continue;
+            }
             tabBuilt[i] = false;
             tabRefreshers[i] = null;
             if (tabPanels[i] != null) {
@@ -545,22 +554,17 @@ public class BramsSettingsActivity extends Activity {
                 tabStickyPanels[i].removeAllViews();
             }
         }
+        if (isBramsTab0 && currentTab != 0 && tabRefreshers[0] != null) {
+            tabRefreshers[0].run();
+        }
+    }
+
+    public void onSearchToggleMutated() {
+        invalidateOffscreenCachedTabs();
     }
 
     public void onCrossTabAppearanceMutated() {
-        if (BramsThemes.isLiquidEngine(this) || BramsThemes.isGboardEngine(this)) {
-            tabBuilt[0] = false;
-            tabRefreshers[0] = null;
-            if (tabPanels[0] != null) {
-                tabPanels[0].removeAllViews();
-            }
-            if (tabStickyPanels[0] != null) {
-                toggleCanvasInTree(tabStickyPanels[0], false);
-                tabStickyPanels[0].removeAllViews();
-            }
-        } else if (tabRefreshers[0] != null) {
-            tabRefreshers[0].run();
-        }
+        invalidateOffscreenCachedTabs();
     }
 
     public void refreshCurrentTab() {

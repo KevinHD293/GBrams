@@ -650,12 +650,21 @@ public final class LiquidBridge {
         }
     }
 
+    public static boolean canRunOverlayLightingForEngine(
+            boolean isLiquid, boolean isGboardStock, boolean liquidGlassOn) {
+        if (isGboardStock) return true;
+        return isLiquid && liquidGlassOn;
+    }
+
     @SuppressWarnings("unchecked")
     public static void renderLiquidLightingPost(final View inputView, Canvas canvas) {
         if (inputView == null || canvas == null || !(inputView instanceof ViewGroup)) return;
         if (!shouldAttachNow(inputView.isAttachedToWindow(), inputView.getWindowVisibility())) return;
         Context ctx = inputView.getContext();
-        if (ctx == null || !Prefs.b(ctx, Prefs.GLASS_ON)) return;
+        if (ctx == null) return;
+        boolean isGboard = com.bramsgboard.mod.BramsThemes.isGboardEngine(ctx);
+        boolean isLiquid = !isGboard && com.bramsgboard.mod.BramsThemes.isLiquidEngine(ctx);
+        if (!canRunOverlayLightingForEngine(isLiquid, isGboard, Prefs.b(ctx, Prefs.GLASS_ON))) return;
 
         long now = SystemClock.uptimeMillis();
         String rgbMode = com.bramsgboard.mod.BramsEffects.getRgbMode(ctx);
@@ -669,17 +678,23 @@ public final class LiquidBridge {
         if (!shouldRenderLiquidLighting(rgbMode, backlight, paintedOpacity, pressColorOn, activeDecay || activeRipples)) {
             return;
         }
+        if (com.bramsgboard.mod.BramsThemes.isActiveBodyUtilityPanel(inputView)) {
+            return;
+        }
+        if (inputView.willNotDraw()) {
+            inputView.setWillNotDraw(false);
+        }
 
         ensureRenderScratch();
         float dp = ctx.getResources().getDisplayMetrics().density;
-        boolean dark = isDark(ctx);
+        boolean dark = isGboard ? com.bramsgboard.mod.BramsThemes.isActiveBramsDark(ctx) : isDark(ctx);
         int rgbColor = com.bramsgboard.mod.BramsEffects.getRgbColor(ctx);
         int rgbSpeed = com.bramsgboard.mod.BramsEffects.getRgbSpeed(ctx);
         int reflPct = com.bramsgboard.mod.BramsEffects.getReflectionIntensity(ctx);
         int customPressCol = pressColorOn ? resolveLiquidPressColor(ctx, dark) : 0;
 
         ArrayList<View> keys = null;
-        Object tagged = inputView.getTag(TAG_KEYS_INLINED);
+        Object tagged = isLiquid ? inputView.getTag(TAG_KEYS_INLINED) : null;
         if (tagged instanceof ArrayList) {
             ArrayList<View> rawList = (ArrayList<View>) tagged;
             if (!rawList.isEmpty()) keys = rawList;
@@ -721,7 +736,7 @@ public final class LiquidBridge {
                 continue;
             }
 
-            Object capObj = kv.getTag(TAG_CAP_INLINED);
+            Object capObj = isLiquid ? kv.getTag(TAG_CAP_INLINED) : null;
             if (capObj instanceof RectF) {
                 RectF cr = (RectF) capObj;
                 sTmpCapRect.set(
@@ -751,10 +766,12 @@ public final class LiquidBridge {
                 sTmpCapRect.set(mcx - hw, mcy - hh, mcx + hw, mcy + hh);
             }
 
-            Object radObj = kv.getTag(TAG_CAP_R_INLINED);
+            Object radObj = isLiquid ? kv.getTag(TAG_CAP_R_INLINED) : null;
             float rad = (radObj instanceof Float)
                     ? ((Float) radObj).floatValue()
-                    : Math.min(10.5f * dp, sTmpCapRect.height() * 0.5f);
+                    : (isGboard
+                            ? Math.min(8.5f * dp, sTmpCapRect.height() * 0.45f)
+                            : Math.min(10.5f * dp, sTmpCapRect.height() * 0.5f));
 
             float cx = sTmpCapRect.centerX();
             float cy = sTmpCapRect.centerY();
@@ -830,7 +847,7 @@ public final class LiquidBridge {
                 if (!com.bramsgboard.mod.BramsPrefs.computeClippedRectInAncestor(kv, rootVg, sTmpViewRect)) {
                     continue;
                 }
-                Object capObj = kv.getTag(TAG_CAP_INLINED);
+                Object capObj = isLiquid ? kv.getTag(TAG_CAP_INLINED) : null;
                 if (capObj instanceof RectF) {
                     RectF cr = (RectF) capObj;
                     sTmpCapRect.set(
@@ -852,10 +869,12 @@ public final class LiquidBridge {
                 float falloff = 1f - (dist / reach);
                 int rAlpha = Math.round(145f * reflScale * falloff * falloff);
                 if (rAlpha <= 4) continue;
-                Object radObj = kv.getTag(TAG_CAP_R_INLINED);
+                Object radObj = isLiquid ? kv.getTag(TAG_CAP_R_INLINED) : null;
                 float rad = (radObj instanceof Float)
                         ? ((Float) radObj).floatValue()
-                        : Math.min(10.5f * dp, sTmpCapRect.height() * 0.5f);
+                        : (isGboard
+                                ? Math.min(8.5f * dp, sTmpCapRect.height() * 0.45f)
+                                : Math.min(10.5f * dp, sTmpCapRect.height() * 0.5f));
                 sTmpInnerRect.set(sTmpCapRect);
                 sTmpInnerRect.inset(dp, dp);
                 sLipPaint.setColor(withAlpha(emitCol, rAlpha));

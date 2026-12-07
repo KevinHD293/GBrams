@@ -284,12 +284,12 @@ public final class BramsHook {
         }
     }
 
-    /** InputView.dispatchDraw(Canvas) post-super: renders RGB LED & lighting effects over Liquid glass keycaps. */
+    /** InputView.dispatchDraw(Canvas) post-super: renders RGB LED & lighting effects over Liquid glass and Stock Gboard keycaps. */
     public static void onInputViewDispatchDrawPost(View inputView, Canvas canvas) {
         if (inputView == null || canvas == null) return;
         try {
             Context ctx = inputView.getContext();
-            if (BramsThemes.isLiquidEngine(ctx)
+            if ((BramsThemes.isLiquidEngine(ctx) || BramsThemes.isGboardEngine(ctx))
                     && BramsThemes.isRgbAllowedForEngine(BramsThemes.getAppearanceEngine(ctx))) {
                 LiquidBridge.renderLiquidLightingPost(inputView, canvas);
             }
@@ -344,9 +344,9 @@ public final class BramsHook {
                         sLastSpaceEventUptimeMs = safeUptimeMillis();
                     }
                     BramsSound.onPointerDown(ctx, pid, key);
-                    if (liquid) {
+                    if (liquid || gboardStock) {
                         LiquidBridge.onLiquidTouchDown(inputView, pid, key, x, y);
-                    } else if (!gboardStock) {
+                    } else {
                         BramsThemes.onKeyTouchDown(inputView, pid, key);
                     }
                     if (action == MotionEvent.ACTION_DOWN
@@ -396,12 +396,12 @@ public final class BramsHook {
                     }
                 }
                 boolean spaceConsumed = BramsSpacebarController.onTouchMove(inputView, ev, liquid);
-                if (liquid) {
+                if (liquid || gboardStock) {
                     for (int i = 0; i < count; i++) {
                         int pid = ev.getPointerId(i);
                         LiquidBridge.onLiquidTouchMove(inputView, pid, ev.getX(i), ev.getY(i));
                     }
-                } else if (!gboardStock) {
+                } else {
                     for (int i = 0; i < count; i++) {
                         int pid = ev.getPointerId(i);
                         BramsThemes.onKeyTouchMove(inputView, pid, ev.getX(i), ev.getY(i));
@@ -429,9 +429,9 @@ public final class BramsHook {
                 }
                 boolean spaceConsumed = BramsSpacebarController.onPointerUp(inputView, pid, ev.getX(idx), liquid);
                 BramsSound.onPointerUp(pid);
-                if (liquid) {
+                if (liquid || gboardStock) {
                     LiquidBridge.onLiquidTouchUp(inputView, pid);
-                } else if (!gboardStock) {
+                } else {
                     BramsThemes.onKeyTouchUp(inputView, pid);
                 }
                 if (spaceConsumed) {
@@ -443,9 +443,9 @@ public final class BramsHook {
                 sSpaceTouchedInSession = false;
                 BramsSpacebarController.cancelAll(inputView);
                 BramsSound.onAllPointersCancel();
-                if (liquid) {
+                if (liquid || gboardStock) {
                     LiquidBridge.onLiquidTouchCancelAll(inputView);
-                } else if (!gboardStock) {
+                } else {
                     BramsThemes.onKeyTouchCancelAll(inputView);
                 }
             }

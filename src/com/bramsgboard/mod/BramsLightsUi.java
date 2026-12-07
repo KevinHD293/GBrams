@@ -80,17 +80,12 @@ public final class BramsLightsUi {
         }
         final RgbMiniBoardView[] miniBoards = new RgbMiniBoardView[BramsEffects.RGB_MODES.length];
 
-        // 0. Pinned Interactive Keyboard Live Preview at top of Tab 3 (3D Brams OR Liquid Glass RGB!)
+        // 0. Pinned Interactive Keyboard Live Preview at top of Tab 3 (3D Brams, Liquid Glass RGB, OR Stock Gboard RGB!)
         final TextView[] previewMetaRef = new TextView[1];
         final BramsCanvasView livePreview;
         final LiquidThemesUi.LiquidGlassRgbPreviewView liquidPreview;
-        if (!BramsThemes.isLiquidEngine(act)) {
-            act.setLiquidBackdropActive(false);
-            LinearLayout sticky = act.prepareStickyTop();
-            livePreview = BramsThemesUi.createInteractivePreviewCard(
-                    p, sticky, BramsThemes.getThemeId(act), BramsThemes.getThemeMode(act), previewMetaRef, true);
-            liquidPreview = null;
-        } else {
+        final BramsThemesUi.GboardStockPreviewView gboardPreview;
+        if (BramsThemes.isLiquidEngine(act)) {
             act.setLiquidBackdropActive(false);
             LinearLayout sticky = act.prepareStickyTop();
             LinearLayout liqWrap = new LinearLayout(act);
@@ -105,6 +100,33 @@ public final class BramsLightsUi {
             liqWrap.addView(meta, new LinearLayout.LayoutParams(MATCH, WRAP));
             sticky.addView(liqWrap, new LinearLayout.LayoutParams(MATCH, WRAP));
             livePreview = null;
+            gboardPreview = null;
+        } else if (BramsThemes.isGboardEngine(act)) {
+            act.setLiquidBackdropActive(false);
+            LinearLayout sticky = act.prepareStickyTop();
+            LinearLayout gbWrap = new LinearLayout(act);
+            gbWrap.setOrientation(LinearLayout.VERTICAL);
+            gbWrap.setPadding(p.px(16f), p.px(2f), p.px(16f), p.px(8f));
+            LinearLayout gbCard = AppleHigUi.createInsetCard(p);
+            gbCard.setPadding(p.px(8f), p.px(8f), p.px(8f), p.px(7f));
+            gboardPreview = new BramsThemesUi.GboardStockPreviewView(act, p.dp);
+            int gbH = p.px(GBramsEnginePrefs.getBool(act, GBramsEnginePrefs.KEY_NUMBER_ROW, false) ? 186f : 164f);
+            gbCard.addView(gboardPreview, new LinearLayout.LayoutParams(MATCH, gbH));
+            TextView meta = AppleHigUi.label(act, "", 12f, p.secondaryLabel, 0);
+            meta.setPadding(p.px(4f), p.px(5f), p.px(4f), 0);
+            previewMetaRef[0] = meta;
+            gbCard.addView(meta, new LinearLayout.LayoutParams(MATCH, WRAP));
+            gbWrap.addView(gbCard, new LinearLayout.LayoutParams(MATCH, WRAP));
+            sticky.addView(gbWrap, new LinearLayout.LayoutParams(MATCH, WRAP));
+            livePreview = null;
+            liquidPreview = null;
+        } else {
+            act.setLiquidBackdropActive(false);
+            LinearLayout sticky = act.prepareStickyTop();
+            livePreview = BramsThemesUi.createInteractivePreviewCard(
+                    p, sticky, BramsThemes.getThemeId(act), BramsThemes.getThemeMode(act), previewMetaRef, true);
+            liquidPreview = null;
+            gboardPreview = null;
         }
 
         final Runnable syncLivePreview = new Runnable() {
@@ -119,8 +141,16 @@ public final class BramsLightsUi {
                     }
                     return;
                 }
+                if (gboardPreview != null) {
+                    gboardPreview.syncFromContext();
+                    if (previewMetaRef[0] != null) {
+                        previewMetaRef[0].setText("Xem trước Gboard gốc  ·  RGB: " + rmLabel + "  ·  Chạm phím để thử");
+                    }
+                    return;
+                }
                 if (livePreview == null) return;
                 livePreview.setLayout(BramsThemesUi.buildFullPreviewLayout(act));
+                livePreview.setSpaceLabel(BramsThemes.isBlankKeys(act) ? "" : "GBrams");
                 BramsThemes.applySettingsToBramsView(
                         act, livePreview, BramsThemes.getThemeId(act), BramsThemes.getThemeMode(act), false);
                 livePreview.wakeUp();
@@ -277,6 +307,9 @@ public final class BramsLightsUi {
                         updateModeUi.run();
                         syncLivePreview.run();
                         pulseDemoRgbOnPreview(livePreview, modeId);
+                        if (gboardPreview != null && ("reactive".equals(modeId) || "ripple".equals(modeId))) {
+                            gboardPreview.pulseCenterTap();
+                        }
                     }
                 });
 
@@ -296,6 +329,9 @@ public final class BramsLightsUi {
                 BramsEffects.setRgbColor(act, colorVal);
                 syncLivePreview.run();
                 pulseDemoRgbOnPreview(livePreview, BramsEffects.getRgbMode(act));
+                if (gboardPreview != null) {
+                    gboardPreview.pulseCenterTap();
+                }
                 for (RgbMiniBoardView mb : miniBoards) if (mb != null) mb.invalidate();
             }
         });

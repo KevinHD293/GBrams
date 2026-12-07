@@ -436,11 +436,7 @@ public final class BramsThemes {
             liveIv = BramsHook.getLastInputView();
         }
         if (!shouldRunBramsRenderer(sAppearanceEngine)) {
-            if (shouldRunLiquidRenderer(sAppearanceEngine)) {
-                LiquidBridge.onLightingPrefsChanged(liveIv);
-            } else if (liveIv != null) {
-                liveIv.invalidate();
-            }
+            LiquidBridge.onLightingPrefsChanged(liveIv);
             return;
         }
         BramsCanvasView host = sLiveCanvas;
@@ -718,6 +714,9 @@ public final class BramsThemes {
             }
         } else if (bv != null && shouldRunBramsRenderer(sAppearanceEngine)) {
             bv.wakeUp();
+        } else if (!shouldRunBramsRenderer(sAppearanceEngine)) {
+            View liveIv = sActiveInputViewRef != null ? sActiveInputViewRef.get() : BramsHook.getLastInputView();
+            LiquidBridge.onLightingPrefsChanged(liveIv);
         }
     }
 
@@ -1179,7 +1178,16 @@ public final class BramsThemes {
     }
 
     public static boolean isRgbAllowedForEngine(String engineId) {
-        return !shouldRunGboardStockTheme(engineId);
+        return true;
+    }
+
+    public static boolean isActiveBodyUtilityPanel(View inputView) {
+        if (!(inputView instanceof ViewGroup)) return false;
+        View body = inputView.findViewById(ID_BODY_HOLDER);
+        if (!(body instanceof ViewGroup) || body.getVisibility() != View.VISIBLE) return false;
+        View activeChild = resolveActiveBodyKeyboardView(body);
+        View scanRoot = activeChild != null ? activeChild : body;
+        return (scanRoot instanceof ViewGroup) && hasUtilityPanelViews((ViewGroup) scanRoot, 0);
     }
 
     public static String normalizeGboardThemeMode(String raw) {
@@ -1526,6 +1534,7 @@ public final class BramsThemes {
             LiquidBridge.syncMasterEngine(ctx, false, sLiquidSavedGlassOn, inputView);
             LiquidBridge.releaseForceNight(ctx);
             LiquidBridge.enforceOpaqueIfReady(inputView, false, false);
+            inputView.setWillNotDraw(false);
             if (inputView instanceof ViewGroup) {
                 stripLiquidDrawablesInTree((ViewGroup) inputView, 0);
                 restoreTreeFromBrams((ViewGroup) inputView, 0);

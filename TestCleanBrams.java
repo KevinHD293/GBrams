@@ -181,8 +181,8 @@ public final class TestCleanBrams {
                 + "and all v1.0.1 crash-fix & battery-saving invariants verified!");
 
         // 8. Verify v1.0.2 Apple HIG Design System, Unified 4-Tab Architecture & Zero-Overlap State Sync!
-        if (!"1.2.5".equals(AppleHigUi.GBRAMS_VERSION)) {
-            throw new AssertionError("Expected GBRAMS_VERSION 1.2.5, got " + AppleHigUi.GBRAMS_VERSION);
+        if (!"1.2.6".equals(AppleHigUi.GBRAMS_VERSION)) {
+            throw new AssertionError("Expected GBRAMS_VERSION 1.2.6, got " + AppleHigUi.GBRAMS_VERSION);
         }
         AppleHigUi.HigPalette lightHig = AppleHigUi.HigPalette.forColors(false, 1.0f);
         AppleHigUi.HigPalette darkHig = AppleHigUi.HigPalette.forColors(true, 1.0f);
@@ -759,8 +759,8 @@ public final class TestCleanBrams {
         System.out.println("PASS TestCleanBrams v1.0.4: Brams Bare-Switch Entrance Animation, Android 13-16 SubPage Back Navigation, Vietnamese Function Search, and Verbatim Brams Spacebar Swipe & 2D Hold-Trackpad verified!");
 
         // 20. Verify v1.0.5+ Release — Version 1.0.9, Liquid Anti-Flicker Guards & Large-Font Update Popup Layout:
-        if (!"1.2.5".equals(AppleHigUi.GBRAMS_VERSION)) {
-            throw new AssertionError("Expected AppleHigUi.GBRAMS_VERSION == '1.2.5', got '" + AppleHigUi.GBRAMS_VERSION + "'");
+        if (!"1.2.6".equals(AppleHigUi.GBRAMS_VERSION)) {
+            throw new AssertionError("Expected AppleHigUi.GBRAMS_VERSION == '1.2.6', got '" + AppleHigUi.GBRAMS_VERSION + "'");
         }
 
         // 20a. Liquid anti-flicker guards:
@@ -4214,8 +4214,8 @@ public final class TestCleanBrams {
         }
         if (!BramsThemes.isRgbAllowedForEngine("brams")
                 || !BramsThemes.isRgbAllowedForEngine("liquid")
-                || BramsThemes.isRgbAllowedForEngine("gboard")) {
-            throw new AssertionError("Stock Gboard theme MUST disallow RGB while Brams and Liquid allow RGB!");
+                || !BramsThemes.isRgbAllowedForEngine("gboard")) {
+            throw new AssertionError("All 3 engines (Brams, Liquid, Stock Gboard) MUST allow RGB in v1.2.6+!");
         }
         if (BramsThemes.gboardThemeResForStock(false, 34, false) != 0x7f1408e0
                 || BramsThemes.gboardThemeResForStock(true, 34, false) != 0x7f1408df
@@ -4584,5 +4584,42 @@ public final class TestCleanBrams {
             }
         }
         System.out.println("PASS TestCleanBrams v1.2.5: Universal Blank Keys ('Phím trống') across Brams 3D, Liquid, and Stock Gboard verified!");
+
+        // 51. Verify v1.2.6 Fix for Blank-Screen Settings Regression & Full RGB Unlock on Stock Gboard:
+        // 51a. Active visible tab (!inSubPage && !searchActive && tabIdx == currentTab) MUST NEVER be wiped by removeAllViews():
+        for (int curTab = 0; curTab < 4; curTab++) {
+            if (BramsSettingsActivity.shouldInvalidateCachedTabPanel(curTab, curTab, false, false, false)
+                    || BramsSettingsActivity.shouldInvalidateCachedTabPanel(curTab, curTab, false, false, true)) {
+                throw new AssertionError("Visible active tab " + curTab + " must NEVER be wiped in place!");
+            }
+        }
+        // Off-screen non-Brams-Tab0 panels MUST invalidate so switching tabs reflects cross-tab toggle mutations:
+        if (!BramsSettingsActivity.shouldInvalidateCachedTabPanel(0, 3, false, false, false)
+                || !BramsSettingsActivity.shouldInvalidateCachedTabPanel(3, 0, false, false, false)
+                || !BramsSettingsActivity.shouldInvalidateCachedTabPanel(2, 0, false, false, true)) {
+            throw new AssertionError("Off-screen cached tabs must invalidate on cross-tab toggle mutation!");
+        }
+        // In SubPage or Search mode, currentTab is off-screen (hidden behind subPageHost/searchHost), so non-Brams-Tab0 invalidates:
+        if (!BramsSettingsActivity.shouldInvalidateCachedTabPanel(0, 0, true, false, false)
+                || !BramsSettingsActivity.shouldInvalidateCachedTabPanel(0, 0, false, true, false)
+                || !BramsSettingsActivity.shouldInvalidateCachedTabPanel(3, 3, true, false, true)) {
+            throw new AssertionError("Hidden tab behind SubPage or Search must invalidate so closing rebuilds fresh state!");
+        }
+        // Brams Tab 0's heavy 236-theme grid is ALWAYS preserved and refreshed in-place via tabRefreshers[0]:
+        if (BramsSettingsActivity.shouldInvalidateCachedTabPanel(0, 3, false, false, true)
+                || BramsSettingsActivity.shouldInvalidateCachedTabPanel(0, 0, true, false, true)
+                || BramsSettingsActivity.shouldInvalidateCachedTabPanel(0, 0, false, true, true)) {
+            throw new AssertionError("Brams 236-theme Tab 0 grid must never be torn down by toggle mutations!");
+        }
+
+        // 51b. Stock Gboard RGB Overlay Lighting Gate:
+        if (!com.liquidglass.kb.LiquidBridge.canRunOverlayLightingForEngine(false, true, false)
+                || !com.liquidglass.kb.LiquidBridge.canRunOverlayLightingForEngine(false, true, true)
+                || !com.liquidglass.kb.LiquidBridge.canRunOverlayLightingForEngine(true, false, true)
+                || com.liquidglass.kb.LiquidBridge.canRunOverlayLightingForEngine(true, false, false)
+                || com.liquidglass.kb.LiquidBridge.canRunOverlayLightingForEngine(false, false, true)) {
+            throw new AssertionError("LiquidBridge.canRunOverlayLightingForEngine failed Stock Gboard / Liquid truth table!");
+        }
+        System.out.println("PASS TestCleanBrams v1.2.6: Active-Tab White-Screen Fix & Stock Gboard Full 13-Mode RGB Unlock verified!");
     }
 }
