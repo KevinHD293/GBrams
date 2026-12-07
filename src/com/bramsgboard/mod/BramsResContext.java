@@ -14,6 +14,8 @@ import android.util.DisplayMetrics;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
 
 /**
  * Wraps Gboard's Context so transplanted com.brams.orig.{L1,N1,P1} classes resolve all 0x7f
@@ -23,9 +25,16 @@ import java.io.InputStream;
 public final class BramsResContext extends ContextWrapper {
     private static final String ASSET_NAME = "brams_res.apk";
     private static final String EXTRACTED_NAME = "brams_res_1520_v2.apk";
+    private static final String BRAND_FONT_ENTRY = "res/font/google_sans_flex.ttf";
+    private static final String EXTRACTED_FONT_NAME = "google_sans_flex_1520.ttf";
 
     private static volatile Resources sBaseBramsRes;
     private static volatile Typeface sBrandTypeface;
+    private static volatile Typeface sBrandTf500;
+    private static volatile Typeface sBrandTf600;
+    private static volatile Typeface sSystemTf400;
+    private static volatile Typeface sSystemTf500;
+    private static volatile Typeface sSystemTf600;
     private static volatile boolean sGlobalsInitialized;
     private static int sLastNightMask = -1;
     private static int sLastDensityDpi = -1;
@@ -110,20 +119,158 @@ public final class BramsResContext extends ContextWrapper {
         }
     }
 
+    public static void setBrandTypefaceForTest(Typeface tf) {
+        synchronized (BramsResContext.class) {
+            sBrandTypeface = tf;
+            sBrandTf500 = null;
+            sBrandTf600 = null;
+        }
+    }
+
     public static Typeface getBrandTypeface(Context ctx) {
         if (sBrandTypeface != null) return sBrandTypeface;
         synchronized (BramsResContext.class) {
             if (sBrandTypeface != null) return sBrandTypeface;
-            try {
-                Context wrapped = wrap(ctx);
-                Typeface tf = com.brams.orig.V0.k.a(wrapped);
-                if (tf != null) {
-                    sBrandTypeface = tf;
-                    return tf;
-                }
-            } catch (Throwable ignore) {}
+            if (ctx != null) {
+                try {
+                    File fontFile = ensureExtractedBrandFont(ctx);
+                    if (fontFile != null && fontFile.exists() && fontFile.length() > 10000L) {
+                        Typeface fromFile = Typeface.createFromFile(fontFile);
+                        if (fromFile != null) {
+                            sBrandTypeface = fromFile;
+                            return fromFile;
+                        }
+                    }
+                } catch (Throwable ignore) {}
+                try {
+                    Context wrapped = wrap(ctx);
+                    Typeface tf = com.brams.orig.V0.k.a(wrapped);
+                    if (tf != null) {
+                        sBrandTypeface = tf;
+                        return tf;
+                    }
+                } catch (Throwable ignore) {}
+            }
             sBrandTypeface = Typeface.create("sans-serif", Typeface.NORMAL);
             return sBrandTypeface;
+        }
+    }
+
+    public static Typeface resolveKeyboardTypeface(Context ctx, boolean useSystemFont, int weight) {
+        if (useSystemFont) {
+            return resolveSystemTypefaceForWeight(weight);
+        }
+        return resolveBrandTypefaceForWeight(ctx, weight);
+    }
+
+    private static Typeface resolveBrandTypefaceForWeight(Context ctx, int weight) {
+        Typeface base = getBrandTypeface(ctx);
+        if (weight <= 450) {
+            return base;
+        }
+        if (weight <= 550) {
+            Typeface m = sBrandTf500;
+            if (m != null) return m;
+            synchronized (BramsResContext.class) {
+                if (sBrandTf500 != null) return sBrandTf500;
+                Typeface created = (Build.VERSION.SDK_INT >= 28)
+                        ? Typeface.create(base, 500, false)
+                        : Typeface.create(base, Typeface.NORMAL);
+                sBrandTf500 = created != null ? created : base;
+                return sBrandTf500;
+            }
+        }
+        Typeface s = sBrandTf600;
+        if (s != null) return s;
+        synchronized (BramsResContext.class) {
+            if (sBrandTf600 != null) return sBrandTf600;
+            Typeface created = (Build.VERSION.SDK_INT >= 28)
+                    ? Typeface.create(base, 600, false)
+                    : Typeface.create(base, Typeface.BOLD);
+            sBrandTf600 = created != null ? created : base;
+            return sBrandTf600;
+        }
+    }
+
+    private static Typeface resolveSystemTypefaceForWeight(int weight) {
+        if (weight <= 450) {
+            Typeface r = sSystemTf400;
+            if (r != null) return r;
+            synchronized (BramsResContext.class) {
+                if (sSystemTf400 != null) return sSystemTf400;
+                Typeface base = Typeface.SANS_SERIF != null
+                        ? Typeface.SANS_SERIF
+                        : Typeface.create("sans-serif", Typeface.NORMAL);
+                sSystemTf400 = base != null ? base : Typeface.DEFAULT;
+                return sSystemTf400;
+            }
+        }
+        if (weight <= 550) {
+            Typeface m = sSystemTf500;
+            if (m != null) return m;
+            synchronized (BramsResContext.class) {
+                if (sSystemTf500 != null) return sSystemTf500;
+                Typeface med = Typeface.create("sans-serif-medium", Typeface.NORMAL);
+                if (med == null) {
+                    med = resolveSystemTypefaceForWeight(400);
+                }
+                sSystemTf500 = med;
+                return sSystemTf500;
+            }
+        }
+        Typeface s = sSystemTf600;
+        if (s != null) return s;
+        synchronized (BramsResContext.class) {
+            if (sSystemTf600 != null) return sSystemTf600;
+            Typeface base = resolveSystemTypefaceForWeight(400);
+            Typeface semi = (Build.VERSION.SDK_INT >= 28)
+                    ? Typeface.create(base, 600, false)
+                    : Typeface.create("sans-serif-medium", Typeface.BOLD);
+            sSystemTf600 = semi != null ? semi : base;
+            return sSystemTf600;
+        }
+    }
+
+    private static File ensureExtractedBrandFont(Context ctx) {
+        try {
+            File apkFile = ensureExtractedApk(ctx);
+            if (apkFile == null || !apkFile.exists()) return null;
+            File dir = apkFile.getParentFile();
+            File dst = new File(dir, EXTRACTED_FONT_NAME);
+            if (dst.exists() && dst.length() > 10000L) {
+                return dst;
+            }
+            File tmp = new File(dir, EXTRACTED_FONT_NAME + ".tmp");
+            if (tmp.exists()) tmp.delete();
+            ZipFile zf = new ZipFile(apkFile);
+            try {
+                ZipEntry ze = zf.getEntry(BRAND_FONT_ENTRY);
+                if (ze == null) return null;
+                InputStream in = zf.getInputStream(ze);
+                try {
+                    FileOutputStream out = new FileOutputStream(tmp);
+                    try {
+                        byte[] buf = new byte[16384];
+                        int n;
+                        while ((n = in.read(buf)) > 0) {
+                            out.write(buf, 0, n);
+                        }
+                        out.flush();
+                    } finally {
+                        out.close();
+                    }
+                } finally {
+                    in.close();
+                }
+            } finally {
+                zf.close();
+            }
+            if (dst.exists()) dst.delete();
+            if (!tmp.renameTo(dst)) return null;
+            dst.setReadOnly();
+            return dst;
+        } catch (Throwable ignore) {
+            return null;
         }
     }
 

@@ -849,4 +849,37 @@ public final class BramsPrefs {
             }
         }
     }
+
+    public static boolean hasPrivateUseIconGlyph(CharSequence cs) {
+        if (cs == null || cs.length() == 0) return false;
+        int cp = Character.codePointAt(cs, 0);
+        return (cp >= 0xE000 && cp <= 0xF8FF) || cp >= 0xF0000;
+    }
+
+    public static void applyTypefaceIfChanged(TextView tv, android.graphics.Typeface tf) {
+        if (tv == null || tf == null) return;
+        if (hasPrivateUseIconGlyph(tv.getText())) return;
+        if (tv.getTypeface() != tf) {
+            tv.setTypeface(tf);
+        }
+    }
+
+    public static void applyKeyboardTypefaceInTree(View root, boolean useSystemFont, int depth) {
+        if (root == null || depth > 14) return;
+        if (root instanceof TextView) {
+            TextView tv = (TextView) root;
+            android.graphics.Typeface cur = tv.getTypeface();
+            int weight = (cur != null && cur.isBold()) ? 600 : 500;
+            android.graphics.Typeface target = BramsResContext.resolveKeyboardTypeface(
+                    tv.getContext(), useSystemFont, weight);
+            applyTypefaceIfChanged(tv, target);
+            return;
+        }
+        if (root instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) root;
+            for (int i = 0, n = vg.getChildCount(); i < n; i++) {
+                applyKeyboardTypefaceInTree(vg.getChildAt(i), useSystemFont, depth + 1);
+            }
+        }
+    }
 }

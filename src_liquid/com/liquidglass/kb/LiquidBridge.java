@@ -145,9 +145,14 @@ public final class LiquidBridge {
         if (subtreeRoot == null) return;
         try {
             clearStyledTree(subtreeRoot, 0);
+            Context subCtx = subtreeRoot.getContext();
+            com.bramsgboard.mod.BramsPrefs.applyKeyboardTypefaceInTree(
+                    subtreeRoot,
+                    com.bramsgboard.mod.BramsThemes.isSystemFont(subCtx),
+                    0);
             com.bramsgboard.mod.BramsPrefs.syncSuggestionDividersInTree(
                     subtreeRoot,
-                    com.bramsgboard.mod.GBramsToolsUi.isHideSuggestionDividersEnabled(subtreeRoot.getContext()),
+                    com.bramsgboard.mod.GBramsToolsUi.isHideSuggestionDividersEnabled(subCtx),
                     false,
                     0);
             if (inputView != null
@@ -219,6 +224,9 @@ public final class LiquidBridge {
     public static void onLiquidSoftKeyBound(View skv) {
         if (skv == null) return;
         try {
+            Context ctx = skv.getContext();
+            com.bramsgboard.mod.BramsPrefs.applyKeyboardTypefaceInTree(
+                    skv, com.bramsgboard.mod.BramsThemes.isSystemFont(ctx), 0);
             if (skv instanceof ViewGroup) {
                 boolean hasPrimIcon = com.bramsgboard.mod.BramsPrefs.hasVisiblePrimaryIcon(skv);
                 CharSequence cdCs = skv.getContentDescription();

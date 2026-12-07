@@ -1,3 +1,13 @@
+## 1.2.3
+- **Sửa triệt để cài đặt Phông chữ hệ thống trên cả hai giao diện Brams 3D và Liquid**:
+  - Trích xuất trực tiếp phông chữ thương hiệu `Google Sans Flex` đóng gói sẵn và đồng bộ đủ 3 độ đậm (`400`, `500`, `600`) vào toàn bộ trường vẽ ký tự nắp phím của nhân **Brams 3D** (`e3`, `f3`, `g3`, `i3`), thanh gợi ý từ, thanh công cụ và toàn bộ nắp phím / khung xem trước của **Liquid**, giúp chuyển đổi tức thì giữa phông chữ `Google Sans Flex` và phông chữ mặc định của hệ thống.
+  - Bổ sung tuỳ chọn **Phông chữ hệ thống** ngay trong mục **Hiệu ứng kính lỏng** của giao diện **Liquid**, đồng thời lược bỏ thẻ **Đèn LED RGB & Ánh sáng mặt kính** trùng lặp bên tab **Liquid** (tập trung quản lý thống nhất tại tab **Ánh sáng**).
+- **Chuẩn hoá 3 mức Tự động sửa từ thông minh (`Tắt` · `Vừa phải` · `Linh hoạt`)**:
+  - Huỷ ngay phiên tự sửa lỗi C++ đang hoạt động khi người dùng chuyển chế độ để áp dụng ngưỡng mới tức thì từ phím tiếp theo (`Tắt` không can thiệp từ gõ; `Vừa phải` giữ ngưỡng thận trọng `0.185f` và chỉ gợi ý tách từ trên thanh đề xuất thay vì tự tách khi bấm dấu cách; `Linh hoạt` áp dụng ngưỡng `0.067f` kèm tự động tách từ dính dấu cách Viterbi).
+- **Sửa toàn diện tính năng Gõ tắt (thêm & bung từ gõ tắt)**:
+  - Tích hợp bộ xử lý **Gõ tắt** trực tiếp vào luồng gõ thông minh `GBramsSmartEngine` & `BramsLatinBridge`, tương thích hoàn toàn với kiểu gõ Tiếng Việt Telex/VNI (các mã dễ biến dấu như `dc`, `dd`, `as`, `ow`, `sdt`, `s1`) trên cả 3 chế độ (**Hiện gợi ý** đưa thẳng lên vị trí đầu thanh gợi ý thật, **Tự bung khi Cách** tự thay thế khi nhấn `Space`/dấu câu mà không lệch bộ đệm từ tiếp theo và hỗ trợ bấm `Backspace` 1 lần để hoàn tác về chữ tắt gốc, **Cả hai** kết hợp đồng thời), đồng bộ hai chiều `CE/DE` và Sao lưu / Khôi phục.
+- **Loại bỏ hiệu ứng vệt sóng chạy theo dấu cách sau khi gõ xong từ**: chặn hoàn toàn vệt lướt `GestureOverlayView` và đường nối đa điểm `ChordTrackOverlayView` kích hoạt nhầm vào phím cách khi vừa kết thúc gõ từ và nhấn phím cách, giữ nguyên vuốt con trỏ / chuyển ngôn ngữ trên phím cách và gõ lướt đơn ngón bình thường.
+
 ## 1.2.2
 - **Nâng cấp cơ chế gõ Tiếng Việt & khôi phục tổ hợp âm tiết sau khi xoá dấu cách (`VietIme.pass` + 3 cửa ngõ Re-Composing)**:
   - Khắc phục triệt để lỗi gõ từ chưa bỏ dấu hoặc gõ dở âm tiết rồi bấm nhầm dấu cách, xoá dấu cách đi và gõ tiếp bị mất ghép dấu (ví dụ gõ `"go"` → `Space` → `Backspace` → `'x'` ra **`"gõ"`** thay vì `"gox"`, hoặc `"truo"` → `Space` → `Backspace` → `"ngwf"` ra **`"trường"`**, `"ngo"` → `Space` → `Backspace` → `"aif"` ra **`"ngoài"`**).

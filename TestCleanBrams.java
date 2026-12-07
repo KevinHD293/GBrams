@@ -181,8 +181,8 @@ public final class TestCleanBrams {
                 + "and all v1.0.1 crash-fix & battery-saving invariants verified!");
 
         // 8. Verify v1.0.2 Apple HIG Design System, Unified 4-Tab Architecture & Zero-Overlap State Sync!
-        if (!"1.2.2".equals(AppleHigUi.GBRAMS_VERSION)) {
-            throw new AssertionError("Expected GBRAMS_VERSION 1.2.2, got " + AppleHigUi.GBRAMS_VERSION);
+        if (!"1.2.3".equals(AppleHigUi.GBRAMS_VERSION)) {
+            throw new AssertionError("Expected GBRAMS_VERSION 1.2.3, got " + AppleHigUi.GBRAMS_VERSION);
         }
         AppleHigUi.HigPalette lightHig = AppleHigUi.HigPalette.forColors(false, 1.0f);
         AppleHigUi.HigPalette darkHig = AppleHigUi.HigPalette.forColors(true, 1.0f);
@@ -758,8 +758,8 @@ public final class TestCleanBrams {
         System.out.println("PASS TestCleanBrams v1.0.4: Brams Bare-Switch Entrance Animation, Android 13-16 SubPage Back Navigation, Vietnamese Function Search, and Verbatim Brams Spacebar Swipe & 2D Hold-Trackpad verified!");
 
         // 20. Verify v1.0.5+ Release — Version 1.0.9, Liquid Anti-Flicker Guards & Large-Font Update Popup Layout:
-        if (!"1.2.2".equals(AppleHigUi.GBRAMS_VERSION)) {
-            throw new AssertionError("Expected AppleHigUi.GBRAMS_VERSION == '1.2.2', got '" + AppleHigUi.GBRAMS_VERSION + "'");
+        if (!"1.2.3".equals(AppleHigUi.GBRAMS_VERSION)) {
+            throw new AssertionError("Expected AppleHigUi.GBRAMS_VERSION == '1.2.3', got '" + AppleHigUi.GBRAMS_VERSION + "'");
         }
 
         // 20a. Liquid anti-flicker guards:
@@ -2976,20 +2976,20 @@ public final class TestCleanBrams {
         GBramsSmartEngine.resetBackendForTest();
         System.out.println("PASS TestCleanBrams v1.1.7: No Composing Underline, Custom Keycap Overflow Fix, 100% Unified Apple HIG UI, Full Live Keyboard Preview, Habit Learning Statistics, and 'Qtrọng' Abbreviation Support verified!");
 
-        // 33. Verify v1.1.9 Item 1 — Liquid UI restored to exact v1.1.7 Apple HIG unified design (while preserving v1.1.8 privacy-safe habit stats):
+        // 33. Verify v1.2.3 Item 4 — Liquid UI removes redundant RGB & Glass Lighting card (centralized in Tab 3 Lights), while keeping LiquidBridge 13-mode RGB runtime intact:
         boolean has117InlineRgbCard = false;
         boolean has118StageMethod = false;
         for (java.lang.reflect.Method m : LiquidThemesUi.class.getDeclaredMethods()) {
             if ("attachLiquidRgbLightingCard".equals(m.getName())) has117InlineRgbCard = true;
             if ("mountLiquidPreviewStage".equals(m.getName())) has118StageMethod = true;
         }
-        if (!has117InlineRgbCard || has118StageMethod) {
-            throw new AssertionError("LiquidThemesUi must match v1.1.7 Apple HIG layout (attachLiquidRgbLightingCard=true, mountLiquidPreviewStage=false)!");
+        if (has117InlineRgbCard || has118StageMethod) {
+            throw new AssertionError("LiquidThemesUi must not embed attachLiquidRgbLightingCard or mountLiquidPreviewStage!");
         }
         java.util.List<GBramsSearch.SearchItem> cat119 = GBramsSearch.buildCatalog(null);
         java.util.List<GBramsSearch.SearchItem> liqRgbSearch = GBramsSearch.search(cat119, "anh sang mat kinh liquid");
-        if (liqRgbSearch.isEmpty() || !"Giao diện › Chế độ Liquid".equals(liqRgbSearch.get(0).breadcrumb)) {
-            throw new AssertionError("Searching Liquid glass lighting must match v1.1.7 ('Giao diện › Chế độ Liquid'), got: "
+        if (liqRgbSearch.isEmpty() || !"Ánh sáng › Chế độ đèn RGB & Mặt kính".equals(liqRgbSearch.get(0).breadcrumb)) {
+            throw new AssertionError("Searching Liquid glass lighting must route to Tab 3 ('Ánh sáng › Chế độ đèn RGB & Mặt kính'), got: "
                     + (liqRgbSearch.isEmpty() ? "empty" : liqRgbSearch.get(0).breadcrumb));
         }
         for (String modeId : BramsEffects.RGB_MODES) {
@@ -3760,5 +3760,363 @@ public final class TestCleanBrams {
         }
         GBramsSmartEngine.resetBackendForTest();
         System.out.println("PASS TestCleanBrams v1.2.2: Native VietIme.pass & 3-Gate Re-Composing verified!");
+
+        // 47. Verify v1.2.3 — System Font (Brams 3D + Liquid), 3-Mode Auto-Correction, Native Text Shortcuts, Liquid UI Cleanup & Spacebar Wave Suppression:
+        // 47a. System Font ("Phông chữ hệ thống") across Brams 3D keycap typefaces (e3, f3, g3, i3) & TextView trees:
+        android.graphics.Typeface mockBrandTf = android.graphics.Typeface.create("google-sans-flex-test", android.graphics.Typeface.NORMAL);
+        BramsResContext.setBrandTypefaceForTest(mockBrandTf);
+        android.graphics.Typeface brand400 = BramsResContext.resolveKeyboardTypeface(null, false, 400);
+        android.graphics.Typeface brand500 = BramsResContext.resolveKeyboardTypeface(null, false, 500);
+        android.graphics.Typeface brand600 = BramsResContext.resolveKeyboardTypeface(null, false, 600);
+        android.graphics.Typeface sys400 = BramsResContext.resolveKeyboardTypeface(null, true, 400);
+        android.graphics.Typeface sys500 = BramsResContext.resolveKeyboardTypeface(null, true, 500);
+        android.graphics.Typeface sys600 = BramsResContext.resolveKeyboardTypeface(null, true, 600);
+        if (brand400 == null || sys400 == null || brand400 == sys400 || brand500 == sys500 || brand600 == sys600) {
+            throw new AssertionError("resolveKeyboardTypeface must distinguish Brand font vs System font across weights 400/500/600!");
+        }
+        class FinalTypefaceHolder {
+            public final android.graphics.Typeface e3 = null;
+            public final android.graphics.Typeface f3 = null;
+            public final android.graphics.Typeface g3 = null;
+            public final android.graphics.Paint i3 = new android.graphics.Paint();
+        }
+        try {
+            com.brams.orig.P1.a1.class.getDeclaredField("e3");
+            com.brams.orig.P1.a1.class.getDeclaredField("f3");
+            com.brams.orig.P1.a1.class.getDeclaredField("g3");
+            com.brams.orig.P1.a1.class.getDeclaredField("i3");
+        } catch (NoSuchFieldException nsfe) {
+            throw new AssertionError("Missing P1.a1 typeface/paint fields: " + nsfe);
+        }
+        FinalTypefaceHolder fontView = new FinalTypefaceHolder();
+        BramsThemes.applyTypefacesReflective(fontView, brand400, brand500, brand600);
+        if (fontView.getClass().getDeclaredFields().length < 4
+                || !BramsThemes.verifyReflectiveTypefaces(fontView, brand400, brand500, brand600)) {
+            throw new AssertionError("applyTypefacesReflective(brand) must update final e3/f3/g3/i3 to Brand typefaces!");
+        }
+        BramsThemes.applyTypefacesReflective(fontView, sys400, sys500, sys600);
+        if (!BramsThemes.verifyReflectiveTypefaces(fontView, sys400, sys500, sys600)) {
+            throw new AssertionError("applyTypefacesReflective(system) must update final e3/f3/g3/i3 to System typefaces!");
+        }
+        BramsResContext.setBrandTypefaceForTest(null);
+
+        // 47b. Smart Auto-Correction 3 modes ("Tắt", "Vừa phải", "Linh hoạt"):
+        GBramsSmartEngine.installMockReadyEngineForTest(mockBackend);
+        GBramsSmartEngine.setViInputMethod(null, GBramsSmartEngine.METHOD_TELEX);
+        GBramsSmartEngine.setSmartSpellCheckEnabled(null, true);
+        GBramsSmartEngine.setTextShortcutsForTest(false, 0, java.util.Collections.<String, String>emptyMap());
+
+        // Switching mode mid-composing (AGGRESSIVE -> OFF) must immediately invalidate stale sActiveAutoCorrPtr!
+        GBramsSmartEngine.setAutoCorrectMode(null, GBramsSmartEngine.MODE_AGGRESSIVE);
+        GBramsSmartEngine.resetComposingState();
+        for (char c : "teh".toCharArray()) {
+            GBramsSmartEngine.processComposingKey(GBramsSmartEngine.LANG_EN, c, 0, 0, "");
+        }
+        GBramsSmartEngine.setAutoCorrectMode(null, GBramsSmartEngine.MODE_OFF);
+        GBramsSmartEngine.CommitDecision midSwitchOff =
+                GBramsSmartEngine.commitActiveComposingOnSeparator(" ", false, "", false);
+        if (!"teh".equals(midSwitchOff.committedWord) || midSwitchOff.wasAutoCorrected) {
+            throw new AssertionError("Switching to MODE_OFF mid-word must not auto-correct, got: " + midSwitchOff.committedWord);
+        }
+
+        // MODE_MODEST ("Vừa phải"): offers "xin chào" in suggestion strip for "xinchao", but does NOT aggressively auto-split on Spacebar!
+        GBramsSmartEngine.setAutoCorrectMode(null, GBramsSmartEngine.MODE_MODEST);
+        GBramsSmartEngine.resetComposingState();
+        for (char c : "xinchao".toCharArray()) {
+            GBramsSmartEngine.processComposingKey(GBramsSmartEngine.LANG_VI, c, 0, 0, "");
+        }
+        java.util.List<GBramsSmartEngine.CandidateItem> modestSplitCands =
+                GBramsSmartEngine.queryCandidates(GBramsSmartEngine.LANG_VI, "xinchao", "xinchao", "", 6);
+        boolean modestOfferedSplit = false;
+        for (GBramsSmartEngine.CandidateItem ci : modestSplitCands) {
+            if ("xin chào".equals(ci.commitText)) modestOfferedSplit = true;
+        }
+        if (!modestOfferedSplit) {
+            throw new AssertionError("MODE_MODEST must still offer 'xin chào' in suggestion strip for 'xinchao'!");
+        }
+        GBramsSmartEngine.CommitDecision modestNoAutoSplit =
+                GBramsSmartEngine.commitActiveComposingOnSeparator(" ", false, "", false);
+        if (!"xinchao".equals(modestNoAutoSplit.committedWord)) {
+            throw new AssertionError("MODE_MODEST must not auto-split 'xinchao' on Spacebar, got: " + modestNoAutoSplit.committedWord);
+        }
+
+        // MODE_AGGRESSIVE ("Linh hoạt"): auto-splits "xinchao" -> "xin chào" AND corrects "teh" -> "the" on Spacebar!
+        GBramsSmartEngine.setAutoCorrectMode(null, GBramsSmartEngine.MODE_AGGRESSIVE);
+        GBramsSmartEngine.resetComposingState();
+        for (char c : "xinchao".toCharArray()) {
+            GBramsSmartEngine.processComposingKey(GBramsSmartEngine.LANG_VI, c, 0, 0, "");
+        }
+        GBramsSmartEngine.CommitDecision aggrAutoSplit =
+                GBramsSmartEngine.commitActiveComposingOnSeparator(" ", false, "", false);
+        if (!"xin chào".equals(aggrAutoSplit.committedWord) || !aggrAutoSplit.wasAutoCorrected) {
+            throw new AssertionError("MODE_AGGRESSIVE must auto-split 'xinchao' -> 'xin chào', got: " + aggrAutoSplit.committedWord);
+        }
+
+        // 47c. Text Shortcuts ("Gõ tắt / thêm từ gõ tắt") across Mode 0 (Suggest), Mode 1 (Auto-expand on Space), Mode 2 (Both) + Vietnamese Telex:
+        java.util.LinkedHashMap<String, String> testShortcuts = new java.util.LinkedHashMap<String, String>();
+        testShortcuts.put("dc", "địa chỉ nhà");
+        testShortcuts.put("dd", "điện thoại di động");
+        testShortcuts.put("as", "anh sơn");
+        testShortcuts.put("sdt", "0901234567");
+        testShortcuts.put("s1", "Số 1 Đại Cồ Việt");
+
+        // Mode 0 ("Hiện gợi ý"): Telex "dd" -> composed "đ", raw "dd" MUST surface "điện thoại di động" at index 0, and Space keeps "đ"!
+        GBramsSmartEngine.setTextShortcutsForTest(true, 0, testShortcuts);
+        GBramsSmartEngine.resetComposingState();
+        GBramsSmartEngine.processComposingKey(GBramsSmartEngine.LANG_VI, 'd', 0, 0, "");
+        GBramsSmartEngine.KeyProcessResult ddRes =
+                GBramsSmartEngine.processComposingKey(GBramsSmartEngine.LANG_VI, 'd', 0, 0, "");
+        java.util.List<GBramsSmartEngine.CandidateItem> scMode0Cands =
+                GBramsSmartEngine.queryCandidates(GBramsSmartEngine.LANG_VI, ddRes.composedText, ddRes.rawText, "", 6);
+        if (scMode0Cands.isEmpty() || !"điện thoại di động".equals(scMode0Cands.get(0).commitText)
+                || scMode0Cands.get(0).isPrimaryHighlight) {
+            throw new AssertionError("Mode 0 shortcut 'dd' under Telex must show non-auto-commit 'điện thoại di động' at index 0!");
+        }
+        GBramsSmartEngine.CommitDecision scMode0Space =
+                GBramsSmartEngine.commitActiveComposingOnSeparator(" ", false, "", false);
+        if ("điện thoại di động".equals(scMode0Space.committedWord) || !"dd".equals(scMode0Space.committedWord)) {
+            throw new AssertionError("Mode 0 must not auto-expand on Spacebar, expected literal 'dd', got: " + scMode0Space.committedWord);
+        }
+
+        // Mode 2 ("Cả hai"): both highlights shortcut at index 0 AND auto-expands on Spacebar!
+        GBramsSmartEngine.setTextShortcutsForTest(true, 2, testShortcuts);
+        GBramsSmartEngine.resetComposingState();
+        GBramsSmartEngine.processComposingKey(GBramsSmartEngine.LANG_VI, 'a', 0, 0, "");
+        GBramsSmartEngine.KeyProcessResult asRes =
+                GBramsSmartEngine.processComposingKey(GBramsSmartEngine.LANG_VI, 's', 0, 0, "");
+        java.util.List<GBramsSmartEngine.CandidateItem> scMode2Cands =
+                GBramsSmartEngine.queryCandidates(GBramsSmartEngine.LANG_VI, asRes.composedText, asRes.rawText, "", 6);
+        if (scMode2Cands.isEmpty() || !"anh sơn".equals(scMode2Cands.get(0).commitText)
+                || !scMode2Cands.get(0).isPrimaryHighlight) {
+            throw new AssertionError("Mode 2 shortcut 'as' under Telex must highlight 'anh sơn' at index 0!");
+        }
+        GBramsSmartEngine.CommitDecision scMode2Space =
+                GBramsSmartEngine.commitActiveComposingOnSeparator(" ", false, "", false);
+        if (!"anh sơn".equals(scMode2Space.committedWord) || !scMode2Space.wasAutoCorrected) {
+            throw new AssertionError("Mode 2 shortcut 'as' must auto-expand to 'anh sơn' on Spacebar, got: " + scMode2Space.committedWord);
+        }
+
+        // Mode 1 ("Tự bung khi Cách") end-to-end through real BramsLatinBridge.onKeyEvent:
+        GBramsSmartEngine.setTextShortcutsForTest(true, 1, testShortcuts);
+        try {
+            final Class<?> bridgeCls = Class.forName("BramsLatinBridge");
+            final Class<?> oxkCls = Class.forName("oxk");
+            final Class<?> oheCls = Class.forName("ohe");
+            final Class<?> qbcCls = Class.forName("qbc");
+            final Class<?> pdxCls = Class.forName("pdx");
+            final java.lang.reflect.Method onKeyEv = bridgeCls.getMethod(
+                    "onKeyEvent", com.google.android.apps.inputmethod.libs.latin5.LatinIme.class, oheCls);
+            final StringBuilder edBefore = new StringBuilder();
+            final StringBuilder edComp = new StringBuilder();
+            Object hostProxy = java.lang.reflect.Proxy.newProxyInstance(
+                    oxkCls.getClassLoader(),
+                    new Class<?>[]{oxkCls},
+                    new java.lang.reflect.InvocationHandler() {
+                        @Override
+                        public Object invoke(Object proxy, java.lang.reflect.Method m, Object[] a) throws Throwable {
+                            String mn = m.getName();
+                            if ("t".equals(mn)) {
+                                edComp.setLength(0);
+                                if (a[0] != null) edComp.append(a[0].toString());
+                                return null;
+                            }
+                            if ("j".equals(mn)) {
+                                edBefore.append(edComp);
+                                edComp.setLength(0);
+                                return null;
+                            }
+                            if ("d".equals(mn)) {
+                                edComp.setLength(0);
+                                if (a[0] != null) edBefore.append(a[0].toString());
+                                return null;
+                            }
+                            if ("g".equals(mn)) {
+                                int delB = ((Integer) a[0]).intValue();
+                                if (delB > 0) {
+                                    int keep = Math.max(0, edBefore.length() - delB);
+                                    edBefore.setLength(keep);
+                                }
+                                return null;
+                            }
+                            if ("gc".equals(mn)) {
+                                int nBefore = ((Integer) a[0]).intValue();
+                                String fullBefore = edBefore.toString() + edComp.toString();
+                                int start = Math.max(0, fullBefore.length() - Math.max(0, nBefore));
+                                String sliceBefore = fullBefore.substring(start);
+                                Object pdx = pdxCls.newInstance();
+                                pdxCls.getField("b").set(pdx, sliceBefore);
+                                pdxCls.getField("c").setInt(pdx, sliceBefore.length());
+                                pdxCls.getField("d").setInt(pdx, sliceBefore.length());
+                                return pdx;
+                            }
+                            Class<?> rt = m.getReturnType();
+                            if (rt == boolean.class) return Boolean.FALSE;
+                            if (rt == int.class) return Integer.valueOf(0);
+                            return null;
+                        }
+                    });
+            final com.google.android.apps.inputmethod.libs.latin5.LatinIme scIme =
+                    new com.google.android.apps.inputmethod.libs.latin5.LatinIme();
+            com.google.android.apps.inputmethod.libs.latin5.LatinIme.class.getField("E").set(scIme, hostProxy);
+            com.google.android.libraries.inputmethod.metadata.ImeDef scImeDef =
+                    new com.google.android.libraries.inputmethod.metadata.ImeDef();
+            scImeDef.e = "vi-VN";
+            com.google.android.libraries.inputmethod.metadata.KeyboardGroupDef scKgDef =
+                    new com.google.android.libraries.inputmethod.metadata.KeyboardGroupDef();
+            scKgDef.c = "vietnamese_telex";
+            scImeDef.h = scKgDef;
+            scIme.F = scImeDef;
+
+            // Helper for sending keys
+            for (char c : "sdt a".toCharArray()) {
+                Object ev = oheCls.newInstance();
+                Object kd = qbcCls.newInstance();
+                qbcCls.getField("c").setInt(kd, c == ' ' ? android.view.KeyEvent.KEYCODE_SPACE : -10027);
+                qbcCls.getField("e").set(kd, String.valueOf(c));
+                Object arr = java.lang.reflect.Array.newInstance(qbcCls, 1);
+                java.lang.reflect.Array.set(arr, 0, kd);
+                oheCls.getField("b").set(ev, arr);
+                boolean handled = ((Boolean) onKeyEv.invoke(null, scIme, ev)).booleanValue();
+                if (!handled) {
+                    edBefore.append(edComp);
+                    edComp.setLength(0);
+                    edBefore.append(c);
+                }
+            }
+            String afterSdtA = edBefore.toString() + edComp.toString();
+            if (!"0901234567 a".equals(afterSdtA)) {
+                throw new AssertionError("Shortcut 'sdt' + Space + 'a' expected '0901234567 a' (zero buffer corruption), got '" + afterSdtA + "'");
+            }
+
+            // Telex-sensitive shortcuts "dd" and "as", plus 1-Backspace revert + Space literal keep on "dc":
+            edBefore.setLength(0);
+            edComp.setLength(0);
+            GBramsSmartEngine.resetComposingState();
+            for (char c : "dd ".toCharArray()) {
+                Object ev = oheCls.newInstance();
+                Object kd = qbcCls.newInstance();
+                qbcCls.getField("c").setInt(kd, c == ' ' ? android.view.KeyEvent.KEYCODE_SPACE : -10027);
+                qbcCls.getField("e").set(kd, String.valueOf(c));
+                Object arr = java.lang.reflect.Array.newInstance(qbcCls, 1);
+                java.lang.reflect.Array.set(arr, 0, kd);
+                oheCls.getField("b").set(ev, arr);
+                if (!((Boolean) onKeyEv.invoke(null, scIme, ev)).booleanValue()) {
+                    edBefore.append(edComp);
+                    edComp.setLength(0);
+                    edBefore.append(c);
+                }
+            }
+            if (!"điện thoại di động ".equals(edBefore.toString() + edComp.toString())) {
+                throw new AssertionError("Shortcut 'dd ' under Telex expected 'điện thoại di động ', got '" + edBefore + edComp + "'");
+            }
+
+            edBefore.setLength(0);
+            edComp.setLength(0);
+            GBramsSmartEngine.resetComposingState();
+            for (char c : "dc ".toCharArray()) {
+                Object ev = oheCls.newInstance();
+                Object kd = qbcCls.newInstance();
+                qbcCls.getField("c").setInt(kd, c == ' ' ? android.view.KeyEvent.KEYCODE_SPACE : -10027);
+                qbcCls.getField("e").set(kd, String.valueOf(c));
+                Object arr = java.lang.reflect.Array.newInstance(qbcCls, 1);
+                java.lang.reflect.Array.set(arr, 0, kd);
+                oheCls.getField("b").set(ev, arr);
+                onKeyEv.invoke(null, scIme, ev);
+            }
+            if (!"địa chỉ nhà ".equals(edBefore.toString() + edComp.toString())) {
+                throw new AssertionError("Shortcut 'dc ' expected 'địa chỉ nhà ', got '" + edBefore + edComp + "'");
+            }
+            // 1-Backspace reverts "địa chỉ nhà " -> "dc", and pressing Space keeps literal "dc "!
+            {
+                Object bsEv = oheCls.newInstance();
+                Object bsKd = qbcCls.newInstance();
+                qbcCls.getField("c").setInt(bsKd, android.view.KeyEvent.KEYCODE_DEL);
+                Object arr = java.lang.reflect.Array.newInstance(qbcCls, 1);
+                java.lang.reflect.Array.set(arr, 0, bsKd);
+                oheCls.getField("b").set(bsEv, arr);
+                onKeyEv.invoke(null, scIme, bsEv);
+            }
+            if (!"dc".equals(edBefore.toString() + edComp.toString())) {
+                throw new AssertionError("1-Backspace after shortcut expansion expected 'dc', got '" + edBefore + edComp + "'");
+            }
+            {
+                Object spEv = oheCls.newInstance();
+                Object spKd = qbcCls.newInstance();
+                qbcCls.getField("c").setInt(spKd, android.view.KeyEvent.KEYCODE_SPACE);
+                qbcCls.getField("e").set(spKd, " ");
+                Object arr = java.lang.reflect.Array.newInstance(qbcCls, 1);
+                java.lang.reflect.Array.set(arr, 0, spKd);
+                oheCls.getField("b").set(spEv, arr);
+                if (!((Boolean) onKeyEv.invoke(null, scIme, spEv)).booleanValue()) {
+                    edBefore.append(edComp);
+                    edComp.setLength(0);
+                    edBefore.append(' ');
+                }
+            }
+            if (!"dc ".equals(edBefore.toString() + edComp.toString())) {
+                throw new AssertionError("Space right after reverted shortcut must keep literal 'dc ', got '" + edBefore + edComp + "'");
+            }
+
+            // Alphanumeric / non-composing shortcut ("s1" + Space):
+            edBefore.setLength(0);
+            edComp.setLength(0);
+            GBramsSmartEngine.resetComposingState();
+            edBefore.append("s1");
+            {
+                Object spEv = oheCls.newInstance();
+                Object spKd = qbcCls.newInstance();
+                qbcCls.getField("c").setInt(spKd, android.view.KeyEvent.KEYCODE_SPACE);
+                qbcCls.getField("e").set(spKd, " ");
+                Object arr = java.lang.reflect.Array.newInstance(qbcCls, 1);
+                java.lang.reflect.Array.set(arr, 0, spKd);
+                oheCls.getField("b").set(spEv, arr);
+                if (!((Boolean) onKeyEv.invoke(null, scIme, spEv)).booleanValue()) {
+                    edBefore.append(' ');
+                }
+            }
+            if (!"Số 1 Đại Cồ Việt ".equals(edBefore.toString() + edComp.toString())) {
+                throw new AssertionError("Non-composing shortcut 's1' + Space expected 'Số 1 Đại Cồ Việt ', got '" + edBefore + edComp + "'");
+            }
+
+            // 47e. Spacebar wave suppression gate & required Smali overlays:
+            java.lang.reflect.Method suppressWave = bridgeCls.getMethod(
+                    "shouldSuppressSpaceWave", boolean.class, int.class, boolean.class);
+            if (!((Boolean) suppressWave.invoke(null, Boolean.TRUE, Integer.valueOf(1), Boolean.FALSE)).booleanValue()
+                    || !((Boolean) suppressWave.invoke(null, Boolean.FALSE, Integer.valueOf(2), Boolean.FALSE)).booleanValue()
+                    || !((Boolean) suppressWave.invoke(null, Boolean.FALSE, Integer.valueOf(1), Boolean.TRUE)).booleanValue()
+                    || ((Boolean) suppressWave.invoke(null, Boolean.FALSE, Integer.valueOf(1), Boolean.FALSE)).booleanValue()) {
+                throw new AssertionError("BramsLatinBridge.shouldSuppressSpaceWave truth table mismatch!");
+            }
+        } catch (Throwable t) {
+            if (t instanceof AssertionError) throw (AssertionError) t;
+            if (t instanceof java.lang.reflect.InvocationTargetException
+                    && ((java.lang.reflect.InvocationTargetException) t).getTargetException() instanceof AssertionError) {
+                throw (AssertionError) ((java.lang.reflect.InvocationTargetException) t).getTargetException();
+            }
+            throw new RuntimeException(t);
+        } finally {
+            GBramsSmartEngine.setTextShortcutsForTest(false, 0, java.util.Collections.<String, String>emptyMap());
+            GBramsSmartEngine.resetBackendForTest();
+        }
+
+        // 47d & 47e file-level contracts (Liquid UI Phông chữ hệ thống + Smali patches for shortcuts & space wave):
+        try {
+            String liqUiSrc = new String(java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get("src/com/bramsgboard/mod/LiquidThemesUi.java")), "UTF-8");
+            if (!liqUiSrc.contains("\"Phông chữ hệ thống\"") || !liqUiSrc.contains("setSystemFontUnified")) {
+                throw new AssertionError("LiquidThemesUi must expose 'Phông chữ hệ thống' wired to setSystemFontUnified!");
+            }
+            if (liqUiSrc.contains("Đèn LED RGB & Ánh sáng mặt kính")) {
+                throw new AssertionError("LiquidThemesUi must not display 'Đèn LED RGB & Ánh sáng mặt kính'!");
+            }
+        } catch (java.io.IOException ioe) {
+            throw new RuntimeException(ioe);
+        }
+        if (!new java.io.File("smali_patches/c6/dev/jason/gboardpatches/extension/textshortcuts/GboardTextShortcutsRuntime.smali").isFile()
+                || !new java.io.File("smali_patches/c1/com/google/android/apps/inputmethod/libs/latin5/handler/LatinGestureMotionEventHandler.smali").isFile()
+                || !new java.io.File("smali_patches/c2/com/google/android/libraries/inputmethod/widgets/ChordTrackOverlayView.smali").isFile()) {
+            throw new AssertionError("Missing required smali_patches for TextShortcutsRuntime or Spacebar Wave removal!");
+        }
+        System.out.println("PASS TestCleanBrams v1.2.3: System Font, 3-Mode Auto-Correction, Native Text Shortcuts, Liquid UI & Spacebar Wave Suppression verified!");
     }
 }

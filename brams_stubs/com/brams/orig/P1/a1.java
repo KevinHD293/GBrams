@@ -42,6 +42,10 @@ public class a1 extends View {
     public boolean d5;
     public long e5;
     public float f5;
+    public final Typeface e3 = null;
+    public final Typeface f3 = null;
+    public final Typeface g3 = null;
+    public final android.graphics.Paint i3 = null;
 
     public a1(Context context, boolean preview) { super(context); }
     public static final Set d2(q0 pal) { return Collections.emptySet(); }

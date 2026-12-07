@@ -1274,6 +1274,87 @@ public final class BramsThemes {
         SharedPreferences sp = BramsPrefs.get(ctx);
         if (sp != null) sp.edit().putBoolean(PREF_SYSTEM_FONT, useSysFont).apply();
         onAppearancePrefsChanged();
+        if (!shouldRunBramsRenderer(sAppearanceEngine)) {
+            View liveIv = sActiveInputViewRef != null ? sActiveInputViewRef.get() : BramsHook.getLastInputView();
+            if (liveIv != null) {
+                LiquidBridge.restyleSubtree(liveIv, liveIv);
+            }
+        }
+    }
+
+    private static java.lang.reflect.Field findFieldInHierarchy(Class<?> cls, String name) {
+        Class<?> cur = cls;
+        while (cur != null && cur != Object.class) {
+            try {
+                java.lang.reflect.Field f = cur.getDeclaredField(name);
+                f.setAccessible(true);
+                return f;
+            } catch (NoSuchFieldException ignore) {
+                cur = cur.getSuperclass();
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Reflectively updates P1.a1's final Typeface fields (e3=400, f3=500, g3=600) and Paint i3
+     * without emitting direct iput-object instructions against final fields in classes10.dex.
+     */
+    public static void applyTypefacesReflective(Object holder, Typeface regTf, Typeface medTf, Typeface semiTf) {
+        if (holder == null || regTf == null) return;
+        Typeface effMed = medTf != null ? medTf : regTf;
+        Typeface effSemi = semiTf != null ? semiTf : effMed;
+        try {
+            Class<?> cls = holder.getClass();
+            java.lang.reflect.Field fe = findFieldInHierarchy(cls, "e3");
+            java.lang.reflect.Field ff = findFieldInHierarchy(cls, "f3");
+            java.lang.reflect.Field fg = findFieldInHierarchy(cls, "g3");
+            java.lang.reflect.Field fi = findFieldInHierarchy(cls, "i3");
+            if (fe != null && fe.get(holder) != regTf) fe.set(holder, regTf);
+            if (ff != null && ff.get(holder) != effMed) ff.set(holder, effMed);
+            if (fg != null && fg.get(holder) != effSemi) fg.set(holder, effSemi);
+            if (fi != null) {
+                Object pObj = fi.get(holder);
+                if (pObj instanceof Paint) {
+                    Paint p = (Paint) pObj;
+                    if (p.getTypeface() != regTf) {
+                        p.setTypeface(regTf);
+                    }
+                }
+            }
+        } catch (Throwable ignore) {}
+    }
+
+    public static boolean verifyReflectiveTypefaces(Object holder, Typeface regTf, Typeface medTf, Typeface semiTf) {
+        if (holder == null) return false;
+        try {
+            Class<?> cls = holder.getClass();
+            java.lang.reflect.Field fe = findFieldInHierarchy(cls, "e3");
+            java.lang.reflect.Field ff = findFieldInHierarchy(cls, "f3");
+            java.lang.reflect.Field fg = findFieldInHierarchy(cls, "g3");
+            java.lang.reflect.Field fi = findFieldInHierarchy(cls, "i3");
+            if (fe == null || ff == null || fg == null || fi == null) return false;
+            Paint p = (Paint) fi.get(holder);
+            return fe.get(holder) == regTf
+                    && ff.get(holder) == medTf
+                    && fg.get(holder) == semiTf
+                    && p != null
+                    && p.getTypeface() == regTf;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    public static void syncBramsTypefaces(Context ctx, a1 view, boolean useSystemFont) {
+        if (view == null) return;
+        boolean useSys = !shouldUseBrandTypeface(useSystemFont);
+        Typeface regTf = BramsResContext.resolveKeyboardTypeface(ctx, useSys, 400);
+        Typeface medTf = BramsResContext.resolveKeyboardTypeface(ctx, useSys, 500);
+        Typeface semiTf = BramsResContext.resolveKeyboardTypeface(ctx, useSys, 600);
+        if (regTf != null) {
+            view.setBrandTypeface(regTf);
+            applyTypefacesReflective(view, regTf, medTf, semiTf);
+        }
     }
 
     public static String effectiveKeycapIdForTheme(String themeId, String userShapeId) {
@@ -1880,14 +1961,7 @@ public final class BramsThemes {
                 view.setCapShape(wTarget);
             }
 
-            if (shouldUseBrandTypeface(sSystemFont)) {
-                Typeface brandTf = BramsResContext.getBrandTypeface(ctx);
-                if (brandTf != null) {
-                    view.setBrandTypeface(brandTf);
-                }
-            } else {
-                view.setBrandTypeface(Typeface.DEFAULT);
-            }
+            syncBramsTypefaces(ctx, view, sSystemFont);
 
             view.setPreviewToolbar(false);
             view.setLegendScale(sLegendScalePct / 100.0f);
@@ -3628,7 +3702,10 @@ public final class BramsThemes {
         }
 
         if (c instanceof TextView) {
-            setTextColorIfChanged((TextView) c, txtCol);
+            TextView tv = (TextView) c;
+            setTextColorIfChanged(tv, txtCol);
+            BramsPrefs.applyTypefaceIfChanged(
+                    tv, BramsResContext.resolveKeyboardTypeface(tv.getContext(), sSystemFont, 500));
             Drawable bg = c.getBackground();
             if (bg != null && !(bg instanceof HeaderPillDrawable)) {
                 saveOrigBgOnce(c, bg);
@@ -3680,8 +3757,13 @@ public final class BramsThemes {
                 continue;
             }
             if (c instanceof TextView) {
+                TextView tv = (TextView) c;
                 if (c.getAlpha() == 0f) c.setAlpha(1f);
-                setTextColorIfChanged((TextView) c, txtCol);
+                setTextColorIfChanged(tv, txtCol);
+                Typeface curTf = tv.getTypeface();
+                int w = (curTf != null && curTf.isBold()) ? 600 : 500;
+                BramsPrefs.applyTypefaceIfChanged(
+                        tv, BramsResContext.resolveKeyboardTypeface(tv.getContext(), sSystemFont, w));
             } else if (c instanceof ImageView) {
                 if (c.getAlpha() == 0f) c.setAlpha(1f);
                 if (c.getTranslationX() != 0f) c.setTranslationX(0f);
@@ -3735,9 +3817,12 @@ public final class BramsThemes {
             }
             if (c.getVisibility() != View.VISIBLE) continue;
             if (c instanceof TextView) {
-                CharSequence cs = ((TextView) c).getText();
+                TextView tv = (TextView) c;
+                CharSequence cs = tv.getText();
                 if (cs != null && cs.length() > 0 && Character.getType(Character.codePointAt(cs, 0)) != Character.OTHER_SYMBOL) {
-                    setTextColorIfChanged((TextView) c, txtCol);
+                    setTextColorIfChanged(tv, txtCol);
+                    BramsPrefs.applyTypefaceIfChanged(
+                            tv, BramsResContext.resolveKeyboardTypeface(tv.getContext(), sSystemFont, 500));
                 }
             } else if (c instanceof ImageView) {
                 float dp = c.getResources().getDisplayMetrics().density;
@@ -4224,11 +4309,10 @@ public final class BramsThemes {
                 preview.setPreviewToolbar(false);
                 preview.setHeightPercent(80);
                 preview.setSpaceLabel("Brams");
-                Typeface tf = BramsResContext.getBrandTypeface(ctx);
-                if (tf != null) preview.setBrandTypeface(tf);
                 sSharedThumbView = preview;
             }
 
+            syncBramsTypefaces(ctx, preview, sSystemFont);
             preview.setThemeWave(false);
             preview.W4 = null;
             preview.l0 = null;

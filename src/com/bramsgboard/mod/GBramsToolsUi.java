@@ -476,6 +476,97 @@ public final class GBramsToolsUi {
 
     public static void invalidatePatchPrefsCache() {
         sCachedHideSuggestionDividers = null;
+        GBramsSmartEngine.invalidateTextShortcutsCache();
+    }
+
+    private static boolean readShortcutBool(Context ctx, String key, boolean defVal) {
+        SharedPreferences de = openDevicePrefs(ctx, PREF_FILE_SHORTCUTS);
+        if (de != null && de.contains(key)) {
+            return de.getBoolean(key, defVal);
+        }
+        SharedPreferences ce = openCePrefs(ctx, PREF_FILE_SHORTCUTS);
+        if (ce != null && ce.contains(key)) {
+            return ce.getBoolean(key, defVal);
+        }
+        return defVal;
+    }
+
+    private static int readShortcutInt(Context ctx, String key, int defVal) {
+        SharedPreferences de = openDevicePrefs(ctx, PREF_FILE_SHORTCUTS);
+        if (de != null && de.contains(key)) {
+            return de.getInt(key, defVal);
+        }
+        SharedPreferences ce = openCePrefs(ctx, PREF_FILE_SHORTCUTS);
+        if (ce != null && ce.contains(key)) {
+            return ce.getInt(key, defVal);
+        }
+        return defVal;
+    }
+
+    private static String readShortcutString(Context ctx, String key, String defVal) {
+        SharedPreferences de = openDevicePrefs(ctx, PREF_FILE_SHORTCUTS);
+        if (de != null && de.contains(key)) {
+            String v = de.getString(key, defVal);
+            if (v != null && !v.isEmpty()) return v;
+        }
+        SharedPreferences ce = openCePrefs(ctx, PREF_FILE_SHORTCUTS);
+        if (ce != null && ce.contains(key)) {
+            String v = ce.getString(key, defVal);
+            if (v != null) return v;
+        }
+        if (de != null && de.contains(key)) {
+            String v = de.getString(key, defVal);
+            return v != null ? v : defVal;
+        }
+        return defVal;
+    }
+
+    private static void putSyncedString(Context ctx, String file, String key, String val) {
+        SharedPreferences ce = openCePrefs(ctx, file);
+        if (ce != null) {
+            ce.edit().putString(key, val).commit();
+        }
+        SharedPreferences de = openDevicePrefs(ctx, file);
+        if (de != null && de != ce) {
+            de.edit().putString(key, val).commit();
+        }
+    }
+
+    public static boolean isTextShortcutsEnabled(Context ctx) {
+        return ctx == null || readShortcutBool(ctx, KEY_SC_ENABLED, true);
+    }
+
+    public static void setTextShortcutsEnabled(Context ctx, boolean enabled) {
+        if (ctx != null) {
+            putSyncedBool(ctx, PREF_FILE_SHORTCUTS, KEY_SC_ENABLED, enabled);
+        }
+        notifyTextShortcutsChanged();
+    }
+
+    public static int getTextShortcutsMode(Context ctx) {
+        if (ctx == null) return 0;
+        int m = readShortcutInt(ctx, KEY_SC_MODE, 0);
+        return m < 0 ? 0 : (m > 2 ? 2 : m);
+    }
+
+    public static void setTextShortcutsMode(Context ctx, int mode) {
+        int clamped = mode < 0 ? 0 : (mode > 2 ? 2 : mode);
+        if (ctx != null) {
+            putSyncedInt(ctx, PREF_FILE_SHORTCUTS, KEY_SC_MODE, clamped);
+        }
+        notifyTextShortcutsChanged();
+    }
+
+    public static List<ShortcutEntry> loadTextShortcutsEntries(Context ctx) {
+        if (ctx == null) return Collections.emptyList();
+        return parseShortcutsJson(readShortcutString(ctx, KEY_SC_ENTRIES, ""));
+    }
+
+    public static void saveTextShortcutsEntries(Context ctx, List<ShortcutEntry> entries) {
+        if (ctx != null) {
+            putSyncedString(ctx, PREF_FILE_SHORTCUTS, KEY_SC_ENTRIES, encodeShortcutsJson(entries));
+        }
+        notifyTextShortcutsChanged();
     }
 
     public static boolean isHideSuggestionDividersEnabled(Context ctx) {
@@ -550,6 +641,7 @@ public final class GBramsToolsUi {
     }
 
     private static void notifyTextShortcutsChanged() {
+        GBramsSmartEngine.invalidateTextShortcutsCache();
         try {
             Class<?> cls = Class.forName(
                     "dev.jason.gboardpatches.extension.textshortcuts.GboardTextShortcutsSettings");
@@ -705,7 +797,6 @@ public final class GBramsToolsUi {
     public static void populateDictionaryPage(final BramsSettingsActivity act, final LinearLayout host) {
         final AppleHigUi.HigPalette p = act.hig;
         final Context ctx = act;
-        final SharedPreferences scSp = openDevicePrefs(ctx, PREF_FILE_SHORTCUTS);
 
         AppleHigUi.addSectionHeader(p, host, "Từ điển & Gõ tắt thông minh");
         LinearLayout topCard = AppleHigUi.createInsetCard(p);
@@ -714,12 +805,11 @@ public final class GBramsToolsUi {
                 p, topCard, AppleHigUi.IOS_INDIGO, AppleHigUi.ICON_BOOK,
                 "Bật Gõ tắt văn bản",
                 "Gõ cụm ký tự ngắn (VD: dc, sdt, stk) để bung thành câu đầy đủ",
-                scSp == null || scSp.getBoolean(KEY_SC_ENABLED, true),
+                isTextShortcutsEnabled(ctx),
                 new AppleHigUi.ToggleListener() {
                     @Override
                     public void onToggle(boolean checked) {
-                        if (scSp != null) scSp.edit().putBoolean(KEY_SC_ENABLED, checked).apply();
-                        notifyTextShortcutsChanged();
+                        setTextShortcutsEnabled(ctx, checked);
                     }
                 });
 
@@ -730,14 +820,13 @@ public final class GBramsToolsUi {
         TextView mTitle = AppleHigUi.label(ctx, "Cách bung từ gõ tắt", 15f, p.label, 0);
         mTitle.setPadding(0, 0, 0, p.px(8f));
         modeBox.addView(mTitle);
-        int curMode = scSp != null ? Math.max(0, Math.min(2, scSp.getInt(KEY_SC_MODE, 0))) : 0;
+        int curMode = getTextShortcutsMode(ctx);
         LinearLayout modeSeg = AppleHigUi.createSegmentedControl(
                 p, SC_MODE_LABELS_VI, curMode,
                 new AppleHigUi.SegmentListener() {
                     @Override
                     public void onSelect(int index) {
-                        if (scSp != null) scSp.edit().putInt(KEY_SC_MODE, index).apply();
-                        notifyTextShortcutsChanged();
+                        setTextShortcutsMode(ctx, index);
                     }
                 });
         modeBox.addView(modeSeg, new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP));
@@ -767,8 +856,7 @@ public final class GBramsToolsUi {
             @Override
             public void run() {
                 listCard.removeAllViews();
-                final List<ShortcutEntry> entries = parseShortcutsJson(
-                        scSp != null ? scSp.getString(KEY_SC_ENTRIES, "") : "");
+                final List<ShortcutEntry> entries = loadTextShortcutsEntries(ctx);
 
                 AppleHigUi.addNavigationRow(
                         p, listCard, AppleHigUi.IOS_GREEN, AppleHigUi.ICON_SPARKLE,
@@ -778,7 +866,7 @@ public final class GBramsToolsUi {
                         new Runnable() {
                             @Override
                             public void run() {
-                                showShortcutEditorDialog(act, scSp, entries, null, rebuildListRef[0]);
+                                showShortcutEditorDialog(act, entries, null, rebuildListRef[0]);
                             }
                         });
 
@@ -792,7 +880,7 @@ public final class GBramsToolsUi {
                             new Runnable() {
                                 @Override
                                 public void run() {
-                                    showShortcutEditorDialog(act, scSp, entries, item, rebuildListRef[0]);
+                                    showShortcutEditorDialog(act, entries, item, rebuildListRef[0]);
                                 }
                             });
                 }
@@ -806,7 +894,6 @@ public final class GBramsToolsUi {
 
     private static void showShortcutEditorDialog(
             final BramsSettingsActivity act,
-            final SharedPreferences scSp,
             final List<ShortcutEntry> currentList,
             final ShortcutEntry editingOrNull,
             final Runnable onChanged) {
@@ -862,10 +949,7 @@ public final class GBramsToolsUi {
                         ShortcutEntry e = currentList.get(i);
                         if (!e.shortcut.equals(editingOrNull.shortcut)) next.add(e);
                     }
-                    if (scSp != null) {
-                        scSp.edit().putString(KEY_SC_ENTRIES, encodeShortcutsJson(next)).apply();
-                    }
-                    notifyTextShortcutsChanged();
+                    saveTextShortcutsEntries(act, next);
                     dlg.dismiss();
                     if (onChanged != null) onChanged.run();
                 }
@@ -913,10 +997,7 @@ public final class GBramsToolsUi {
                 for (Map.Entry<String, String> en : map.entrySet()) {
                     next.add(new ShortcutEntry(en.getKey(), en.getValue()));
                 }
-                if (scSp != null) {
-                    scSp.edit().putString(KEY_SC_ENTRIES, encodeShortcutsJson(next)).apply();
-                }
-                notifyTextShortcutsChanged();
+                saveTextShortcutsEntries(act, next);
                 GBramsSmartEngine.feedCommittedTextForLearning(GBramsSmartEngine.LANG_VI, ph + ".", true);
                 dlg.dismiss();
                 if (onChanged != null) onChanged.run();

@@ -297,13 +297,22 @@ public final class GBramsSearch {
         list.add(new SearchItem(
                 "system_font", AppleHigUi.IOS_INDIGO, AppleHigUi.ICON_FONT,
                 "Phông chữ hệ thống",
-                "Giao diện › Khung & Ký tự",
-                "font he thong system typeface chu mac dinh",
+                "Giao diện › Khung & Ký tự / Liquid",
+                "font he thong system typeface chu mac dinh phong chu liquid",
                 new BoolBinding() {
                     @Override public boolean get(Context c) { return GBramsEnginePrefs.isSystemFontUnified(c); }
                     @Override public void set(Context c, boolean v) { GBramsEnginePrefs.setSystemFontUnified(c, v); }
                 },
-                null, toFrameTypo));
+                null,
+                new NavAction() {
+                    @Override public void open(BramsSettingsActivity act) {
+                        if (BramsThemes.isLiquidEngine(act)) {
+                            act.exitSearchAndSwitchTab(0);
+                        } else {
+                            act.exitSearchAndOpenFrameTypography();
+                        }
+                    }
+                }));
 
         list.add(new SearchItem(
                 "legend_caps", AppleHigUi.IOS_GREEN, AppleHigUi.ICON_FONT,
@@ -347,17 +356,9 @@ public final class GBramsSearch {
         list.add(new SearchItem(
                 "liquid_rgb", AppleHigUi.IOS_GREEN, AppleHigUi.ICON_RAINBOW,
                 "Đèn LED RGB & Ánh sáng mặt kính Liquid",
-                "Giao diện › Chế độ Liquid",
+                "Ánh sáng › Chế độ đèn RGB & Mặt kính",
                 "liquid rgb led anh sang mat kinh den nen phim kinh gon song chu ky quang pho " + rgbKeywords,
-                null, null,
-                new NavAction() {
-                    @Override public void open(BramsSettingsActivity act) {
-                        if (!BramsThemes.isLiquidEngine(act)) {
-                            BramsThemes.setAppearanceEngine(act, "liquid");
-                        }
-                        act.exitSearchAndSwitchTab(0);
-                    }
-                }));
+                null, null, toTab2));
 
         // --- TAB 2: CẢM GIÁC GÕ, ÂM THANH SWITCH & XÚC GIÁC ---
         list.add(new SearchItem(

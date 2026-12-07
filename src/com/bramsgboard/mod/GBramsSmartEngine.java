@@ -20,6 +20,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Pattern;
 
@@ -401,14 +402,20 @@ public final class GBramsSmartEngine {
         final String committedWord;
         final String separator;
         final boolean wasSpecial;
+        final boolean wasShortcut;
 
         PendingRevert(int lang, String originalInput, String restoreFullText, String committedWord, String separator, boolean wasSpecial) {
+            this(lang, originalInput, restoreFullText, committedWord, separator, wasSpecial, false);
+        }
+
+        PendingRevert(int lang, String originalInput, String restoreFullText, String committedWord, String separator, boolean wasSpecial, boolean wasShortcut) {
             this.lang = lang;
             this.originalInput = originalInput;
             this.restoreFullText = restoreFullText;
             this.committedWord = committedWord;
             this.separator = separator;
             this.wasSpecial = wasSpecial;
+            this.wasShortcut = wasShortcut;
         }
     }
 
@@ -511,6 +518,15 @@ public final class GBramsSmartEngine {
     private static PendingRecompose sPendingRecompose;
     private static boolean sRecomposedTrailingSpace;
 
+    // Text Shortcuts ("Gõ tắt") cache (guarded by ENGINE_LOCK)
+    private static volatile boolean sShortcutsCacheValid;
+    private static boolean sShortcutsTestOverride;
+    private static boolean sShortcutsEnabled = true;
+    private static int sShortcutsMode = 0; // 0=Suggest, 1=Expand on Space, 2=Both
+    private static final LinkedHashMap<String, String> sShortcutsExact = new LinkedHashMap<String, String>();
+    private static final LinkedHashMap<String, String> sShortcutsLower = new LinkedHashMap<String, String>();
+    private static String sSuppressedShortcutToken;
+
     private GBramsSmartEngine() {}
 
     // =========================================================================
@@ -548,6 +564,9 @@ public final class GBramsSmartEngine {
     public static void setAutoCorrectMode(Context ctx, int mode) {
         int clamped = clampMode(mode);
         sCachedMode = Integer.valueOf(clamped);
+        synchronized (ENGINE_LOCK) {
+            destroyActiveAutoCorrLocked();
+        }
         if (ctx != null) {
             SharedPreferences sp = BramsPrefs.get(ctx);
             if (sp != null) {
@@ -555,6 +574,169 @@ public final class GBramsSmartEngine {
             }
             // Keep stock Gboard Delight5 auto-correction permanently off so only GBramsSmartEngine runs
             GBramsEnginePrefs.putBool(ctx, GBramsEnginePrefs.KEY_AUTO_CORRECTION, false);
+        }
+    }
+
+    public static void invalidateTextShortcutsCache() {
+        synchronized (ENGINE_LOCK) {
+            if (!sShortcutsTestOverride) {
+                sShortcutsCacheValid = false;
+            }
+            sSuppressedShortcutToken = null;
+        }
+    }
+
+    public static void setTextShortcutsForTest(boolean enabled, int mode, Map<String, String> entries) {
+        synchronized (ENGINE_LOCK) {
+            sShortcutsExact.clear();
+            sShortcutsLower.clear();
+            if (entries != null && !entries.isEmpty()) {
+                sShortcutsTestOverride = true;
+                sShortcutsCacheValid = true;
+                sShortcutsEnabled = enabled;
+                sShortcutsMode = mode < 0 ? 0 : (mode > 2 ? 2 : mode);
+                for (Map.Entry<String, String> en : entries.entrySet()) {
+                    String k = en.getKey();
+                    String v = en.getValue();
+                    if (k != null && !k.isEmpty() && v != null && !v.isEmpty()) {
+                        sShortcutsExact.put(k, v);
+                        String lk = k.toLowerCase(Locale.ROOT);
+                        if (!sShortcutsLower.containsKey(lk)) {
+                            sShortcutsLower.put(lk, v);
+                        }
+                    }
+                }
+            } else if (!enabled && mode == 0) {
+                sShortcutsTestOverride = false;
+                sShortcutsCacheValid = false;
+                sShortcutsEnabled = false;
+                sShortcutsMode = 0;
+            } else {
+                sShortcutsTestOverride = true;
+                sShortcutsCacheValid = true;
+                sShortcutsEnabled = enabled;
+                sShortcutsMode = mode < 0 ? 0 : (mode > 2 ? 2 : mode);
+            }
+            sSuppressedShortcutToken = null;
+        }
+    }
+
+    private static void ensureShortcutsLoadedLocked(Context ctx) {
+        if (sShortcutsTestOverride || sShortcutsCacheValid) {
+            return;
+        }
+        Context effCtx = ctx != null ? ctx : sAppCtx;
+        sShortcutsExact.clear();
+        sShortcutsLower.clear();
+        if (effCtx == null) {
+            sShortcutsEnabled = false;
+            sShortcutsMode = 0;
+            sShortcutsCacheValid = true;
+            return;
+        }
+        sShortcutsEnabled = GBramsToolsUi.isTextShortcutsEnabled(effCtx);
+        sShortcutsMode = GBramsToolsUi.getTextShortcutsMode(effCtx);
+        List<GBramsToolsUi.ShortcutEntry> list = GBramsToolsUi.loadTextShortcutsEntries(effCtx);
+        for (int i = 0, n = list.size(); i < n; i++) {
+            GBramsToolsUi.ShortcutEntry item = list.get(i);
+            if (item != null && !item.shortcut.isEmpty() && !item.phrase.isEmpty()) {
+                sShortcutsExact.put(item.shortcut, item.phrase);
+                String lk = item.shortcut.toLowerCase(Locale.ROOT);
+                if (!sShortcutsLower.containsKey(lk)) {
+                    sShortcutsLower.put(lk, item.phrase);
+                }
+            }
+        }
+        sShortcutsCacheValid = true;
+    }
+
+    private static boolean isTextShortcutsSuggestActiveLocked(Context ctx) {
+        ensureShortcutsLoadedLocked(ctx);
+        return sShortcutsEnabled && !sShortcutsExact.isEmpty() && (sShortcutsMode == 0 || sShortcutsMode == 2);
+    }
+
+    private static boolean isTextShortcutsAutoExpandActiveLocked(Context ctx) {
+        ensureShortcutsLoadedLocked(ctx);
+        return sShortcutsEnabled && !sShortcutsExact.isEmpty() && (sShortcutsMode == 1 || sShortcutsMode == 2);
+    }
+
+    public static boolean isTextShortcutsAutoExpandActive(Context ctx) {
+        synchronized (ENGINE_LOCK) {
+            return isTextShortcutsAutoExpandActiveLocked(ctx);
+        }
+    }
+
+    private static String matchSingleShortcutKeyLocked(String token) {
+        if (token == null || token.isEmpty()) return null;
+        String exact = sShortcutsExact.get(token);
+        if (exact != null) return exact;
+        return sShortcutsLower.get(token.toLowerCase(Locale.ROOT));
+    }
+
+    private static String resolveTextShortcutPhraseLocked(Context ctx, String composed, String raw, String[] outMatchedTrigger) {
+        ensureShortcutsLoadedLocked(ctx);
+        if (!sShortcutsEnabled || sShortcutsExact.isEmpty()) return null;
+        if (composed != null && !composed.isEmpty()) {
+            String p = matchSingleShortcutKeyLocked(composed);
+            if (p != null) {
+                if (outMatchedTrigger != null && outMatchedTrigger.length > 0) outMatchedTrigger[0] = composed;
+                return p;
+            }
+        }
+        if (raw != null && !raw.isEmpty() && !raw.equals(composed)) {
+            String p = matchSingleShortcutKeyLocked(raw);
+            if (p != null) {
+                if (outMatchedTrigger != null && outMatchedTrigger.length > 0) outMatchedTrigger[0] = raw;
+                return p;
+            }
+        }
+        return null;
+    }
+
+    private static boolean isShortcutExpansionSeparator(String sep) {
+        if (sep == null || sep.isEmpty()) return false;
+        char c = sep.charAt(0);
+        return c == ' ' || c == '.' || c == ',' || c == '\u060C' || c == '?' || c == '!' || c == ';' || c == ':' || c == '\n';
+    }
+
+    /**
+     * Expands a non-composing shortcut token immediately before cursor on Space/punctuation
+     * (e.g. alphanumeric shortcuts like "s1", "@gm" or cursor placed after a shortcut).
+     */
+    public static CommitDecision tryExpandCommittedShortcutOnSeparator(
+            int lang, CharSequence beforeCursor, String separator) {
+        if (beforeCursor == null || beforeCursor.length() == 0 || !isShortcutExpansionSeparator(separator)) {
+            return null;
+        }
+        synchronized (ENGINE_LOCK) {
+            if (!isTextShortcutsAutoExpandActiveLocked(sAppCtx)) {
+                sSuppressedShortcutToken = null;
+                return null;
+            }
+            String before = beforeCursor.toString();
+            int end = before.length();
+            int start = end;
+            while (start > 0 && !Character.isWhitespace(before.charAt(start - 1))) {
+                start--;
+            }
+            if (start >= end) {
+                sSuppressedShortcutToken = null;
+                return null;
+            }
+            String token = before.substring(start, end);
+            if (sSuppressedShortcutToken != null && sSuppressedShortcutToken.equalsIgnoreCase(token)) {
+                sSuppressedShortcutToken = null;
+                return null;
+            }
+            sSuppressedShortcutToken = null;
+            String phrase = matchSingleShortcutKeyLocked(token);
+            if (phrase == null || phrase.equals(token)) {
+                return null;
+            }
+            String sep = separator != null ? separator : "";
+            sPendingRevert = new PendingRevert(lang, token, token, phrase, sep, false, true);
+            resetComposingStateLocked();
+            return new CommitDecision(phrase, token.length(), true);
         }
     }
 
@@ -1164,6 +1346,7 @@ public final class GBramsSmartEngine {
         sCachedMode = null;
         sCachedSpellCheck = null;
         sCachedHabitLearning = null;
+        invalidateTextShortcutsCache();
         resetComposingState();
         if (ctx != null) {
             getAutoCorrectMode(ctx);
@@ -2863,6 +3046,7 @@ public final class GBramsSmartEngine {
             int lang, char rawChar, int touchX, int touchY, CharSequence committedBefore) {
         synchronized (ENGINE_LOCK) {
             sPendingRevert = null;
+            sSuppressedShortcutToken = null;
             if (sComposedBuf.length() > 0 && sComposingLang != lang) {
                 resetComposingStateLocked();
             }
@@ -3243,10 +3427,23 @@ public final class GBramsSmartEngine {
             });
 
             ArrayList<CandidateItem> out = new ArrayList<CandidateItem>(limit);
-            out.add(new CandidateItem(comp, comp, 0, Integer.MAX_VALUE, true));
+            String shortcutPhrase = isTextShortcutsSuggestActiveLocked(sAppCtx)
+                    ? resolveTextShortcutPhraseLocked(sAppCtx, comp, rw, null)
+                    : null;
+            boolean hasShortcutTop = (shortcutPhrase != null && !shortcutPhrase.equals(comp));
+            if (hasShortcutTop) {
+                boolean highlightSc = (sShortcutsMode == 2);
+                out.add(new CandidateItem(shortcutPhrase, shortcutPhrase, 0, Integer.MAX_VALUE, highlightSc));
+                if (out.size() < limit) {
+                    out.add(new CandidateItem(comp, comp, 0, Integer.MAX_VALUE - 1, !highlightSc));
+                }
+            } else {
+                out.add(new CandidateItem(comp, comp, 0, Integer.MAX_VALUE, true));
+            }
             for (int i = 0; i < ranked.size() && out.size() < limit; i++) {
                 CandidateItem it = ranked.get(i);
-                if (it.replaceBeforeChars == 0 && it.commitText.equals(comp)) {
+                if (it.replaceBeforeChars == 0
+                        && (it.commitText.equals(comp) || (hasShortcutTop && it.commitText.equals(shortcutPhrase)))) {
                     continue;
                 }
                 out.add(it);
@@ -3564,8 +3761,30 @@ public final class GBramsSmartEngine {
                 return new CommitDecision("", 0, false);
             }
             int lang = sComposingLang;
-            String preSpaceComp = sComposedBuf.toString();
+            String origComp = sComposedBuf.toString();
+            String preSpaceComp = origComp;
             String rawStr = sRawBuf.toString();
+
+            if (!forceLiteral && isShortcutExpansionSeparator(separator) && isTextShortcutsAutoExpandActiveLocked(sAppCtx)) {
+                String[] triggerOut = new String[1];
+                String scPhrase = resolveTextShortcutPhraseLocked(sAppCtx, origComp, rawStr, triggerOut);
+                String trigger = triggerOut[0] != null ? triggerOut[0] : (!rawStr.isEmpty() ? rawStr : origComp);
+                if (scPhrase != null && !scPhrase.equals(origComp)) {
+                    if (sSuppressedShortcutToken != null && sSuppressedShortcutToken.equalsIgnoreCase(trigger)) {
+                        sSuppressedShortcutToken = null;
+                    } else {
+                        sSuppressedShortcutToken = null;
+                        String sep = separator != null ? separator : "";
+                        resetComposingStateLocked();
+                        sPendingRevert = new PendingRevert(lang, trigger, trigger, scPhrase, sep, false, true);
+                        if (canLearn && isHabitLearningEnabled(sAppCtx)) {
+                            appendCommittedLocked(lang, scPhrase + sep);
+                        }
+                        return new CommitDecision(scPhrase, 0, true);
+                    }
+                }
+            }
+            sSuppressedShortcutToken = null;
             String restoredWord = null;
             boolean didRestore = false;
             boolean wasAbbrev = sActiveAbbrevComposed;
@@ -3667,7 +3886,7 @@ public final class GBramsSmartEngine {
                 if (!preservedRestoredForeign) {
                     int[] compZero48 = toZeroPadded48(lowerComp);
                     boolean exists = preserveAbbrev;
-                    if (!exists) {
+                    if (!exists && mode == MODE_AGGRESSIVE) {
                         String splitPhrase = trySplitSpaceMissViLocked(defaultFallback, raw);
                         if (splitPhrase != null && !splitPhrase.equalsIgnoreCase(defaultFallback)) {
                             finalWord = splitPhrase;
@@ -3898,6 +4117,15 @@ public final class GBramsSmartEngine {
             String expectedSuffix = rev.committedWord + rev.separator;
             if (expectedSuffix.isEmpty() || !before.endsWith(expectedSuffix)) {
                 return null;
+            }
+
+            if (rev.wasShortcut) {
+                sSuppressedShortcutToken = rev.restoreFullText;
+                if (canLearn && isHabitLearningEnabled(sAppCtx) && sReady) {
+                    deleteTrailingLocked(expectedSuffix.length());
+                    sSentenceBuf.append(rev.restoreFullText);
+                }
+                return new RevertAction(expectedSuffix.length(), rev.restoreFullText);
             }
 
             if (rev.wasSpecial && sWrongSpecialCount < 10) {

@@ -6,6 +6,7 @@ import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import com.bramsgboard.mod.BramsHaptics;
 import com.bramsgboard.mod.BramsHook;
+import com.bramsgboard.mod.BramsPrefs;
 import com.bramsgboard.mod.BramsSound;
 import com.bramsgboard.mod.BramsThemes;
 import com.bramsgboard.mod.GBramsEnginePrefs;
@@ -580,13 +581,36 @@ public final class BramsLatinBridge {
                     return true;
                 }
 
-                // Spacebar handling: Smart Auto-Correction + Next-Word N-Gram Prediction + Double-Space Period
+                // Spacebar handling: Smart Auto-Correction + Text Shortcuts + Next-Word N-Gram Prediction + Double-Space Period
                 if (code == KeyEvent.KEYCODE_SPACE || ch == ' ') {
                     long now = SystemClock.uptimeMillis();
                     if (isAnyComposing()) {
                         commitSmartOnSeparator(ime, lang, " ");
                         sLastSpaceCommitUptimeMs = now;
                         return true;
+                    }
+                    if (!isUriEditor(ime.H) && GBramsSmartEngine.isTextShortcutsAutoExpandActive(ime.C)) {
+                        pdx scGc = ime.E.gc(64, 1, 0);
+                        if (scGc != null && scGc.b != null && scGc.c == scGc.d && scGc.c > 0) {
+                            CharSequence scBefore = scGc.b.subSequence(0, Math.min(scGc.c, scGc.b.length()));
+                            GBramsSmartEngine.CommitDecision scDec =
+                                    GBramsSmartEngine.tryExpandCommittedShortcutOnSeparator(lang, scBefore, " ");
+                            if (scDec != null && scDec.replaceBeforeChars > 0) {
+                                GBramsSmartEngine.clearPendingRecompose();
+                                ime.E.b();
+                                ime.E.j();
+                                ime.E.g(scDec.replaceBeforeChars, 0);
+                                ime.E.d(scDec.committedWord + " ", 1);
+                                ime.E.w(!isWordSuggestionsHidden(ime));
+                                ime.C(true, gae.a, 4);
+                                if (ime.y != null) {
+                                    ime.y.h();
+                                }
+                                ime.E.i();
+                                sLastSpaceCommitUptimeMs = now;
+                                return true;
+                            }
+                        }
                     }
                     if (now - sLastSpaceCommitUptimeMs <= 500L
                             && GBramsEnginePrefs.getBool(ime.C, GBramsEnginePrefs.KEY_DOUBLE_SPACE_PERIOD, true)
@@ -639,6 +663,41 @@ public final class BramsLatinBridge {
                         sPeriodAutoSpacePending = true;
                     }
                     return true;
+                }
+
+                // Non-composing text shortcut expansion on sentence punctuation (e.g. "s1," -> "Số 1 Đại Cồ Việt, ")
+                if (!isAnyComposing() && isAutoCorrectPunctuation(ch)
+                        && !isUriEditor(ime.H) && GBramsSmartEngine.isTextShortcutsAutoExpandActive(ime.C)) {
+                    pdx scGc = ime.E.gc(64, 1, 0);
+                    if (scGc != null && scGc.b != null && scGc.c == scGc.d && scGc.c > 0) {
+                        boolean isComma = (ch == ',' || ch == '\u060C');
+                        boolean isPeriod = (ch == '.');
+                        boolean allowPunctSpace = (ime.H == null || GBramsSmartEngine.shouldAllowCommaAutoSpaceForEditor(
+                                ime.H.inputType, ime.H.privateImeOptions));
+                        boolean addPunctSpace = (isComma && allowPunctSpace && GBramsEnginePrefs.isAutoSpaceAfterComma(ime.C))
+                                || (isPeriod && allowPunctSpace && GBramsEnginePrefs.isAutoSpaceAfterPeriod(ime.C));
+                        String sep = addPunctSpace ? (String.valueOf(ch) + " ") : String.valueOf(ch);
+                        CharSequence scBefore = scGc.b.subSequence(0, Math.min(scGc.c, scGc.b.length()));
+                        GBramsSmartEngine.CommitDecision scDec =
+                                GBramsSmartEngine.tryExpandCommittedShortcutOnSeparator(lang, scBefore, sep);
+                        if (scDec != null && scDec.replaceBeforeChars > 0) {
+                            GBramsSmartEngine.clearPendingRecompose();
+                            ime.E.b();
+                            ime.E.j();
+                            ime.E.g(scDec.replaceBeforeChars, 0);
+                            ime.E.d(scDec.committedWord + sep, 1);
+                            ime.E.w(false);
+                            ime.C(true, gae.a, 4);
+                            if (ime.y != null) {
+                                ime.y.h();
+                            }
+                            ime.E.i();
+                            if (isPeriod && addPunctSpace) {
+                                sPeriodAutoSpacePending = true;
+                            }
+                            return true;
+                        }
+                    }
                 }
 
                 // Other non-letter keys (Enter, digits, URLs, symbols, navigation) commit literal composing first
@@ -964,5 +1023,58 @@ public final class BramsLatinBridge {
             }
         } catch (Throwable ignore) {}
         return false;
+    }
+
+    /** True when BramsLatinBridge owns active VI/EN input so GboardTextShortcutsRuntime must not mutate InputConnection pre-IME. */
+    public static boolean shouldDeferTextShortcutsToSmartEngine() {
+        try {
+            LatinIme ime = sActiveImeRef != null ? sActiveImeRef.get() : null;
+            return resolveSmartLang(ime) >= 0;
+        } catch (Throwable ignore) {
+            return false;
+        }
+    }
+
+    /** Pure predicate for suppressing Gboard's Glide wave trail when finishing a typed word + pressing Spacebar. */
+    public static boolean shouldSuppressSpaceWave(
+            boolean isComposingWord, int activePointerCount, boolean anyPointerOnSpace) {
+        return isComposingWord || activePointerCount > 1 || anyPointerOnSpace;
+    }
+
+    /** Called by LatinGestureMotionEventHandler.t() before spawning GestureOverlayView wave trail. */
+    public static boolean shouldSuppressSpaceWaveGesture(
+            View keyboardView, android.util.SparseArray<?> downViews) {
+        try {
+            boolean composing = isAnyComposing();
+            int ptrCount = downViews != null ? downViews.size() : 0;
+            boolean onSpace = false;
+            if (downViews != null) {
+                for (int i = 0; i < ptrCount; i++) {
+                    Object v = downViews.valueAt(i);
+                    if (v instanceof View && "space".equals(BramsPrefs.classifyKeyKind((View) v))) {
+                        onSpace = true;
+                        break;
+                    }
+                }
+            }
+            if (!onSpace) {
+                View root = BramsHook.getLastInputView();
+                if (root == null) root = keyboardView;
+                if (root != null) {
+                    View curKey = BramsPrefs.findSoftKeyAt(root, BramsHook.getLastTouchX(), BramsHook.getLastTouchY());
+                    if (curKey != null && "space".equals(BramsPrefs.classifyKeyKind(curKey))) {
+                        onSpace = true;
+                    }
+                }
+            }
+            return shouldSuppressSpaceWave(composing, ptrCount, onSpace);
+        } catch (Throwable ignore) {
+            return false;
+        }
+    }
+
+    /** Suppresses BasicMotionEventHandler's 2-finger ChordTrackOverlayView line wave onto Spacebar. */
+    public static boolean shouldSuppressChordTrackOverlay() {
+        return true;
     }
 }

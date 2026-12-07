@@ -158,9 +158,24 @@ public final class GBramsBackupManager {
         stores.put(STORE_ENGINE, engMap);
 
         Context app = ctx.getApplicationContext() != null ? ctx.getApplicationContext() : ctx;
+        Context dpApp = null;
+        if (android.os.Build.VERSION.SDK_INT >= 24) {
+            try {
+                dpApp = app.createDeviceProtectedStorageContext();
+            } catch (Throwable ignore) {}
+        }
         try {
-            stores.put(STORE_PATCHES, snapshotSharedPrefs(app.getSharedPreferences("gboard_patches_settings", 0)));
-            stores.put(STORE_SHORTCUTS, snapshotSharedPrefs(app.getSharedPreferences("gboard_text_shortcuts", 0)));
+            Map<String, Object> patchesSnap = snapshotSharedPrefs(app.getSharedPreferences("gboard_patches_settings", 0));
+            if (dpApp != null) {
+                patchesSnap.putAll(snapshotSharedPrefs(dpApp.getSharedPreferences("gboard_patches_settings", 0)));
+            }
+            stores.put(STORE_PATCHES, patchesSnap);
+
+            Map<String, Object> shortcutsSnap = snapshotSharedPrefs(app.getSharedPreferences("gboard_text_shortcuts", 0));
+            if (dpApp != null) {
+                shortcutsSnap.putAll(snapshotSharedPrefs(dpApp.getSharedPreferences("gboard_text_shortcuts", 0)));
+            }
+            stores.put(STORE_SHORTCUTS, shortcutsSnap);
         } catch (Throwable ignore) {}
 
         return encodeStoresToJson(stores, GBramsUpdater.currentVersion(ctx), System.currentTimeMillis());
@@ -521,6 +536,15 @@ public final class GBramsBackupManager {
         if (shortcutsMap != null && !shortcutsMap.isEmpty()) {
             try {
                 writeStoreToSharedPrefs(app.getSharedPreferences("gboard_text_shortcuts", 0), shortcutsMap, false);
+                if (android.os.Build.VERSION.SDK_INT >= 24) {
+                    try {
+                        Context dp = app.createDeviceProtectedStorageContext();
+                        if (dp != null) {
+                            writeStoreToSharedPrefs(dp.getSharedPreferences("gboard_text_shortcuts", 0), shortcutsMap, false);
+                        }
+                    } catch (Throwable ignore) {}
+                }
+                GBramsSmartEngine.invalidateTextShortcutsCache();
                 try {
                     Class.forName("dev.jason.gboardpatches.extension.textshortcuts.GboardTextShortcutsSettings")
                             .getMethod("invalidateCache").invoke(null);
