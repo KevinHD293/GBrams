@@ -25,6 +25,7 @@ import java.util.List;
 public final class BramsLatinBridge {
     private static volatile WeakReference<LatinIme> sActiveImeRef;
     private static volatile boolean sCandidateTrailingSpacePending;
+    private static volatile boolean sPeriodAutoSpacePending;
     private static volatile long sLastSpaceCommitUptimeMs;
     private static volatile int sLastActiveLang = GBramsSmartEngine.LANG_VI;
 
@@ -120,6 +121,7 @@ public final class BramsLatinBridge {
     public static void onActivate(LatinIme ime, EditorInfo ei) {
         resetAllComposing();
         sCandidateTrailingSpacePending = false;
+        sPeriodAutoSpacePending = false;
         sLastSpaceCommitUptimeMs = 0L;
         try {
             sActiveImeRef = ime != null ? new WeakReference<LatinIme>(ime) : null;
@@ -137,6 +139,7 @@ public final class BramsLatinBridge {
                 ime.E.w(false);
             }
             EditorInfo effEi = ei != null ? ei : (ime != null ? ime.H : null);
+            BramsThemes.noteEditorPackage(ime != null ? ime.C : null, effEi != null ? effEi.packageName : null);
             BramsThemes.setPasswordField(BramsThemes.isPasswordEditorInfo(effEi));
             BramsThemes.onKeyboardActivated();
             BramsSound.onKeyboardActivate(ime != null ? ime.C : null);
@@ -147,6 +150,7 @@ public final class BramsLatinBridge {
         boolean learnable = canLearn(ime);
         resetAllComposing();
         sCandidateTrailingSpacePending = false;
+        sPeriodAutoSpacePending = false;
         sLastSpaceCommitUptimeMs = 0L;
         try {
             GBramsSmartEngine.onImeDeactivate(ime != null ? ime.C : null, sLastActiveLang, learnable);
@@ -214,6 +218,7 @@ public final class BramsLatinBridge {
             return;
         }
         GBramsSmartEngine.clearPendingRevert();
+        sPeriodAutoSpacePending = false;
         sLastSpaceCommitUptimeMs = 0L;
         if (isAnyComposing()) {
             resetAllComposing();
@@ -409,8 +414,14 @@ public final class BramsLatinBridge {
             }
             if (sCandidateTrailingSpacePending) {
                 sCandidateTrailingSpacePending = false;
-                if (isCommaKeyEvent(ev)) {
+                if (isCommaKeyEvent(ev) || isPeriodKeyEvent(ev)) {
                     stripTrailingCandidateSpaceBeforeComma(ime);
+                }
+            }
+            if (sPeriodAutoSpacePending) {
+                sPeriodAutoSpacePending = false;
+                if (isPeriodKeyEvent(ev)) {
+                    stripAutoSpaceBeforeSecondPeriod(ime);
                 }
             }
 
@@ -589,13 +600,22 @@ public final class BramsLatinBridge {
                 // Sentence / clause punctuation while composing -> run Smart Auto-Correction!
                 if (isAnyComposing() && isAutoCorrectPunctuation(ch)) {
                     boolean isComma = (ch == ',' || ch == '\u060C');
-                    boolean addCommaSpace = isComma
-                            && GBramsEnginePrefs.isAutoSpaceAfterComma(ime.C)
-                            && (ime.H == null || GBramsSmartEngine.shouldAllowCommaAutoSpaceForEditor(
-                                    ime.H.inputType, ime.H.privateImeOptions))
-                            && !isUriEditor(ime.H);
-                    String sep = addCommaSpace ? (String.valueOf(ch) + " ") : String.valueOf(ch);
+                    boolean isPeriod = (ch == '.');
+                    boolean allowPunctSpace = (ime.H == null || GBramsSmartEngine.shouldAllowCommaAutoSpaceForEditor(
+                            ime.H.inputType, ime.H.privateImeOptions)) && !isUriEditor(ime.H);
+                    boolean addPunctSpace = false;
+                    if (isComma && allowPunctSpace && GBramsEnginePrefs.isAutoSpaceAfterComma(ime.C)) {
+                        addPunctSpace = true;
+                    } else if (isPeriod && allowPunctSpace && GBramsEnginePrefs.isAutoSpaceAfterPeriod(ime.C)) {
+                        String preview = extractTextBeforeComposingForPeriod(ime, currentComposed());
+                        addPunctSpace = GBramsSmartEngine.shouldInsertSpaceBeforePeriodCommit(
+                                preview, preview.length(), preview.length());
+                    }
+                    String sep = addPunctSpace ? (String.valueOf(ch) + " ") : String.valueOf(ch);
                     commitSmartOnSeparator(ime, lang, sep);
+                    if (isPeriod && addPunctSpace) {
+                        sPeriodAutoSpacePending = true;
+                    }
                     return true;
                 }
 
@@ -766,6 +786,55 @@ public final class BramsLatinBridge {
         return false;
     }
 
+    private static boolean isPeriodKeyEvent(ohe ev) {
+        if (ev == null || ev.b == null || ev.b.length != 1) return false;
+        if (ev.t != null && ev.t.length > 0) return false;
+        if (ev.u != null) {
+            if (ev.u.getAction() == KeyEvent.ACTION_UP) return false;
+            if (ev.u.isCtrlPressed() || ev.u.isAltPressed() || ev.u.isMetaPressed()) return false;
+        }
+        qbc kd = ev.b[0];
+        if (kd == null) return false;
+        if (kd.e instanceof CharSequence) {
+            return ".".equals(kd.e.toString());
+        }
+        if (kd.e == null && kd.c == KeyEvent.KEYCODE_PERIOD) {
+            if (ev.u != null) {
+                int uni = ev.u.getUnicodeChar();
+                return uni == '.' || (uni == 0 && !ev.u.isShiftPressed());
+            }
+            return true;
+        }
+        return false;
+    }
+
+    private static String extractTextBeforeComposingForPeriod(LatinIme ime, String activeComposing) {
+        String comp = activeComposing != null ? activeComposing : "";
+        try {
+            pdx gc = ime.E.gc(64, 0, 0);
+            if (gc != null && gc.b != null && gc.c > 0) {
+                String before = gc.b.subSequence(0, Math.min(gc.c, gc.b.length())).toString();
+                if (!comp.isEmpty() && !before.endsWith(comp)) {
+                    return before + comp;
+                }
+                return before;
+            }
+        } catch (Throwable ignore) {}
+        return comp;
+    }
+
+    private static void stripAutoSpaceBeforeSecondPeriod(LatinIme ime) {
+        try {
+            pdx gc = ime.E.gc(8, 1, 0);
+            if (gc == null || !GBramsSmartEngine.shouldStripAutoSpaceBeforeSecondPeriod(gc.b, gc.c, gc.d, true)) {
+                return;
+            }
+            ime.E.b();
+            ime.E.g(1, 0);
+            ime.E.i();
+        } catch (Throwable ignore) {}
+    }
+
     private static void stripTrailingCandidateSpaceBeforeComma(LatinIme ime) {
         try {
             pdx gc = ime.E.gc(4, 1, 0);
@@ -775,21 +844,27 @@ public final class BramsLatinBridge {
             if (gc.b.charAt(gc.c - 1) != ' ' || !Character.isLetter(gc.b.charAt(gc.c - 2))) {
                 return;
             }
-            InputMethodService ims = BramsHook.resolveIms(ime.C);
-            InputConnection ic = GBramsEnginePrefs.getActiveInputConnection(ims);
-            if (ic != null) {
-                ic.deleteSurroundingText(1, 0);
-            }
+            ime.E.b();
+            ime.E.g(1, 0);
+            ime.E.i();
         } catch (Throwable ignore) {}
     }
 
     /** Called right after LatinIme.K(ohe) commits a key via Gboard. */
     public static void onPostKeyCommitted(LatinIme ime, ohe ev) {
         try {
-            if (ime == null || ime.E == null || !isCommaKeyEvent(ev)) {
+            if (ime == null || ime.E == null) {
                 return;
             }
-            if (!GBramsEnginePrefs.isAutoSpaceAfterComma(ime.C)) {
+            boolean isComma = isCommaKeyEvent(ev);
+            boolean isPeriod = !isComma && isPeriodKeyEvent(ev);
+            if (!isComma && !isPeriod) {
+                return;
+            }
+            if (isComma && !GBramsEnginePrefs.isAutoSpaceAfterComma(ime.C)) {
+                return;
+            }
+            if (isPeriod && !GBramsEnginePrefs.isAutoSpaceAfterPeriod(ime.C)) {
                 return;
             }
             EditorInfo ei = ime.H;
@@ -797,13 +872,22 @@ public final class BramsLatinBridge {
                 return;
             }
             pdx gc = ime.E.gc(64, 2, 0);
-            if (gc != null && GBramsSmartEngine.shouldInsertSpaceAfterCommittedComma(gc.b, gc.c, gc.d)) {
+            if (gc == null) {
+                return;
+            }
+            boolean insert = isComma
+                    ? GBramsSmartEngine.shouldInsertSpaceAfterCommittedComma(gc.b, gc.c, gc.d)
+                    : GBramsSmartEngine.shouldInsertSpaceAfterCommittedPeriod(gc.b, gc.c, gc.d);
+            if (insert) {
                 ime.E.b();
                 ime.E.d(" ", 1);
                 if (ime.y != null) {
                     ime.y.h();
                 }
                 ime.E.i();
+                if (isPeriod) {
+                    sPeriodAutoSpacePending = true;
+                }
             }
         } catch (Throwable ignore) {}
     }
@@ -811,10 +895,18 @@ public final class BramsLatinBridge {
     /** Fallback when Delight5 is inactive (e.g. Live Translate 'noDecoding') and K(ohe) would return false. */
     public static boolean onUnhandledKeyFallback(LatinIme ime, ohe ev) {
         try {
-            if (ime == null || ime.E == null || !isCommaKeyEvent(ev)) {
+            if (ime == null || ime.E == null) {
                 return false;
             }
-            if (!GBramsEnginePrefs.isAutoSpaceAfterComma(ime.C)) {
+            boolean isComma = isCommaKeyEvent(ev);
+            boolean isPeriod = !isComma && isPeriodKeyEvent(ev);
+            if (!isComma && !isPeriod) {
+                return false;
+            }
+            if (isComma && !GBramsEnginePrefs.isAutoSpaceAfterComma(ime.C)) {
+                return false;
+            }
+            if (isPeriod && !GBramsEnginePrefs.isAutoSpaceAfterPeriod(ime.C)) {
                 return false;
             }
             EditorInfo ei = ime.H;
@@ -822,7 +914,10 @@ public final class BramsLatinBridge {
                 return false;
             }
             pdx gc = ime.E.gc(64, 2, 0);
-            if (gc != null && GBramsSmartEngine.shouldInsertSpaceBeforeCommaCommit(gc.b, gc.c, gc.d)) {
+            if (gc == null) {
+                return false;
+            }
+            if (isComma && GBramsSmartEngine.shouldInsertSpaceBeforeCommaCommit(gc.b, gc.c, gc.d)) {
                 Object raw = ev.b[0].e;
                 String comma = (raw instanceof CharSequence && "\u060C".equals(raw.toString())) ? "\u060C " : ", ";
                 ime.E.b();
@@ -832,6 +927,17 @@ public final class BramsLatinBridge {
                     ime.y.h();
                 }
                 ime.E.i();
+                return true;
+            }
+            if (isPeriod && GBramsSmartEngine.shouldInsertSpaceBeforePeriodCommit(gc.b, gc.c, gc.d)) {
+                ime.E.b();
+                ime.E.j();
+                ime.E.d(". ", 1);
+                if (ime.y != null) {
+                    ime.y.h();
+                }
+                ime.E.i();
+                sPeriodAutoSpacePending = true;
                 return true;
             }
         } catch (Throwable ignore) {}

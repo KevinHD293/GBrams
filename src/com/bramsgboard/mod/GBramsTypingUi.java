@@ -122,6 +122,20 @@ public final class GBramsTypingUi {
                     }
                 });
 
+        AppleHigUi.addNavigationRow(
+                p, layoutCard, AppleHigUi.IOS_TEAL, AppleHigUi.ICON_SLIDERS,
+                "Số lượng công cụ trên thanh công cụ",
+                "Tuỳ chỉnh số biểu tượng hiển thị trên thanh công cụ (3–8)",
+                GBramsToolsUi.formatAccessPointCountBadge(
+                        GBramsToolsUi.isAccessPointCountEnabled(ctx),
+                        GBramsToolsUi.getAccessPointCountValue(ctx)),
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        GBramsToolsUi.openUnifiedSubPageByRoute(act, "toolbar_tools");
+                    }
+                });
+
         final AppleHigUi.HigSwitchView digitSw = AppleHigUi.addSwitchRow(
                 p, layoutCard, AppleHigUi.IOS_ORANGE, AppleHigUi.ICON_HAND_TAP,
                 "Nhấn giữ phím để nhập số",
@@ -301,6 +315,18 @@ public final class GBramsTypingUi {
                     @Override
                     public void onToggle(boolean checked) {
                         GBramsEnginePrefs.setAutoSpaceAfterComma(ctx, checked);
+                    }
+                });
+
+        AppleHigUi.addSwitchRow(
+                p, smartCard, AppleHigUi.IOS_TEAL, AppleHigUi.ICON_KEYBOARD,
+                "Dấu cách tự động sau dấu chấm",
+                "Tự thêm dấu cách ngay sau khi gõ dấu chấm (.)",
+                GBramsEnginePrefs.isAutoSpaceAfterPeriod(ctx),
+                new AppleHigUi.ToggleListener() {
+                    @Override
+                    public void onToggle(boolean checked) {
+                        GBramsEnginePrefs.setAutoSpaceAfterPeriod(ctx, checked);
                     }
                 });
 

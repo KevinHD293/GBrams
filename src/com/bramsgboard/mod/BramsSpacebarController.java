@@ -349,13 +349,20 @@ public final class BramsSpacebarController {
             if (ctx != null) {
                 BramsHaptics.playHoldActivationPulse(ctx, iv);
                 if (!BramsThemes.isLiquidEngine(ctx)) {
-                    BramsThemes.setSpaceTrackpadActive(iv, true);
+                    BramsThemes.setSpaceTrackpadActive(iv, true, sLastTouchX);
                 }
             }
         }
     };
 
     private static final Runnable POST_LANG_SWITCH_SYNC = new Runnable() {
+        @Override
+        public void run() {
+            BramsThemes.onAppearancePrefsChanged();
+        }
+    };
+
+    private static final Runnable POST_LANG_SWITCH_SETTLE_SYNC = new Runnable() {
         @Override
         public void run() {
             BramsThemes.onAppearancePrefsChanged();
@@ -580,7 +587,9 @@ public final class BramsSpacebarController {
                 BramsHaptics.playLanguageSwipePulse(ctx);
                 BramsThemes.onAppearancePrefsChanged();
                 mainHandler().removeCallbacks(POST_LANG_SWITCH_SYNC);
+                mainHandler().removeCallbacks(POST_LANG_SWITCH_SETTLE_SYNC);
                 mainHandler().postDelayed(POST_LANG_SWITCH_SYNC, 65L);
+                mainHandler().postDelayed(POST_LANG_SWITCH_SETTLE_SYNC, 230L);
             } else {
                 // Single active language -> seamlessly downgrade into Brams 1D scrolling ruler cursor!
                 ENGINE.downgradeLanguageSwipeToCursor(x);
@@ -601,7 +610,7 @@ public final class BramsSpacebarController {
             if (!liquid) {
                 BramsThemes.setSpaceRulerState(inputView, true, x);
             }
-        } else if (ENGINE.isQuickSwipeActive() && !liquid) {
+        } else if ((ENGINE.isQuickSwipeActive() || ENGINE.isHoldTrackpadActive()) && !liquid) {
             BramsThemes.updateSpaceRulerFingerX(inputView, x);
         }
 
@@ -622,9 +631,8 @@ public final class BramsSpacebarController {
         BramsThemes.setLockedSpaceGesturePointer(-1);
         ReleaseOutcome rel = ENGINE.onPointerUp(pointerId, SystemClock.uptimeMillis());
         if (!liquid) {
-            if (rel.wasHoldTrackpad) {
+            if (rel.wasHoldTrackpad || rel.wasQuickSwipe) {
                 BramsThemes.setSpaceTrackpadActive(inputView, false);
-            } else if (rel.wasQuickSwipe) {
                 BramsThemes.setSpaceRulerState(inputView, false, x);
             }
         }
@@ -637,10 +645,8 @@ public final class BramsSpacebarController {
         boolean wasSwipe = ENGINE.isQuickSwipeActive();
         ENGINE.reset();
         BramsThemes.setLockedSpaceGesturePointer(-1);
-        if (wasHold) {
+        if (wasHold || wasSwipe) {
             BramsThemes.setSpaceTrackpadActive(inputView, false);
-        }
-        if (wasSwipe) {
             BramsThemes.setSpaceRulerState(inputView, false, 0f);
         }
     }

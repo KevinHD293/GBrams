@@ -593,31 +593,24 @@ public final class LiquidBridge {
     }
 
     private static int resolveLiquidPressColor(Context ctx, boolean dark) {
-        int src = com.bramsgboard.mod.GBramsEnginePrefs.getPressColorSource(ctx);
-        if (src == 2) {
-            return com.bramsgboard.mod.BramsEffects.getPressColor(ctx) | 0xFF000000;
-        }
-        if (src == 1) {
-            try {
-                return ctx.getColor(dark
-                        ? android.R.color.system_accent1_300
-                        : android.R.color.system_accent1_500) | 0xFF000000;
-            } catch (Throwable ignore) {
-                return 0xFF3F7FFF;
-            }
-        }
         int[] pal = com.bramsgboard.mod.BramsThemes.resolveActivePalette(ctx);
-        if (pal != null && pal.length > com.bramsgboard.mod.BramsThemes.C_KEY_ACCENT) {
-            return pal[com.bramsgboard.mod.BramsThemes.C_KEY_ACCENT] | 0xFF000000;
-        }
-        return 0xFF3F7FFF;
+        int fallbackAcc = (pal != null && pal.length > com.bramsgboard.mod.BramsThemes.C_KEY_ACCENT)
+                ? (pal[com.bramsgboard.mod.BramsThemes.C_KEY_ACCENT] | 0xFF000000)
+                : 0xFF3F7FFF;
+        return com.bramsgboard.mod.BramsThemes.resolvePressColorForContext(ctx, fallbackAcc);
     }
 
     private static void collectBodySoftKeys(ViewGroup vg, ArrayList<View> out, int depth) {
         if (vg == null || depth > 12) return;
+        View activeBody = (vg.getId() == com.bramsgboard.mod.BramsThemes.ID_BODY_HOLDER && vg.getChildCount() > 1)
+                ? com.bramsgboard.mod.BramsThemes.resolveActiveBodyKeyboardView(vg)
+                : null;
         for (int i = 0, n = vg.getChildCount(); i < n; i++) {
             View c = vg.getChildAt(i);
             if (c == null || c.getVisibility() != View.VISIBLE || c.getWidth() <= 0 || c.getHeight() <= 0) {
+                continue;
+            }
+            if (activeBody != null && !com.bramsgboard.mod.BramsThemes.shouldCollectFromBodyChildObj(c, activeBody)) {
                 continue;
             }
             if (com.bramsgboard.mod.BramsPrefs.isSoftKeyView(c)) {

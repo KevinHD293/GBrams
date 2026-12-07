@@ -41,6 +41,18 @@ public final class GBramsToolsUi {
     public static final String KEY_SC_MODE = "pref_text_shortcuts_mode";
     public static final String KEY_SC_ENTRIES = "pref_text_shortcuts_entries";
 
+    public static final String KEY_AP_COUNT_ENABLED = "pref_access_point_count_enabled";
+    public static final String KEY_AP_COUNT_VALUE = "pref_access_point_count_value";
+    public static final int MIN_ACCESS_POINT_COUNT = 3;
+    public static final int MAX_ACCESS_POINT_COUNT = 8;
+    public static final int DEFAULT_ACCESS_POINT_COUNT = 6;
+    public static final String[] ACCESS_POINT_COUNT_LABELS = new String[]{
+        "3", "4", "5", "6", "7", "8"
+    };
+
+    private static volatile java.lang.reflect.Field sAccessPointsMaxField;
+    private static volatile boolean sAccessPointsMaxFieldResolved;
+
     public static final String[] SC_MODE_LABELS_VI = new String[]{
         "Hiện gợi ý", "Tự bung khi Cách", "Cả hai"
     };
@@ -343,6 +355,16 @@ public final class GBramsToolsUi {
     // 2. TỪ ĐIỂN CÁ NHÂN & GÕ TẮT VĂN BẢN (100% Compatible JSON Store)
     // =========================================================================
 
+    private static SharedPreferences openCePrefs(Context ctx, String name) {
+        if (ctx == null) return null;
+        Context app = ctx.getApplicationContext() != null ? ctx.getApplicationContext() : ctx;
+        try {
+            return app.getSharedPreferences(name, Context.MODE_PRIVATE);
+        } catch (Throwable ignore) {
+            return null;
+        }
+    }
+
     private static SharedPreferences openDevicePrefs(Context ctx, String name) {
         if (ctx == null) return null;
         Context app = ctx.getApplicationContext() != null ? ctx.getApplicationContext() : ctx;
@@ -352,7 +374,132 @@ public final class GBramsToolsUi {
                 if (dp != null) app = dp;
             } catch (Throwable ignore) {}
         }
-        return app.getSharedPreferences(name, Context.MODE_PRIVATE);
+        try {
+            return app.getSharedPreferences(name, Context.MODE_PRIVATE);
+        } catch (Throwable ignore) {
+            return null;
+        }
+    }
+
+    private static boolean readSyncedBool(Context ctx, String file, String key, boolean defVal) {
+        SharedPreferences ce = openCePrefs(ctx, file);
+        if (ce != null && ce.contains(key)) {
+            return ce.getBoolean(key, defVal);
+        }
+        SharedPreferences de = openDevicePrefs(ctx, file);
+        if (de != null && de.contains(key)) {
+            return de.getBoolean(key, defVal);
+        }
+        return defVal;
+    }
+
+    private static void putSyncedBool(Context ctx, String file, String key, boolean val) {
+        SharedPreferences ce = openCePrefs(ctx, file);
+        if (ce != null) {
+            ce.edit().putBoolean(key, val).commit();
+        }
+        SharedPreferences de = openDevicePrefs(ctx, file);
+        if (de != null && de != ce) {
+            de.edit().putBoolean(key, val).commit();
+        }
+    }
+
+    private static int readSyncedInt(Context ctx, String file, String key, int defVal) {
+        SharedPreferences ce = openCePrefs(ctx, file);
+        if (ce != null && ce.contains(key)) {
+            return ce.getInt(key, defVal);
+        }
+        SharedPreferences de = openDevicePrefs(ctx, file);
+        if (de != null && de.contains(key)) {
+            return de.getInt(key, defVal);
+        }
+        return defVal;
+    }
+
+    private static void putSyncedInt(Context ctx, String file, String key, int val) {
+        SharedPreferences ce = openCePrefs(ctx, file);
+        if (ce != null) {
+            ce.edit().putInt(key, val).commit();
+        }
+        SharedPreferences de = openDevicePrefs(ctx, file);
+        if (de != null && de != ce) {
+            de.edit().putInt(key, val).commit();
+        }
+    }
+
+    public static int clampAccessPointCount(int count) {
+        return count < MIN_ACCESS_POINT_COUNT
+                ? MIN_ACCESS_POINT_COUNT
+                : (count > MAX_ACCESS_POINT_COUNT ? MAX_ACCESS_POINT_COUNT : count);
+    }
+
+    public static String formatAccessPointCountBadge(boolean enabled, int count) {
+        return enabled ? (clampAccessPointCount(count) + " công cụ") : "Mặc định";
+    }
+
+    public static boolean isAccessPointCountEnabled(Context ctx) {
+        return ctx != null && readSyncedBool(ctx, PREF_FILE_PATCHES, KEY_AP_COUNT_ENABLED, false);
+    }
+
+    public static int getAccessPointCountValue(Context ctx) {
+        if (ctx == null) return DEFAULT_ACCESS_POINT_COUNT;
+        return clampAccessPointCount(
+                readSyncedInt(ctx, PREF_FILE_PATCHES, KEY_AP_COUNT_VALUE, DEFAULT_ACCESS_POINT_COUNT));
+    }
+
+    public static void setAccessPointCountEnabled(Context ctx, boolean enabled) {
+        if (ctx == null) return;
+        putSyncedBool(ctx, PREF_FILE_PATCHES, KEY_AP_COUNT_ENABLED, enabled);
+        applyLiveAccessPointsBarCount(ctx);
+    }
+
+    public static void setAccessPointCountValue(Context ctx, int count) {
+        if (ctx == null) return;
+        putSyncedInt(ctx, PREF_FILE_PATCHES, KEY_AP_COUNT_VALUE, clampAccessPointCount(count));
+        applyLiveAccessPointsBarCount(ctx);
+    }
+
+    private static void applyLiveAccessPointsBarCount(Context ctx) {
+        int targetMax = isAccessPointCountEnabled(ctx) ? getAccessPointCountValue(ctx) : 5;
+        View liveIv = BramsThemes.getLiveInputView();
+        if (liveIv != null) {
+            updateAccessPointsBarInTree(liveIv, targetMax, 0);
+        }
+        View hookIv = BramsHook.getLastInputView();
+        if (hookIv != null && hookIv != liveIv) {
+            updateAccessPointsBarInTree(hookIv, targetMax, 0);
+        }
+        BramsThemes.onAppearancePrefsChanged();
+    }
+
+    private static void updateAccessPointsBarInTree(View root, int maxCount, int depth) {
+        if (root == null || depth > 12) return;
+        if ("com.google.android.libraries.inputmethod.accesspoint.widget.AccessPointsBar"
+                .equals(root.getClass().getName())) {
+            try {
+                if (!sAccessPointsMaxFieldResolved) {
+                    java.lang.reflect.Field f = root.getClass().getDeclaredField("m");
+                    f.setAccessible(true);
+                    sAccessPointsMaxField = f;
+                    sAccessPointsMaxFieldResolved = true;
+                }
+                java.lang.reflect.Field f = sAccessPointsMaxField;
+                if (f != null) {
+                    f.setInt(root, maxCount);
+                    root.requestLayout();
+                    root.invalidate();
+                }
+            } catch (Throwable ignore) {
+                sAccessPointsMaxFieldResolved = true;
+            }
+            return;
+        }
+        if (root instanceof android.view.ViewGroup) {
+            android.view.ViewGroup vg = (android.view.ViewGroup) root;
+            for (int i = 0, n = vg.getChildCount(); i < n; i++) {
+                updateAccessPointsBarInTree(vg.getChildAt(i), maxCount, depth + 1);
+            }
+        }
     }
 
     private static void notifyTextShortcutsChanged() {
@@ -1025,13 +1172,11 @@ public final class GBramsToolsUi {
                 p, card, AppleHigUi.IOS_TEAL, AppleHigUi.ICON_GLOBE,
                 "Cửa sổ Tìm kiếm Web nổi",
                 "Cho phép mở khung tìm kiếm trực tiếp ngay trong bàn phím",
-                patchSp == null || patchSp.getBoolean("pref_floating_web_search_enabled", true),
+                readSyncedBool(ctx, PREF_FILE_PATCHES, "pref_floating_web_search_enabled", true),
                 new AppleHigUi.ToggleListener() {
                     @Override
                     public void onToggle(boolean checked) {
-                        if (patchSp != null) {
-                            patchSp.edit().putBoolean("pref_floating_web_search_enabled", checked).commit();
-                        }
+                        putSyncedBool(ctx, PREF_FILE_PATCHES, "pref_floating_web_search_enabled", checked);
                     }
                 });
 
@@ -1058,9 +1203,48 @@ public final class GBramsToolsUi {
     public static void populateToolbarToolsPage(final BramsSettingsActivity act, final LinearLayout host) {
         final AppleHigUi.HigPalette p = act.hig;
         final Context ctx = act;
-        final SharedPreferences patchSp = openDevicePrefs(ctx, PREF_FILE_PATCHES);
-        final SharedPreferences incogSp = openDevicePrefs(ctx, PREF_FILE_INCOGNITO);
         final SharedPreferences liqSp = Prefs.get(ctx);
+
+        AppleHigUi.addSectionHeader(p, host, "Số lượng công cụ trên thanh công cụ");
+        LinearLayout apCard = AppleHigUi.createInsetCard(p);
+        final LinearLayout apCountBox = new LinearLayout(ctx);
+        apCountBox.setOrientation(LinearLayout.VERTICAL);
+
+        AppleHigUi.addSwitchRow(
+                p, apCard, AppleHigUi.IOS_TEAL, AppleHigUi.ICON_SLIDERS,
+                "Tuỳ chỉnh số lượng công cụ",
+                "Tăng hoặc giảm số biểu tượng lối tắt hiển thị trên thanh công cụ",
+                isAccessPointCountEnabled(ctx),
+                new AppleHigUi.ToggleListener() {
+                    @Override
+                    public void onToggle(boolean checked) {
+                        setAccessPointCountEnabled(ctx, checked);
+                        apCountBox.setVisibility(checked ? View.VISIBLE : View.GONE);
+                    }
+                });
+
+        AppleHigUi.addInsetSeparator(p, apCountBox, true);
+        LinearLayout apSegWrap = new LinearLayout(ctx);
+        apSegWrap.setOrientation(LinearLayout.VERTICAL);
+        apSegWrap.setPadding(p.px(16f), p.px(10f), p.px(14f), p.px(12f));
+        TextView apSegTitle = AppleHigUi.label(ctx, "Số công cụ hiển thị cùng lúc", 14.5f, p.label, 0);
+        apSegTitle.setPadding(0, 0, 0, p.px(8f));
+        apSegWrap.addView(apSegTitle);
+        LinearLayout apSeg = AppleHigUi.createSegmentedControl(
+                p,
+                ACCESS_POINT_COUNT_LABELS,
+                getAccessPointCountValue(ctx) - MIN_ACCESS_POINT_COUNT,
+                new AppleHigUi.SegmentListener() {
+                    @Override
+                    public void onSelect(int index) {
+                        setAccessPointCountValue(ctx, MIN_ACCESS_POINT_COUNT + index);
+                    }
+                });
+        apSegWrap.addView(apSeg, new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP));
+        apCountBox.addView(apSegWrap, new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP));
+        apCountBox.setVisibility(isAccessPointCountEnabled(ctx) ? View.VISIBLE : View.GONE);
+        apCard.addView(apCountBox, new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP));
+        AppleHigUi.mountInsetCard(p, host, apCard);
 
         AppleHigUi.addSectionHeader(p, host, "Giao diện Thanh gợi ý");
         LinearLayout barCard = AppleHigUi.createInsetCard(p);
@@ -1069,13 +1253,11 @@ public final class GBramsToolsUi {
                 p, barCard, AppleHigUi.IOS_BLUE, AppleHigUi.ICON_SPARKLE,
                 "Chip gợi ý bo tròn",
                 "Hiển thị các ô từ gợi ý dạng viên thuốc bo tròn hiện đại",
-                patchSp != null && patchSp.getBoolean("pref_toolbar_round_chips_enabled", false),
+                readSyncedBool(ctx, PREF_FILE_PATCHES, "pref_toolbar_round_chips_enabled", false),
                 new AppleHigUi.ToggleListener() {
                     @Override
                     public void onToggle(boolean checked) {
-                        if (patchSp != null) {
-                            patchSp.edit().putBoolean("pref_toolbar_round_chips_enabled", checked).commit();
-                        }
+                        putSyncedBool(ctx, PREF_FILE_PATCHES, "pref_toolbar_round_chips_enabled", checked);
                     }
                 });
 
@@ -1083,13 +1265,11 @@ public final class GBramsToolsUi {
                 p, barCard, AppleHigUi.IOS_CYAN, AppleHigUi.ICON_WAVE,
                 "Chuyển động mượt khi đổi gợi ý",
                 "Làm mượt chuyển tiếp chữ trên thanh gợi ý khi đang gõ nhanh",
-                patchSp == null || patchSp.getBoolean("pref_toolbar_round_chips_smooth_suggestions", true),
+                readSyncedBool(ctx, PREF_FILE_PATCHES, "pref_toolbar_round_chips_smooth_suggestions", true),
                 new AppleHigUi.ToggleListener() {
                     @Override
                     public void onToggle(boolean checked) {
-                        if (patchSp != null) {
-                            patchSp.edit().putBoolean("pref_toolbar_round_chips_smooth_suggestions", checked).commit();
-                        }
+                        putSyncedBool(ctx, PREF_FILE_PATCHES, "pref_toolbar_round_chips_smooth_suggestions", checked);
                     }
                 });
 
@@ -1097,13 +1277,11 @@ public final class GBramsToolsUi {
                 p, barCard, AppleHigUi.IOS_GRAY, AppleHigUi.ICON_SLIDERS,
                 "Ẩn vạch ngăn giữa các từ gợi ý",
                 "Tạo thanh gợi ý liền mạch tối giản",
-                patchSp != null && patchSp.getBoolean("pref_toolbar_round_chips_hide_suggestion_dividers", false),
+                readSyncedBool(ctx, PREF_FILE_PATCHES, "pref_toolbar_round_chips_hide_suggestion_dividers", false),
                 new AppleHigUi.ToggleListener() {
                     @Override
                     public void onToggle(boolean checked) {
-                        if (patchSp != null) {
-                            patchSp.edit().putBoolean("pref_toolbar_round_chips_hide_suggestion_dividers", checked).commit();
-                        }
+                        putSyncedBool(ctx, PREF_FILE_PATCHES, "pref_toolbar_round_chips_hide_suggestion_dividers", checked);
                     }
                 });
 
@@ -1116,13 +1294,11 @@ public final class GBramsToolsUi {
                 p, extCard, AppleHigUi.IOS_PURPLE, AppleHigUi.ICON_PUZZLE,
                 "Chèn nhanh & Máy tính trên thanh gợi ý",
                 "Tự tính phép toán (VD: 125*8=) và chèn nhanh ngày giờ",
-                patchSp == null || patchSp.getBoolean("pref_quick_insert_enabled", true),
+                readSyncedBool(ctx, PREF_FILE_PATCHES, "pref_quick_insert_enabled", true),
                 new AppleHigUi.ToggleListener() {
                     @Override
                     public void onToggle(boolean checked) {
-                        if (patchSp != null) {
-                            patchSp.edit().putBoolean("pref_quick_insert_enabled", checked).commit();
-                        }
+                        putSyncedBool(ctx, PREF_FILE_PATCHES, "pref_quick_insert_enabled", checked);
                     }
                 });
 
@@ -1130,13 +1306,11 @@ public final class GBramsToolsUi {
                 p, extCard, AppleHigUi.IOS_ORANGE, AppleHigUi.ICON_HAND_TAP,
                 "Thao tác nhấn giữ nhanh trên bàn phím",
                 "Hỗ trợ thao tác chọn văn bản, sao chép và dán nhanh",
-                patchSp == null || patchSp.getBoolean("pref_long_press_quick_actions_enabled", true),
+                readSyncedBool(ctx, PREF_FILE_PATCHES, "pref_long_press_quick_actions_enabled", true),
                 new AppleHigUi.ToggleListener() {
                     @Override
                     public void onToggle(boolean checked) {
-                        if (patchSp != null) {
-                            patchSp.edit().putBoolean("pref_long_press_quick_actions_enabled", checked).commit();
-                        }
+                        putSyncedBool(ctx, PREF_FILE_PATCHES, "pref_long_press_quick_actions_enabled", checked);
                     }
                 });
 
@@ -1144,13 +1318,11 @@ public final class GBramsToolsUi {
                 p, extCard, AppleHigUi.IOS_GREEN, AppleHigUi.ICON_KEYBOARD,
                 "Phím Enter gửi tin nhắn trong WhatsApp",
                 "Đổi phím xuống dòng thành nút Gửi trực tiếp trong khung chat",
-                patchSp != null && patchSp.getBoolean("pref_long_press_quick_actions_whatsapp_enter_key", false),
+                readSyncedBool(ctx, PREF_FILE_PATCHES, "pref_long_press_quick_actions_whatsapp_enter_key", false),
                 new AppleHigUi.ToggleListener() {
                     @Override
                     public void onToggle(boolean checked) {
-                        if (patchSp != null) {
-                            patchSp.edit().putBoolean("pref_long_press_quick_actions_whatsapp_enter_key", checked).commit();
-                        }
+                        putSyncedBool(ctx, PREF_FILE_PATCHES, "pref_long_press_quick_actions_whatsapp_enter_key", checked);
                     }
                 });
 
@@ -1158,13 +1330,11 @@ public final class GBramsToolsUi {
                 p, extCard, AppleHigUi.IOS_TEAL, AppleHigUi.ICON_SPRING,
                 "Vuốt xuống bàn phím để ẩn nhanh",
                 "Vuốt nhẹ xuống để thu gọn bàn phím",
-                patchSp != null && patchSp.getBoolean("pref_swipe_down_dismiss_keyboard_enabled", false),
+                readSyncedBool(ctx, PREF_FILE_PATCHES, "pref_swipe_down_dismiss_keyboard_enabled", false),
                 new AppleHigUi.ToggleListener() {
                     @Override
                     public void onToggle(boolean checked) {
-                        if (patchSp != null) {
-                            patchSp.edit().putBoolean("pref_swipe_down_dismiss_keyboard_enabled", checked).commit();
-                        }
+                        putSyncedBool(ctx, PREF_FILE_PATCHES, "pref_swipe_down_dismiss_keyboard_enabled", checked);
                         if (liqSp != null) {
                             liqSp.edit().putBoolean(Prefs.SWIPE_DISMISS, checked).apply();
                         }
@@ -1175,13 +1345,11 @@ public final class GBramsToolsUi {
                 p, extCard, AppleHigUi.IOS_INDIGO, AppleHigUi.ICON_LOCK,
                 "Nút Ẩn danh thủ công trên thanh công cụ",
                 "Bật/tắt nhanh chế độ gõ Ẩn danh không lưu lịch sử bất kỳ lúc nào",
-                incogSp != null && incogSp.getBoolean("pref_manual_incognito_feature_enabled", false),
+                readSyncedBool(ctx, PREF_FILE_INCOGNITO, "pref_manual_incognito_feature_enabled", false),
                 new AppleHigUi.ToggleListener() {
                     @Override
                     public void onToggle(boolean checked) {
-                        if (incogSp != null) {
-                            incogSp.edit().putBoolean("pref_manual_incognito_feature_enabled", checked).commit();
-                        }
+                        putSyncedBool(ctx, PREF_FILE_INCOGNITO, "pref_manual_incognito_feature_enabled", checked);
                     }
                 });
 
@@ -1314,13 +1482,11 @@ public final class GBramsToolsUi {
                 p, ctrlCard, AppleHigUi.IOS_INDIGO, AppleHigUi.ICON_LOCK,
                 "Nút Ẩn danh thủ công trên thanh công cụ",
                 "Cho phép bật nhanh chế độ không lưu lịch sử gõ bất kỳ lúc nào",
-                incogSp != null && incogSp.getBoolean("pref_manual_incognito_feature_enabled", false),
+                readSyncedBool(ctx, PREF_FILE_INCOGNITO, "pref_manual_incognito_feature_enabled", false),
                 new AppleHigUi.ToggleListener() {
                     @Override
                     public void onToggle(boolean checked) {
-                        if (incogSp != null) {
-                            incogSp.edit().putBoolean("pref_manual_incognito_feature_enabled", checked).commit();
-                        }
+                        putSyncedBool(ctx, PREF_FILE_INCOGNITO, "pref_manual_incognito_feature_enabled", checked);
                     }
                 });
 

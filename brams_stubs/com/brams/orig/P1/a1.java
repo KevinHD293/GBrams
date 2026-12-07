@@ -63,6 +63,7 @@ public class a1 extends View {
     public final void D1(O0 key) {}
     public final void s1() {}
     public final float H1() { return 0.0f; }
+    public final float J1(float f) { return 0.0f; }
     public final void setOnCapAnimation(com.brams.orig.l3.c cb) {}
     public final void setBacklight(float v) {}
     public final void setBlankKeys(boolean v) {}

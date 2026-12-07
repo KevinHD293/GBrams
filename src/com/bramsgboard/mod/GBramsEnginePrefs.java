@@ -49,6 +49,7 @@ public final class GBramsEnginePrefs {
     public static final String KEY_SHOW_SUGGESTIONS = "show_suggestions";
     public static final String PREF_HIDE_WORD_SUGGESTIONS = "brams_hide_word_suggestions";
     public static final String PREF_COMMA_AUTO_SPACE = "brams_comma_auto_space";
+    public static final String PREF_PERIOD_AUTO_SPACE = "brams_period_auto_space";
     public static final String PREF_SWITCH_KEY_MODE = "brams_switch_key_mode";
     public static final String KEY_SECONDARY_DIGITS = "enable_secondary_digits";
     public static final String KEY_SECONDARY_SYMBOLS = "enable_secondary_symbols";
@@ -112,6 +113,7 @@ public final class GBramsEnginePrefs {
     private static volatile Backend sBackend;
     private static volatile boolean sBackendResolved;
     private static volatile Boolean sCachedCommaAutoSpace;
+    private static volatile Boolean sCachedPeriodAutoSpace;
 
     private GBramsEnginePrefs() {}
 
@@ -267,6 +269,25 @@ public final class GBramsEnginePrefs {
         }
     }
 
+    public static boolean isAutoSpaceAfterPeriod(Context ctx) {
+        Boolean cached = sCachedPeriodAutoSpace;
+        if (cached != null) return cached.booleanValue();
+        if (ctx == null) return true;
+        SharedPreferences bsp = BramsPrefs.get(ctx);
+        boolean enabled = bsp == null || bsp.getBoolean(PREF_PERIOD_AUTO_SPACE, true);
+        sCachedPeriodAutoSpace = Boolean.valueOf(enabled);
+        return enabled;
+    }
+
+    public static void setAutoSpaceAfterPeriod(Context ctx, boolean enabled) {
+        sCachedPeriodAutoSpace = Boolean.valueOf(enabled);
+        if (ctx == null) return;
+        SharedPreferences bsp = BramsPrefs.get(ctx);
+        if (bsp != null) {
+            bsp.edit().putBoolean(PREF_PERIOD_AUTO_SPACE, enabled).apply();
+        }
+    }
+
     public static boolean isDigitHintsUnified(Context ctx) {
         return BramsThemes.isDigitHints(ctx);
     }
@@ -328,8 +349,10 @@ public final class GBramsEnginePrefs {
 
     public static void reloadCachesAfterRestore(Context ctx) {
         sCachedCommaAutoSpace = null;
+        sCachedPeriodAutoSpace = null;
         if (ctx != null) {
             isAutoSpaceAfterComma(ctx);
+            isAutoSpaceAfterPeriod(ctx);
             setSwitchKeyMode(ctx, getSwitchKeyMode(ctx));
         }
     }

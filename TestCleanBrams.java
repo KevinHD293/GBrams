@@ -181,8 +181,8 @@ public final class TestCleanBrams {
                 + "and all v1.0.1 crash-fix & battery-saving invariants verified!");
 
         // 8. Verify v1.0.2 Apple HIG Design System, Unified 4-Tab Architecture & Zero-Overlap State Sync!
-        if (!"1.1.9".equals(AppleHigUi.GBRAMS_VERSION)) {
-            throw new AssertionError("Expected GBRAMS_VERSION 1.1.9, got " + AppleHigUi.GBRAMS_VERSION);
+        if (!"1.2.0".equals(AppleHigUi.GBRAMS_VERSION)) {
+            throw new AssertionError("Expected GBRAMS_VERSION 1.2.0, got " + AppleHigUi.GBRAMS_VERSION);
         }
         AppleHigUi.HigPalette lightHig = AppleHigUi.HigPalette.forColors(false, 1.0f);
         AppleHigUi.HigPalette darkHig = AppleHigUi.HigPalette.forColors(true, 1.0f);
@@ -758,8 +758,8 @@ public final class TestCleanBrams {
         System.out.println("PASS TestCleanBrams v1.0.4: Brams Bare-Switch Entrance Animation, Android 13-16 SubPage Back Navigation, Vietnamese Function Search, and Verbatim Brams Spacebar Swipe & 2D Hold-Trackpad verified!");
 
         // 20. Verify v1.0.5+ Release — Version 1.0.9, Liquid Anti-Flicker Guards & Large-Font Update Popup Layout:
-        if (!"1.1.9".equals(AppleHigUi.GBRAMS_VERSION)) {
-            throw new AssertionError("Expected AppleHigUi.GBRAMS_VERSION == '1.1.9', got '" + AppleHigUi.GBRAMS_VERSION + "'");
+        if (!"1.2.0".equals(AppleHigUi.GBRAMS_VERSION)) {
+            throw new AssertionError("Expected AppleHigUi.GBRAMS_VERSION == '1.2.0', got '" + AppleHigUi.GBRAMS_VERSION + "'");
         }
 
         // 20a. Liquid anti-flicker guards:
@@ -3167,5 +3167,181 @@ public final class TestCleanBrams {
         }
         GBramsSmartEngine.resetBackendForTest();
         System.out.println("PASS TestCleanBrams v1.1.9 Item 4: Viterbi Space-Miss Splitter & 1-Backspace Revert verified!");
+
+        // 37. Verify v1.2.0 Item 1 — Toolbar Tool Count Setting (3..8 clamping, badge formatting & Search):
+        if (GBramsToolsUi.DEFAULT_ACCESS_POINT_COUNT != 6
+                || GBramsToolsUi.clampAccessPointCount(1) != 3
+                || GBramsToolsUi.clampAccessPointCount(3) != 3
+                || GBramsToolsUi.clampAccessPointCount(6) != 6
+                || GBramsToolsUi.clampAccessPointCount(8) != 8
+                || GBramsToolsUi.clampAccessPointCount(12) != 8) {
+            throw new AssertionError("Toolbar access point count clamping (3..8, default 6) failed!");
+        }
+        if (!"Mặc định".equals(GBramsToolsUi.formatAccessPointCountBadge(false, 6))
+                || !"7 công cụ".equals(GBramsToolsUi.formatAccessPointCountBadge(true, 7))) {
+            throw new AssertionError("Unexpected toolbar tool count badge text!");
+        }
+        java.util.List<GBramsSearch.SearchItem> apSearch = GBramsSearch.search(
+                GBramsSearch.buildCatalog(null), "so luong cong cu tren thanh cong cu");
+        boolean foundApCount = false;
+        for (GBramsSearch.SearchItem si : apSearch) {
+            if ("access_point_count".equals(si.id)) {
+                foundApCount = true;
+                break;
+            }
+        }
+        if (!foundApCount) {
+            throw new AssertionError("GBramsSearch must index 'access_point_count' for toolbar tool count query!");
+        }
+        System.out.println("PASS TestCleanBrams v1.2.0 Item 1: Toolbar tool count setting verified!");
+
+        // 38. Verify v1.2.0 Item 2 — Numeric Keypad Active Body Child Isolation (prevents ghost ?123/QWERTY keycaps):
+        Object activeNumView = new Object();
+        Object staleOutgoingQwertyView = new Object();
+        if (BramsThemes.selectActiveBodyRef(activeNumView, true, staleOutgoingQwertyView) != activeNumView
+                || BramsThemes.selectActiveBodyRef(null, false, staleOutgoingQwertyView) != staleOutgoingQwertyView
+                || BramsThemes.selectActiveBodyRef(activeNumView, false, staleOutgoingQwertyView) != staleOutgoingQwertyView) {
+            throw new AssertionError("selectActiveBodyRef must prioritize laid-out KeyboardViewHolder.b over outgoing children!");
+        }
+        if (!BramsThemes.shouldCollectFromBodyChildObj(activeNumView, activeNumView)
+                || BramsThemes.shouldCollectFromBodyChildObj(staleOutgoingQwertyView, activeNumView)
+                || BramsThemes.shouldCollectFromBodyChildObj(staleOutgoingQwertyView, null)) {
+            throw new AssertionError("shouldCollectFromBodyChildObj must reject outgoing/skeleton sibling views!");
+        }
+        System.out.println("PASS TestCleanBrams v1.2.0 Item 2: Numeric keypad active body view isolation verified!");
+
+        // 39. Verify v1.2.0 Item 3 — Auto-Space After Period (.) Option & Smart Guards:
+        if (!"brams_period_auto_space".equals(GBramsEnginePrefs.PREF_PERIOD_AUTO_SPACE)
+                || !GBramsEnginePrefs.isAutoSpaceAfterPeriod(null)) {
+            throw new AssertionError("PREF_PERIOD_AUTO_SPACE must default to true!");
+        }
+        GBramsEnginePrefs.setAutoSpaceAfterPeriod(null, false);
+        if (GBramsEnginePrefs.isAutoSpaceAfterPeriod(null)) {
+            throw new AssertionError("setAutoSpaceAfterPeriod(false) failed!");
+        }
+        GBramsEnginePrefs.setAutoSpaceAfterPeriod(null, true);
+        if (!GBramsEnginePrefs.isAutoSpaceAfterPeriod(null)) {
+            throw new AssertionError("setAutoSpaceAfterPeriod(true) failed!");
+        }
+        if (!GBramsSmartEngine.shouldInsertSpaceAfterCommittedPeriod("Xin chào.", 9, 9)
+                || !GBramsSmartEngine.shouldInsertSpaceAfterCommittedPeriod("Đạt 100%.", 9, 9)
+                || !GBramsSmartEngine.shouldInsertSpaceBeforePeriodCommit("Xin chào", 8, 8)) {
+            throw new AssertionError("Period auto-space must trigger after normal words and closing punctuation!");
+        }
+        if (GBramsSmartEngine.shouldInsertSpaceAfterCommittedPeriod("3.", 2, 2)
+                || GBramsSmartEngine.shouldInsertSpaceAfterCommittedPeriod("100.", 4, 4)
+                || GBramsSmartEngine.shouldInsertSpaceAfterCommittedPeriod("Xin chào..", 10, 10)
+                || GBramsSmartEngine.shouldInsertSpaceAfterCommittedPeriod("...", 3, 3)
+                || GBramsSmartEngine.shouldInsertSpaceAfterCommittedPeriod("www.", 4, 4)
+                || GBramsSmartEngine.shouldInsertSpaceAfterCommittedPeriod("https://google.", 15, 15)
+                || GBramsSmartEngine.shouldInsertSpaceAfterCommittedPeriod("google.com.", 11, 11)
+                || GBramsSmartEngine.shouldInsertSpaceAfterCommittedPeriod("tp.hcm.", 7, 7)
+                || GBramsSmartEngine.shouldInsertSpaceAfterCommittedPeriod("v.v.", 4, 4)
+                || GBramsSmartEngine.shouldInsertSpaceAfterCommittedPeriod("user@mail.", 10, 10)
+                || GBramsSmartEngine.shouldInsertSpaceBeforePeriodCommit("3", 1, 1)
+                || GBramsSmartEngine.shouldInsertSpaceBeforePeriodCommit("www", 3, 3)
+                || GBramsSmartEngine.shouldInsertSpaceBeforePeriodCommit("tp.hcm", 6, 6)) {
+            throw new AssertionError("Period auto-space must NOT trigger in decimals, ellipsis, URLs, emails, or dotted abbreviations!");
+        }
+        if (!GBramsSmartEngine.shouldStripAutoSpaceBeforeSecondPeriod("Xin chào. ", 10, 10, true)
+                || GBramsSmartEngine.shouldStripAutoSpaceBeforeSecondPeriod("Xin chào. ", 10, 10, false)) {
+            throw new AssertionError("Consecutive period ('..' / '...') must strip only pending auto-inserted space!");
+        }
+        java.util.List<GBramsSearch.SearchItem> perSearch = GBramsSearch.search(
+                GBramsSearch.buildCatalog(null), "dau cach tu dong sau dau cham");
+        boolean foundPeriodOpt = false;
+        for (GBramsSearch.SearchItem si : perSearch) {
+            if ("period_auto_space".equals(si.id)) {
+                foundPeriodOpt = true;
+                break;
+            }
+        }
+        if (!foundPeriodOpt) {
+            throw new AssertionError("GBramsSearch must index 'period_auto_space'!");
+        }
+        System.out.println("PASS TestCleanBrams v1.2.0 Item 3: Auto-space after period verified!");
+
+        // 40. Verify v1.2.0 Item 4 — Rounded Keyboard Single Border & Container Foreground Stripping:
+        if (Math.abs(BramsThemes.resolveUnifiedTopCornerRadiusPx(60f, 42f) - 42f) > 0.01f
+                || Math.abs(BramsThemes.resolveUnifiedTopCornerRadiusPx(0f, 42f) - 0f) > 0.01f) {
+            throw new AssertionError("resolveUnifiedTopCornerRadiusPx must align chassis & header to bv.J1(0f)!");
+        }
+        if (!BramsThemes.shouldStripContainerForeground(false, false, true)
+                || BramsThemes.shouldStripContainerForeground(true, false, true)
+                || BramsThemes.shouldStripContainerForeground(false, true, true)
+                || BramsThemes.shouldStripContainerForeground(false, false, false)) {
+            throw new AssertionError("shouldStripContainerForeground must strip stock @0x7f0803c4 outline on containers only!");
+        }
+        if (BramsThemes.shouldDrawDuplicateHeaderTopBorder()) {
+            throw new AssertionError("Must not stack duplicate top border stroke over bv.draw()!");
+        }
+        System.out.println("PASS TestCleanBrams v1.2.0 Item 4: Rounded keyboard single clean border verified!");
+
+        // 41. Verify v1.2.0 Item 5 — Brams Mode Spacebar Swipe-to-Edit Preserves Enter and '.' Keys:
+        if (BramsThemes.shouldBlankLegendsForSpaceTrackpad()
+                || BramsThemes.shouldSuppressOverlayIcons(false, false, false, true, 0.85f)
+                || !BramsThemes.shouldSuppressOverlayIcons(true, false, false, false, 0.0f)) {
+            throw new AssertionError("Brams spacebar swipe-to-edit must keep Enter and '.' legends/icons visible!");
+        }
+        BramsSpacebarController.GestureEngine ge5 = new BramsSpacebarController.GestureEngine();
+        ge5.onSpaceDown(0, 200f, 500f, 3.0f, BramsSpacebarController.SWIPE_MODE_LANGUAGE);
+        if (!ge5.onHoldTimeout() || !ge5.isHoldTrackpadActive()) {
+            throw new AssertionError("350ms spacebar hold must enter 2D cursor edit mode!");
+        }
+        BramsSpacebarController.MoveOutcome mo5 = ge5.onPointerMove(0, 200f + 66f, 500f - 78f);
+        if (!mo5.consumeEvent || mo5.stepsX != 2 || mo5.stepsY != -1) {
+            throw new AssertionError("2D hold-swipe cursor movement steps mismatch!");
+        }
+        System.out.println("PASS TestCleanBrams v1.2.0 Item 5: Brams spacebar swipe-to-edit preserves Enter & '.' verified!");
+
+        // 42. Verify v1.2.0 Item 6 — "Dùng màu của ứng dụng đang mở" (Ứng dụng press color extraction):
+        String[] pressLabels = BramsLightsUi.PRESS_COLOR_SOURCE_LABELS_VI;
+        if (pressLabels == null || pressLabels.length != 3
+                || !"Theo chủ đề".equals(pressLabels[0])
+                || !"Ứng dụng".equals(pressLabels[1])
+                || !"Tự chọn".equals(pressLabels[2])) {
+            throw new AssertionError("Press color source labels must be {'Theo chủ đề', 'Ứng dụng', 'Tự chọn'}!");
+        }
+        int[] greenIcon = new int[48 * 48];
+        java.util.Arrays.fill(greenIcon, 0xFF1DB954);
+        int extGreen = BramsThemes.extractDominantIconColor(greenIcon, 48, 48);
+        if ((extGreen >>> 24) != 0xFF
+                || ((extGreen >> 8) & 0xFF) <= ((extGreen >> 16) & 0xFF)
+                || ((extGreen >> 8) & 0xFF) <= (extGreen & 0xFF)) {
+            throw new AssertionError("Expected vibrant green from 0xFF1DB954 icon, got 0x" + Integer.toHexString(extGreen));
+        }
+        int[] blueIcon = new int[48 * 48];
+        java.util.Arrays.fill(blueIcon, 0xFF0088CC);
+        int extBlue = BramsThemes.extractDominantIconColor(blueIcon, 48, 48);
+        if ((extBlue >>> 24) != 0xFF
+                || (extBlue & 0xFF) <= ((extBlue >> 16) & 0xFF)
+                || (extBlue & 0xFF) <= ((extBlue >> 8) & 0xFF)) {
+            throw new AssertionError("Expected vibrant blue from 0xFF0088CC icon, got 0x" + Integer.toHexString(extBlue));
+        }
+        int[] grayIcon = new int[48 * 48];
+        java.util.Arrays.fill(grayIcon, 0xFF888888);
+        if (BramsThemes.extractDominantIconColor(grayIcon, 48, 48) != 0) {
+            throw new AssertionError("Achromatic gray icon must return 0 so theme accent fallback is used!");
+        }
+        int[] sparseIcon = new int[48 * 48];
+        for (int i = 0; i < 20; i++) sparseIcon[i] = 0xFFFF0000;
+        if (BramsThemes.extractDominantIconColor(sparseIcon, 48, 48) != 0) {
+            throw new AssertionError("Mostly transparent icon (<3% weight) must return 0!");
+        }
+        String selfPkg = "gboardsamsung.com.google.android.inputmethod.latin";
+        if (!"org.telegram.messenger".equals(
+                        BramsThemes.resolveTargetAppPackage("org.telegram.messenger", selfPkg, "com.android.chrome"))
+                || !"com.android.chrome".equals(
+                        BramsThemes.resolveTargetAppPackage(selfPkg, selfPkg, "com.android.chrome"))) {
+            throw new AssertionError("resolveTargetAppPackage external/preview fallback failed!");
+        }
+        if (BramsThemes.resolveEffectivePressColor(true, 1, 0xFF1DB954, 0xFFFF6600, 0xFF00AAFF) != 0xFF1DB954
+                || BramsThemes.resolveEffectivePressColor(true, 1, 0, 0xFFFF6600, 0xFF00AAFF) != 0xFFFF6600
+                || BramsThemes.resolveEffectivePressColor(true, 0, 0xFF1DB954, 0xFFFF6600, 0xFF00AAFF) != 0xFFFF6600
+                || BramsThemes.resolveEffectivePressColor(true, 2, 0xFF1DB954, 0xFFFF6600, 0xFF00AAFF) != 0xFF00AAFF
+                || BramsThemes.resolveEffectivePressColor(false, 1, 0xFF1DB954, 0xFFFF6600, 0xFF00AAFF) != 0) {
+            throw new AssertionError("resolveEffectivePressColor source routing failed!");
+        }
+        System.out.println("PASS TestCleanBrams v1.2.0 Item 6: Active app color ('Ứng dụng') verified!");
     }
 }

@@ -48,6 +48,10 @@ public final class BramsLightsUi {
     public static final String PATH_ARROWS_SPRING =
             "M224,128a8,8,0,0,1-8,8H40a8,8,0,0,1,0-16H216A8,8,0,0,1,224,128ZM122.34,101.66a8,8,0,0,0,11.32,0l32-32a8,8,0,0,0-11.32-11.32L136,76.69V16a8,8,0,0,0-16,0V76.69L101.66,58.34A8,8,0,0,0,90.34,69.66Zm11.32,52.68a8,8,0,0,0-11.32,0l-32,32a8,8,0,0,0,11.32,11.32L120,179.31V240a8,8,0,0,0,16,0V179.31l18.34,18.35a8,8,0,0,0,11.32-11.32Z";
 
+    public static final String[] PRESS_COLOR_SOURCE_LABELS_VI = {
+        "Theo chủ đề", "Ứng dụng", "Tự chọn"
+    };
+
     private BramsLightsUi() {}
 
     public static Runnable populateLightsTab(final BramsSettingsActivity act, LinearLayout host) {
@@ -345,11 +349,21 @@ public final class BramsLightsUi {
         final LinearLayout pressSwatchesBox = new LinearLayout(act);
         pressSwatchesBox.setOrientation(LinearLayout.VERTICAL);
 
+        final TextView srcHint = AppleHigUi.label(act, "", 12.5f, p.secondaryLabel, 0);
+        srcHint.setPadding(0, p.px(2f), 0, p.px(8f));
+
         final Runnable syncPressSwatchesVis = new Runnable() {
             @Override
             public void run() {
                 int src = GBramsEnginePrefs.getPressColorSource(act);
                 pressSwatchesBox.setVisibility(src == 2 ? View.VISIBLE : View.GONE);
+                if (src == 1) {
+                    srcHint.setText("Dùng màu của ứng dụng đang mở");
+                } else if (src == 2) {
+                    srcHint.setText("Chọn màu nhấn riêng từ bảng màu bên dưới");
+                } else {
+                    srcHint.setText("Dùng màu điểm nhấn của chủ đề hiện tại");
+                }
             }
         };
 
@@ -373,12 +387,12 @@ public final class BramsLightsUi {
         srcSegWrap.setOrientation(LinearLayout.VERTICAL);
         srcSegWrap.setPadding(p.px(16f), p.px(10f), p.px(14f), p.px(10f));
         TextView srcLbl = AppleHigUi.label(act, "Nguồn màu nhấn", 14.5f, p.label, 0);
-        srcLbl.setPadding(0, 0, 0, p.px(8f));
         srcSegWrap.addView(srcLbl);
+        srcSegWrap.addView(srcHint);
 
         LinearLayout srcSeg = AppleHigUi.createSegmentedControl(
                 p,
-                new String[]{"Theo chủ đề", "Hệ thống", "Tự chọn"},
+                PRESS_COLOR_SOURCE_LABELS_VI,
                 GBramsEnginePrefs.getPressColorSource(act),
                 new AppleHigUi.SegmentListener() {
                     @Override

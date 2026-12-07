@@ -1031,7 +1031,11 @@ public final class LiquidThemesUi {
             int speed = BramsEffects.getRgbSpeed(ctx);
             int bl = BramsEffects.getBacklight(ctx);
             boolean pressOn = BramsEffects.isPressColorOn(ctx);
-            int pressCol = BramsEffects.getPressColor(ctx) | 0xFF000000;
+            int[] activePal = BramsThemes.resolveActivePalette(ctx);
+            int fallbackAcc = (activePal != null && activePal.length > BramsThemes.C_KEY_ACCENT)
+                    ? (activePal[BramsThemes.C_KEY_ACCENT] | 0xFF000000)
+                    : 0xFF3F7FFF;
+            int pressCol = BramsThemes.resolvePressColorForContext(ctx, fallbackAcc);
 
             rect.set(0f, 0f, w, h);
             fillP.setStyle(Paint.Style.FILL);

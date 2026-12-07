@@ -667,9 +667,15 @@ public final class BramsPrefs {
             return isSoftKeyView(root) ? root : null;
         }
         ViewGroup vg = (ViewGroup) root;
+        View activeBody = (vg.getId() == BramsThemes.ID_BODY_HOLDER && vg.getChildCount() > 1)
+                ? BramsThemes.resolveActiveBodyKeyboardView(vg)
+                : null;
         for (int i = vg.getChildCount() - 1; i >= 0; i--) {
             View child = vg.getChildAt(i);
             if (child == null || child.getVisibility() != View.VISIBLE || child.getAlpha() <= 0.01f) {
+                continue;
+            }
+            if (activeBody != null && !BramsThemes.shouldCollectFromBodyChildObj(child, activeBody)) {
                 continue;
             }
             float cx = x + vg.getScrollX() - child.getLeft() - child.getTranslationX();

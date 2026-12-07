@@ -493,7 +493,7 @@ public final class GBramsSearch {
                 "press_color", AppleHigUi.IOS_PINK, AppleHigUi.ICON_HAND_TAP,
                 "Đổi màu phím đang nhấn",
                 "Ánh sáng › Quang học & Lắp nắp phím",
-                "press color mau khi nhan phim nguon mau nhan",
+                "press color mau khi nhan phim nguon mau nhan ung dung dung mau cua ung dung dang mo",
                 bramsBool(BramsEffects.PREF_PRESS_COLOR_ON, false),
                 null, toTab2));
 
@@ -643,6 +643,28 @@ public final class GBramsSearch {
                 null, toTab3));
 
         list.add(new SearchItem(
+                "access_point_count", AppleHigUi.IOS_TEAL, AppleHigUi.ICON_SLIDERS,
+                "Số lượng công cụ trên thanh công cụ",
+                "Bàn phím › Bố cục & Ký hiệu trên phím",
+                "access point count so luong cong cu tren thanh cong cu bieu tuong thanh cong cu 3 4 5 6 7 8",
+                null,
+                new ValueProvider() {
+                    @Override public String currentValue(Context c) {
+                        return c != null
+                                ? GBramsToolsUi.formatAccessPointCountBadge(
+                                        GBramsToolsUi.isAccessPointCountEnabled(c),
+                                        GBramsToolsUi.getAccessPointCountValue(c))
+                                : "Mặc định";
+                    }
+                },
+                new NavAction() {
+                    @Override public void open(BramsSettingsActivity act) {
+                        act.exitSearchMode();
+                        GBramsToolsUi.openUnifiedSubPageByRoute(act, "toolbar_tools");
+                    }
+                }));
+
+        list.add(new SearchItem(
                 "digit_hints", AppleHigUi.IOS_ORANGE, AppleHigUi.ICON_HAND_TAP,
                 "Nhấn giữ phím để nhập số",
                 "Bàn phím › Bố cục & Ký hiệu trên phím",
@@ -755,6 +777,17 @@ public final class GBramsSearch {
                 new BoolBinding() {
                     @Override public boolean get(Context c) { return GBramsEnginePrefs.isAutoSpaceAfterComma(c); }
                     @Override public void set(Context c, boolean v) { GBramsEnginePrefs.setAutoSpaceAfterComma(c, v); }
+                },
+                null, toTab3));
+
+        list.add(new SearchItem(
+                "period_auto_space", AppleHigUi.IOS_TEAL, AppleHigUi.ICON_KEYBOARD,
+                "Dấu cách tự động sau dấu chấm",
+                "Bàn phím › Gõ thông minh & Cử chỉ",
+                "period space auto space dau cach tu dong sau dau cham khoang trang cham",
+                new BoolBinding() {
+                    @Override public boolean get(Context c) { return GBramsEnginePrefs.isAutoSpaceAfterPeriod(c); }
+                    @Override public void set(Context c, boolean v) { GBramsEnginePrefs.setAutoSpaceAfterPeriod(c, v); }
                 },
                 null, toTab3));
 

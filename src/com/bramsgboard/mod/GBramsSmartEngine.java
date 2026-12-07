@@ -1427,6 +1427,73 @@ public final class GBramsSmartEngine {
         return !isUrlOrEmailTokenBeforeIndex(surroundingText, selStart);
     }
 
+    private static boolean isDottedOrUrlTokenBeforeIndex(CharSequence text, int endExclusive) {
+        int start = endExclusive;
+        int minScan = Math.max(0, endExclusive - 64);
+        while (start > minScan && !Character.isWhitespace(text.charAt(start - 1))) {
+            start--;
+        }
+        int tokLen = endExclusive - start;
+        if (tokLen <= 0) return false;
+        for (int i = start; i < endExclusive; i++) {
+            char c = text.charAt(i);
+            if (c == '.' || c == '@' || c == '/' || c == ':' || c == '_') {
+                return true;
+            }
+        }
+        if (tokLen == 3 || tokLen == 4 || tokLen == 5) {
+            String tok = text.subSequence(start, endExclusive).toString().toLowerCase(Locale.ROOT);
+            if ("www".equals(tok) || "http".equals(tok) || "https".equals(tok) || "ftp".equals(tok)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static boolean shouldInsertSpaceAfterCommittedPeriod(CharSequence surroundingText, int selStart, int selEnd) {
+        if (surroundingText == null || selStart != selEnd || selStart < 2 || selStart > surroundingText.length()) {
+            return false;
+        }
+        if (surroundingText.charAt(selStart - 1) != '.') {
+            return false;
+        }
+        if (selStart < surroundingText.length() && Character.isWhitespace(surroundingText.charAt(selStart))) {
+            return false;
+        }
+        char prevCh = surroundingText.charAt(selStart - 2);
+        if (!isEligibleCharBeforeComma(prevCh)) {
+            return false;
+        }
+        return !isDottedOrUrlTokenBeforeIndex(surroundingText, selStart - 1);
+    }
+
+    public static boolean shouldInsertSpaceBeforePeriodCommit(CharSequence surroundingText, int selStart, int selEnd) {
+        if (surroundingText == null || selStart != selEnd || selStart < 1 || selStart > surroundingText.length()) {
+            return false;
+        }
+        if (selStart < surroundingText.length() && Character.isWhitespace(surroundingText.charAt(selStart))) {
+            return false;
+        }
+        char prevCh = surroundingText.charAt(selStart - 1);
+        if (!isEligibleCharBeforeComma(prevCh)) {
+            return false;
+        }
+        return !isDottedOrUrlTokenBeforeIndex(surroundingText, selStart);
+    }
+
+    public static boolean shouldStripAutoSpaceBeforeSecondPeriod(
+            CharSequence surroundingText, int selStart, int selEnd, boolean periodAutoSpacePending) {
+        if (!periodAutoSpacePending
+                || surroundingText == null
+                || selStart != selEnd
+                || selStart < 3
+                || selStart > surroundingText.length()) {
+            return false;
+        }
+        return surroundingText.charAt(selStart - 1) == ' '
+                && surroundingText.charAt(selStart - 2) == '.';
+    }
+
     public static boolean isHabitLearningEnabled(Context ctx) {
         Boolean cached = sCachedHabitLearning;
         if (cached != null) return cached.booleanValue();

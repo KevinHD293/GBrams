@@ -340,6 +340,7 @@ def patch_manifest(data: bytes, target_version: str = "1.0.3") -> bytes:
     )
 
     # 1b. Disable background ML training (:train), Primes (:primes_lifeboat), Phenotype & GMS broadcast wakeups
+    a_name = ensure_attr("name", 0x01010003)
     a_enabled = ensure_attr("enabled", 0x0101000E)
     ns_android = strings.index("http://schemas.android.com/apk/res/android")
     disabled_bg_found = set()
@@ -459,6 +460,36 @@ def patch_manifest(data: bytes, target_version: str = "1.0.3") -> bytes:
 
     cloned = clone_activity(new_cls, True, True) + clone_activity(liq_cls, False, False)
     new_chunks = chunks[:act_end + 1] + cloned + chunks[act_end + 1:]
+
+    # 3. Allow PackageManager.getApplicationIcon(pkg) for active-app press color ("Ứng dụng") on Android 11+
+    queries_start = None
+    for idx, (ct, buf) in enumerate(new_chunks):
+        if ct == RES_XML_START_ELEMENT_TYPE:
+            _, nm = struct.unpack_from("<II", buf, 16)
+            if strings[nm] == "queries":
+                queries_start = idx
+                break
+    assert queries_start is not None, "<queries> block not found in AndroidManifest.xml"
+    queries_end = find_element_end(new_chunks, queries_start)
+    NO_NS = 0xFFFFFFFF
+    s_q_intent = add_str("intent")
+    s_q_action = add_str("action")
+    s_q_category = add_str("category")
+    s_q_main = add_str("android.intent.action.MAIN")
+    s_q_launcher = add_str("android.intent.category.LAUNCHER")
+    launcher_query = [
+        make_start_element(NO_NS, s_q_intent, []),
+        make_start_element(NO_NS, s_q_action, [
+            (ns_android, a_name, s_q_main, TYPE_STRING, s_q_main, 0x01010003),
+        ]),
+        make_end_element(NO_NS, s_q_action),
+        make_start_element(NO_NS, s_q_category, [
+            (ns_android, a_name, s_q_launcher, TYPE_STRING, s_q_launcher, 0x01010003),
+        ]),
+        make_end_element(NO_NS, s_q_category),
+        make_end_element(NO_NS, s_q_intent),
+    ]
+    new_chunks = new_chunks[:queries_end] + launcher_query + new_chunks[queries_end:]
     return build_axml(strings, res_ids, flags, new_chunks)
 
 

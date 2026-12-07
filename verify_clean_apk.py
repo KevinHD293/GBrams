@@ -100,6 +100,13 @@ def extract_manifest_component(tree: str, cls_name: str) -> str:
 ime_block = extract_manifest_component(manifest_tree, "com.android.inputmethod.latin.LatinIME")
 assert "android:exported(0x01010010)=true" in ime_block and "android:enabled(0x0101000e)=false" not in ime_block, ime_block
 
+q_pos = manifest_tree.index("E: queries")
+q_end = manifest_tree.find("\n  E: application", q_pos)
+queries_block = manifest_tree[q_pos:q_end if q_end != -1 else len(manifest_tree)]
+assert "android.intent.category.LAUNCHER" in queries_block, (
+    f"Missing MAIN/LAUNCHER <queries> intent in AndroidManifest.xml:\n{queries_block}"
+)
+
 for disabled_bg in (
     "com.google.android.gms.learning.internal.training.InAppTrainingService",
     "com.google.android.apps.inputmethod.libs.trainingcache.examplestoreservice.ExampleStoreServiceMultiplexer",
