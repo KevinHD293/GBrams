@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/hungnq131193-ux/GBrams/releases"><img src="https://img.shields.io/badge/Version-1.3.0-5856D6" alt="Version 1.3.0"></a>
+  <a href="https://github.com/hungnq131193-ux/GBrams/releases"><img src="https://img.shields.io/badge/Version-1.3.1-5856D6" alt="Version 1.3.1"></a>
   <img src="https://img.shields.io/badge/Android-10%2B%20(API%2029%E2%80%9336)-3DDC84?logo=android&logoColor=white" alt="Android 10+">
   <img src="https://img.shields.io/badge/Arch-arm64--v8a%20(16KB%20Aligned)-007AFF" alt="arm64-v8a 16KB Aligned">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT%20(Original%20Code)-34C759" alt="MIT License"></a>
@@ -31,8 +31,8 @@ Dự án phục vụ mục đích học tập, nghiên cứu kiến trúc `Input
 - **Giao diện nguyên bản (`Gboard Stock` + `GboardPatches` + LED RGB 3 lớp)**: Giữ trọn phong cách Material 3 / Silk tinh gọn (**Theo hệ thống**, **Sáng**, **Tối**, viền phím, màu linh hoạt Android 12+), tích hợp trọn bộ **GboardPatches** (9 kiểu hiệu ứng nhấn phím, 6 chế độ màu phím, 5 kiểu chuyển động phím + chuyển động trên thanh gợi ý, bảng màu tùy chỉnh 4 ô, sắp xếp thứ tự tab `Emoji · GIF · Nhãn dán · Emoticon · Ký hiệu mở rộng`) đồng thời tương thích song song 100% với **13 chế độ đèn LED RGB** căn khít toạ độ mặt phím thực tế và bán kính viên thuốc `50%` cho phím `?123` / `Enter (✓)`.
 - **Đổi màu phím nhấn thông minh & Phím trống (`Blank Keys`)**: Hỗ trợ lấy màu nhấn trực tiếp từ biểu tượng **ứng dụng đang mở** (`Theo chủ đề` · `Ứng dụng` · `Tự chọn`) và công tắc **Phím trống** ẩn sạch 100% ký tự/biểu tượng trên cả 3 giao diện (vẫn giữ nguyên thanh gợi ý từ, thanh công cụ và bảng Emoji / Bảng nhớ tạm).
 
-### 2. Nhân gõ Tiếng Việt C++, Bàn phím Tiếng Nhật chuẩn Gboard (`QWERTY Romaji`) & Tự sửa thích ứng (`v1.3.0`)
-- **Đầy đủ kiểu gõ Tiếng Việt & 5 bố cục Tiếng Nhật chuẩn Gboard**: Hỗ trợ dùng cố định **1 ngôn ngữ** hoặc xoay vòng **nhiều ngôn ngữ** (44+ ngôn ngữ tích hợp & thêm mã quốc tế), chuyển nhanh Tiếng Việt `Telex` · `Telex đơn giản` · `VNI` (tự bật hàng phím số khi chọn `VNI`), bỏ dấu tự do, đặt dấu kiểu mới (`oà, uý`), bật/tắt nhanh **Telex tốc ký phụ âm kép (`cc=ch, kk=kh`)** ngay tại tab **Bàn phím** lẫn đầu trang **Ngôn ngữ & Kiểu gõ**, gõ nhanh phụ âm đầu/cuối; đồng thời tích hợp trọn vẹn bàn phím **Tiếng Nhật (`ja-JP`)** chuẩn Gboard mặc định gõ **`QWERTY` (Romaji → Hiragana / Kanji)** kèm bộ chọn nhanh đủ 5 bố cục (`QWERTY` · `12 phím Kana Flick` · `Godan` · `50 âm` · `Viết tay`).
+### 2. Nhân gõ Tiếng Việt C++, Bàn phím Tiếng Nhật & Tiếng Hàn chuẩn Gboard (`v1.3.1`)
+- **Đầy đủ kiểu gõ Tiếng Việt, 5 bố cục Tiếng Nhật & 3 bố cục Tiếng Hàn chuẩn Gboard**: Hỗ trợ dùng cố định **1 ngôn ngữ** hoặc xoay vòng **nhiều ngôn ngữ** (44+ ngôn ngữ tích hợp & thêm mã quốc tế), chuyển nhanh Tiếng Việt `Telex` · `Telex đơn giản` · `VNI` (tự bật hàng phím số khi chọn `VNI`), bỏ dấu tự do, đặt dấu kiểu mới (`oà, uý`), bật/tắt nhanh **Telex tốc ký phụ âm kép (`cc=ch, kk=kh`)** ngay tại tab **Bàn phím** lẫn đầu trang **Ngôn ngữ & Kiểu gõ**, gõ nhanh phụ âm đầu/cuối; tích hợp trọn vẹn bàn phím **Tiếng Nhật (`ja-JP`)** chuẩn Gboard mặc định gõ **`QWERTY` (Romaji → Hiragana / Kanji)** kèm đủ 5 bố cục (`QWERTY` · `12 phím Kana Flick` · `Godan` · `50 âm` · `Viết tay`) và bàn phím **Tiếng Hàn (`ko-KR`)** đủ 3 bố cục chuẩn Gboard gốc (**`2-Bulsik 두벌식`** · **`Đơn âm 단모음`** · **`10 phím 천지인`**).
 - **Học thói quen thời gian thực & Tự sửa theo ngữ cảnh cá nhân**:
   - Ghi nhận từ vựng và cặp từ ngữ cảnh (`N-gram` + đường cong lãng quên `format 402`) vào `UserHistoryDictionary` **ngay tức thì khi nhấn `Space` hoặc chọn từ gợi ý** mà không cần chờ dấu chấm câu hay đóng bàn phím.
   - Tự động tách biệt mốc đầu câu (`BOS`) khi nhấn **Gửi** trong ứng dụng trò chuyện (Telegram, Messenger, SMS) để không ghép nhầm cặp từ giữa hai tin nhắn khác nhau.
@@ -55,7 +55,7 @@ Dự án phục vụ mục đích học tập, nghiên cứu kiến trúc `Input
 - **Hệ điều hành**: Android 10 trở lên (`API 29–36`, tương thích đầy đủ Android 14 / 15 / 16 và chuẩn trang bộ nhớ **16KB**).
 - **Kiến trúc CPU**: `arm64-v8a` (64-bit).
 - **Hướng dẫn cài đặt**:
-  1. Tải gói `GBrams-1.3.0-vi.apk` (hoặc bản mới nhất) tại mục [GitHub Releases](https://github.com/hungnq131193-ux/GBrams/releases/latest).
+  1. Tải gói `GBrams-1.3.1-vi.apk` (hoặc bản mới nhất) tại mục [GitHub Releases](https://github.com/hungnq131193-ux/GBrams/releases/latest).
   2. Cài đặt APK, mở ứng dụng **GBrams**, cấp quyền trong **Cài đặt hệ thống → Bàn phím trên màn hình** và chọn **GBrams** làm bàn phím mặc định.
   3. Các bản phát hành tiếp theo có thể kiểm tra, xác thực **SHA-256** và cập nhật OTA trực tiếp ngay trong mục **Bàn phím → Kiểm tra cập nhật** (tự động bảo toàn 100% từ điển thói quen cá nhân).
 

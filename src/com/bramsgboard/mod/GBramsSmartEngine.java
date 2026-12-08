@@ -58,6 +58,15 @@ public final class GBramsSmartEngine {
     public static final String[] JA_LAYOUT_LABELS_VI = new String[]{
         "QWERTY", "12 phím", "Godan", "50 âm", "Viết tay"
     };
+    public static final String KO_LAYOUT_2BULSIK = "korean_two_bulsik";
+    public static final String KO_LAYOUT_SINGLE_VOWEL = "korean_single_vowel";
+    public static final String KO_LAYOUT_10KEY = "korean_10key";
+    public static final String[] KO_LAYOUT_IDS = new String[]{
+        KO_LAYOUT_2BULSIK, KO_LAYOUT_SINGLE_VOWEL, KO_LAYOUT_10KEY
+    };
+    public static final String[] KO_LAYOUT_LABELS_VI = new String[]{
+        "2-Bulsik", "Đơn âm (단모음)", "10 phím"
+    };
     public static final String[] TYPING_LANG_LABELS_VI = new String[]{
         "Tiếng Việt", "Tiếng Anh (QWERTY)"
     };
@@ -85,7 +94,7 @@ public final class GBramsSmartEngine {
     };
     public static final String[] CATALOG_LANG_SUBTITLES_VI = new String[]{
         "Telex · Telex đơn giản · VNI", "QWERTY quốc tế", "Pinyin (简体中文)", "Chú âm / Bính âm (繁體中文)",
-        "QWERTY (Romaji) · 12 phím Kana · Godan (日本語)", "2-Bulsik (한국어)", "AZERTY / QWERTY (Français)", "QWERTZ (Deutsch)",
+        "QWERTY (Romaji) · 12 phím Kana · Godan (日本語)", "2-Bulsik · Đơn âm (단모음) · 10 phím (한국어)", "AZERTY / QWERTY (Français)", "QWERTZ (Deutsch)",
         "QWERTY (Español)", "ЙЦУКЕН (Русский)", "Kedmanee (ไทย)", "QWERTY (Bahasa Indonesia)",
         "QWERTY (Português)", "QWERTY (Italiano)", "العربية", "हिन्दी",
         "QWERTY (Bahasa Melayu)", "QWERTY (Filipino)", "ភាសាខ្មែរ", "ພາສາລາວ", "မြန်မာဘာသာ", "QWERTY (Nederlands)",
@@ -108,6 +117,7 @@ public final class GBramsSmartEngine {
     public static final String PREF_ACTIVE_TYPING_LANG = "brams_active_typing_lang";
     public static final String PREF_VI_INPUT_METHOD = "brams_vi_input_method";
     public static final String PREF_JA_KEYBOARD_LAYOUT = "brams_ja_keyboard_layout";
+    public static final String PREF_KO_KEYBOARD_LAYOUT = "brams_ko_keyboard_layout";
     public static final String PREF_VI_MARK_ANYWHERE = "brams_vi_mark_anywhere";
     public static final String PREF_VI_MODERN_STYLE = "brams_vi_modern_style";
     public static final String PREF_VI_AUTO_RECOVER = "brams_vi_auto_recover";
@@ -444,6 +454,7 @@ public final class GBramsSmartEngine {
     private static volatile String sLastSubtypeLangFamily;
     private static volatile Integer sCachedViMethod;
     private static volatile String sCachedJaLayout;
+    private static volatile String sCachedKoLayout;
     private static volatile Boolean sCachedMarkAnywhere;
     private static volatile Boolean sCachedModernStyle;
     private static volatile Boolean sCachedAutoRecover;
@@ -927,6 +938,65 @@ public final class GBramsSmartEngine {
         }
     }
 
+    public static String normalizeKoKeyboardLayout(String raw) {
+        if (raw == null) return KO_LAYOUT_2BULSIK;
+        String t = raw.trim().toLowerCase(Locale.ROOT);
+        if (t.isEmpty() || "korean_two_bulsik".equals(t) || "two_bulsik".equals(t)
+                || "2bulsik".equals(t) || "2-bulsik".equals(t) || "dubeolsik".equals(t) || "두벌식".equals(t)) {
+            return KO_LAYOUT_2BULSIK;
+        }
+        if ("korean_single_vowel".equals(t) || "single_vowel".equals(t) || "singlevowel".equals(t)
+                || "danmoeum".equals(t) || "don_am".equals(t) || "단모음".equals(t)) {
+            return KO_LAYOUT_SINGLE_VOWEL;
+        }
+        if ("korean_10key".equals(t) || "10key".equals(t) || "10_key".equals(t)
+                || "cheonjiin".equals(t) || "10키".equals(t) || "천지인".equals(t)) {
+            return KO_LAYOUT_10KEY;
+        }
+        return KO_LAYOUT_2BULSIK;
+    }
+
+    public static int koLayoutIndexForId(String layoutId) {
+        String norm = normalizeKoKeyboardLayout(layoutId);
+        for (int i = 0; i < KO_LAYOUT_IDS.length; i++) {
+            if (KO_LAYOUT_IDS[i].equals(norm)) {
+                return i;
+            }
+        }
+        return 0;
+    }
+
+    public static String getKoKeyboardLayout(Context ctx) {
+        String cached = sCachedKoLayout;
+        if (cached != null && !cached.isEmpty()) return cached;
+        if (ctx == null) return KO_LAYOUT_2BULSIK;
+        SharedPreferences sp = BramsPrefs.get(ctx);
+        String norm = normalizeKoKeyboardLayout(
+                sp != null ? sp.getString(PREF_KO_KEYBOARD_LAYOUT, KO_LAYOUT_2BULSIK) : KO_LAYOUT_2BULSIK);
+        sCachedKoLayout = norm;
+        return norm;
+    }
+
+    public static String getKoKeyboardLayoutLabel(Context ctx) {
+        return KO_LAYOUT_LABELS_VI[koLayoutIndexForId(getKoKeyboardLayout(ctx))];
+    }
+
+    public static void setKoKeyboardLayout(Context ctx, String layoutId) {
+        String norm = normalizeKoKeyboardLayout(layoutId);
+        sCachedKoLayout = norm;
+        if (ctx != null) {
+            SharedPreferences sp = BramsPrefs.get(ctx);
+            if (sp != null) {
+                sp.edit().putString(PREF_KO_KEYBOARD_LAYOUT, norm).apply();
+            }
+            List<String> enabled = getEnabledLanguages(ctx);
+            if (enabled.contains("ko-KR")) {
+                GBramsEnginePrefs.syncGboardEnabledLanguages(ctx, enabled, getActiveLanguageTag(ctx));
+            }
+            BramsThemes.onAppearancePrefsChanged();
+        }
+    }
+
     public static String resolveDesiredGboardVariantForTag(Context ctx, String rawTag) {
         String canon = canonicalizeLangTag(rawTag);
         if ("vi-VN".equals(canon)) {
@@ -934,6 +1004,9 @@ public final class GBramsSmartEngine {
         }
         if ("ja-JP".equals(canon)) {
             return getJaKeyboardLayout(ctx);
+        }
+        if ("ko-KR".equals(canon)) {
+            return getKoKeyboardLayout(ctx);
         }
         return null;
     }
@@ -1374,6 +1447,11 @@ public final class GBramsSmartEngine {
 
     public static boolean needsGboardLanguageSyncForVariants(
             List<String> desiredTags, List<String[]> liveGboardEntries, String wantJaVariant) {
+        return needsGboardLanguageSyncForVariants(desiredTags, liveGboardEntries, wantJaVariant, null);
+    }
+
+    public static boolean needsGboardLanguageSyncForVariants(
+            List<String> desiredTags, List<String[]> liveGboardEntries, String wantJaVariant, String wantKoVariant) {
         if (desiredTags == null || desiredTags.isEmpty()) return false;
         ArrayList<String> want = new ArrayList<String>(desiredTags.size());
         for (int i = 0; i < desiredTags.size(); i++) {
@@ -1385,6 +1463,9 @@ public final class GBramsSmartEngine {
         String normJaWant = (wantJaVariant != null && !wantJaVariant.trim().isEmpty())
                 ? normalizeJaKeyboardLayout(wantJaVariant)
                 : null;
+        String normKoWant = (wantKoVariant != null && !wantKoVariant.trim().isEmpty())
+                ? normalizeKoKeyboardLayout(wantKoVariant)
+                : null;
         ArrayList<String> have = new ArrayList<String>(liveGboardEntries.size());
         for (int i = 0; i < liveGboardEntries.size(); i++) {
             String[] pair = liveGboardEntries.get(i);
@@ -1393,6 +1474,12 @@ public final class GBramsSmartEngine {
             if ("ja-JP".equals(c) && normJaWant != null && want.contains("ja-JP")) {
                 String liveVar = pair.length >= 3 ? pair[2] : null;
                 if (!doesExistingEntryMatchDesiredVariant("ja-JP", liveVar, normJaWant)) {
+                    return true;
+                }
+            }
+            if ("ko-KR".equals(c) && normKoWant != null && want.contains("ko-KR")) {
+                String liveVar = pair.length >= 3 ? pair[2] : null;
+                if (!doesExistingEntryMatchDesiredVariant("ko-KR", liveVar, normKoWant)) {
                     return true;
                 }
             }
@@ -1436,7 +1523,8 @@ public final class GBramsSmartEngine {
         if (ctx == null) return;
         List<String> enabled = getEnabledLanguages(ctx);
         List<String[]> live = GBramsEnginePrefs.getEnabledGboardLanguages(ctx);
-        if (needsGboardLanguageSyncForVariants(enabled, live, getJaKeyboardLayout(ctx))) {
+        if (needsGboardLanguageSyncForVariants(
+                enabled, live, getJaKeyboardLayout(ctx), getKoKeyboardLayout(ctx))) {
             GBramsEnginePrefs.syncGboardEnabledLanguages(ctx, enabled, getActiveLanguageTag(ctx));
         }
         int swMode = GBramsEnginePrefs.getSwitchKeyMode(ctx);
@@ -1453,6 +1541,7 @@ public final class GBramsSmartEngine {
         sCachedTypingLang = null;
         sCachedViMethod = null;
         sCachedJaLayout = null;
+        sCachedKoLayout = null;
         sCachedMarkAnywhere = null;
         sCachedModernStyle = null;
         sCachedAutoRecover = null;
@@ -1515,6 +1604,9 @@ public final class GBramsSmartEngine {
         List<String> enabled = getEnabledLanguages(ctx);
         if (enabled.size() == 1 && "ja-JP".equals(canonicalizeLangTag(enabled.get(0)))) {
             return "Tiếng Nhật (" + getJaKeyboardLayoutLabel(ctx) + ")";
+        }
+        if (enabled.size() == 1 && "ko-KR".equals(canonicalizeLangTag(enabled.get(0)))) {
+            return "Tiếng Hàn (" + getKoKeyboardLayoutLabel(ctx) + ")";
         }
         return formatLanguageSummary(enabled, getActiveTypingLang(ctx), getViInputMethodLabel(ctx));
     }

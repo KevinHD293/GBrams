@@ -161,6 +161,13 @@ def ensure_base_apk_and_prebuilts():
         "Missing prebuilt smart_ime native core / dict pack / classes12.dex!"
     )
 
+    dictation_so = os.path.join(CLEAN, "prebuilt", "voice_ime", "libdictation_jni.so")
+    if not os.path.isfile(dictation_so) and os.path.isfile(LIQUID_APK):
+        os.makedirs(os.path.dirname(dictation_so), exist_ok=True)
+        with zipfile.ZipFile(LIQUID_APK, "r") as lzf:
+            open(dictation_so, "wb").write(lzf.read("lib/arm64-v8a/libdictation_jni.so"))
+    assert os.path.isfile(dictation_so), "Missing prebuilt/voice_ime/libdictation_jni.so for Voice Dictation!"
+
 
 def sync_version_constant_in_source():
     hig_path = os.path.join(CLEAN, "src", "com", "bramsgboard", "mod", "AppleHigUi.java")
@@ -386,6 +393,14 @@ def main():
         zout.writestr(
             ni_smart_so,
             open(os.path.join(CLEAN, "prebuilt", "smart_ime", "libsmart_ime_core.so"), "rb").read(),
+        )
+
+        ni_dict_so = zipfile.ZipInfo("lib/arm64-v8a/libdictation_jni.so")
+        ni_dict_so.date_time = (2026, 1, 1, 0, 0, 0)
+        ni_dict_so.compress_type = zipfile.ZIP_STORED
+        zout.writestr(
+            ni_dict_so,
+            open(os.path.join(CLEAN, "prebuilt", "voice_ime", "libdictation_jni.so"), "rb").read(),
         )
 
         ni_smart_pack = zipfile.ZipInfo("assets/smart_ime/smart_dict_pack.bin")

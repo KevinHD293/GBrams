@@ -1286,6 +1286,19 @@ public final class GBramsToolsUi {
     // 4. NHẬP LIỆU BẰNG GIỌNG NÓI (VOICE TYPING & AI RAMBLER)
     // =========================================================================
 
+    public static boolean hasRecordAudioPermission(Context ctx) {
+        if (ctx == null) return true;
+        try {
+            if (Build.VERSION.SDK_INT >= 23) {
+                return ctx.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
+                        == android.content.pm.PackageManager.PERMISSION_GRANTED;
+            }
+            return true;
+        } catch (Throwable ignore) {
+            return true;
+        }
+    }
+
     public static int clampVoiceDictationMode(int mode) {
         if (mode < VOICE_MODE_STANDARD) return VOICE_MODE_STANDARD;
         if (mode > VOICE_MODE_RAMBLER) return VOICE_MODE_RAMBLER;
@@ -1335,6 +1348,7 @@ public final class GBramsToolsUi {
         boolean rambler = (clamped == VOICE_MODE_RAMBLER);
         boolean adv = (clamped != VOICE_MODE_STANDARD);
         GBramsEnginePrefs.putBool(ctx, GBramsEnginePrefs.KEY_ENABLE_JETSON, rambler);
+        GBramsEnginePrefs.putBool(ctx, "pref_key_enable_jetson_in_toolbar", rambler);
         GBramsEnginePrefs.putBool(ctx, GBramsEnginePrefs.KEY_ENHANCED_VOICE_TYPING, adv);
         VoiceRuntimeBridge bridge = sVoiceBridge;
         if (bridge != null) {
@@ -1343,6 +1357,9 @@ public final class GBramsToolsUi {
                 bridge.ensureAiVoiceCommandsEnabled(ctx);
             }
             bridge.updateOfficialRamblerSelection(rambler);
+        }
+        if (ctx != null) {
+            GBramsEnginePrefs.requestResetInputView();
         }
     }
 
@@ -1413,6 +1430,39 @@ public final class GBramsToolsUi {
                     @Override
                     public void onToggle(boolean checked) {
                         GBramsEnginePrefs.putBool(ctx, GBramsEnginePrefs.KEY_VOICE_INPUT, checked);
+                        GBramsEnginePrefs.requestResetInputView();
+                    }
+                });
+
+        AppleHigUi.addInsetSeparator(p, modeCard, true);
+        final TextView[] micPermBadgeRef = new TextView[1];
+        micPermBadgeRef[0] = AppleHigUi.addNavigationRow(
+                p, modeCard,
+                hasRecordAudioPermission(ctx) ? AppleHigUi.IOS_GREEN : AppleHigUi.IOS_ORANGE,
+                AppleHigUi.ICON_MIC,
+                "Quyền truy cập Micro",
+                "Cần thiết để thu âm cho cả 3 chế độ Tiêu chuẩn · Nâng cao · AI Rambler",
+                hasRecordAudioPermission(ctx) ? "Đã cấp" : "Chạm để cấp",
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        if (hasRecordAudioPermission(ctx)) {
+                            if (micPermBadgeRef[0] != null) micPermBadgeRef[0].setText("Đã cấp");
+                            Toast.makeText(ctx, "Quyền Micro đã được cấp sẵn sàng", Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        if (Build.VERSION.SDK_INT >= 23) {
+                            try {
+                                act.requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, 7101);
+                                return;
+                            } catch (Throwable ignore) {}
+                        }
+                        try {
+                            android.content.Intent it = new android.content.Intent(
+                                    android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    android.net.Uri.fromParts("package", ctx.getPackageName(), null));
+                            act.startActivity(it);
+                        } catch (Throwable ignore) {}
                     }
                 });
 

@@ -322,6 +322,8 @@ public final class BramsThemes {
         int lastTop;
         int lastW;
         int lastH;
+        int lastIconW;
+        int lastIconH;
         boolean lastActivated;
         boolean lastSelected;
     }
@@ -2261,6 +2263,119 @@ public final class BramsThemes {
         return IC_K_ENTER;
     }
 
+    public static float computeUntranslatedIconCoordFromDescendantRect(int descendantRectCoord, float chassisOrigin) {
+        // ViewGroup.offsetDescendantRectToMyCoords uses mLeft/mTop - parent.mScrollX/Y ONLY and
+        // never includes the target child's own translationX/translationY. Never subtract prevTx/prevTy!
+        return descendantRectCoord - chassisOrigin;
+    }
+
+    public static boolean computeUntranslatedPosInAncestor(View target, View ancestor, float[] outXY) {
+        if (target == null || ancestor == null || outXY == null || outXY.length < 2) {
+            return false;
+        }
+        float x = 0f;
+        float y = 0f;
+        View cur = target;
+        int guard = 0;
+        while (cur != null && cur != ancestor && guard++ < 24) {
+            x += cur.getLeft();
+            y += cur.getTop();
+            if (cur != target) {
+                x += cur.getTranslationX();
+                y += cur.getTranslationY();
+            }
+            android.view.ViewParent vp = cur.getParent();
+            if (!(vp instanceof View)) {
+                return false;
+            }
+            View p = (View) vp;
+            x -= p.getScrollX();
+            y -= p.getScrollY();
+            cur = p;
+        }
+        if (cur != ancestor) {
+            return false;
+        }
+        outXY[0] = x;
+        outXY[1] = y;
+        return true;
+    }
+
+    public static boolean shouldKeepGraphicIconForSpaceKey(
+            String mainText, boolean hasVisibleIcon, float keyWidthPx, float keyboardWidthPx, boolean blankKeys) {
+        if (blankKeys || !hasVisibleIcon) return false;
+        if (mainText != null && !mainText.trim().isEmpty()) return false;
+        if (keyboardWidthPx <= 0f) return true;
+        return keyWidthPx < keyboardWidthPx * 0.36f;
+    }
+
+    public static boolean shouldKeepGraphicIconForModeKey(
+            String mainText,
+            boolean hasVisibleIcon,
+            String slot,
+            String idName,
+            boolean customKeysApplied,
+            Map<String, String> customKeysMap,
+            boolean blankKeys) {
+        if (blankKeys || !hasVisibleIcon) return false;
+        if (mainText != null && !mainText.trim().isEmpty()) return false;
+        String idLow = idName != null ? idName : "";
+        if (idLow.contains("digit") || idLow.contains("number") || idLow.contains("num_")) {
+            return true;
+        }
+        if (customKeysApplied && "symbols".equals(slot) && customKeysMap != null) {
+            String customId = customKeysMap.get("symbols");
+            if (customId != null && !customId.isEmpty()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    public static boolean isMultiCharTypingKeyLabel(String mainText, String kind) {
+        if (mainText == null || mainText.length() <= 1) return false;
+        if ("layout".equals(kind) || "space".equals(kind) || "shift".equals(kind)
+                || "delete".equals(kind) || "enter".equals(kind)) {
+            return false;
+        }
+        for (int i = 0, n = mainText.length(); i < n; ) {
+            int cp = mainText.codePointAt(i);
+            i += Character.charCount(cp);
+            boolean isHangulOrKana = (cp >= 0x1100 && cp <= 0x11FF)
+                    || (cp >= 0x3130 && cp <= 0x318F)
+                    || (cp >= 0xAC00 && cp <= 0xD7AF)
+                    || (cp >= 0x3040 && cp <= 0x30FF);
+            if (!isHangulOrKana) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    public static boolean isCachedIconBindingValid(
+            boolean hadCachedIconView,
+            boolean hasLiveVisibleIconView,
+            boolean iconViewVisible,
+            boolean hadCachedDrawable,
+            boolean sameDrawable,
+            int curIconW,
+            int curIconH,
+            int lastIconW,
+            int lastIconH,
+            boolean keepGraphicIcon,
+            float curIconAlpha,
+            boolean suppressNow) {
+        if (!hadCachedIconView && hasLiveVisibleIconView) return false;
+        if (hadCachedIconView && !iconViewVisible && hadCachedDrawable) return false;
+        if (!sameDrawable) return false;
+        if (hadCachedIconView && (curIconW != lastIconW || curIconH != lastIconH)) return false;
+        if (keepGraphicIcon && hadCachedIconView) {
+            float wantAlpha = suppressNow ? 0f : 1f;
+            if (Math.abs(curIconAlpha - wantAlpha) > 0.05f) return false;
+        }
+        return true;
+    }
+
     public static float[] computeCapFaceIconOffset(
             float capL, float capT, float capR, float capB,
             float iconL, float iconT, float iconW, float iconH,
@@ -3018,7 +3133,9 @@ public final class BramsThemes {
                 roundChL, sCachedChL, roundChT, sCachedChT,
                 bodyLayoutReq, sameBody, sCachedSoftKeys.size(),
                 nowScrollStamp, sCachedScrollStamp)
-                && verifyCachedSoftKeysUnchanged(sCachedSoftKeys);
+                && verifyCachedSoftKeysUnchanged(
+                        sCachedSoftKeys,
+                        shouldSuppressOverlayIcons(bv.p0, bv.l0 != null, bv.o0, bv.L0, bv.M0));
 
         if (!fastHit) {
             sEverRenderedBrams = true;
@@ -3118,7 +3235,7 @@ public final class BramsThemes {
         }
 
         boolean suppressIcons = shouldSuppressOverlayIcons(bv.p0, bv.l0 != null, bv.o0, bv.L0, bv.M0);
-        if (suppressIcons != sLastSuppressedOverlayIcons) {
+        if (!fastHit || suppressIcons != sLastSuppressedOverlayIcons) {
             sLastSuppressedOverlayIcons = suppressIcons;
             syncGraphicIconSuppression(sCachedSoftKeys, suppressIcons);
         }
@@ -3246,7 +3363,7 @@ public final class BramsThemes {
         return null;
     }
 
-    private static boolean verifyCachedSoftKeysUnchanged(ArrayList<View> keys) {
+    private static boolean verifyCachedSoftKeysUnchanged(ArrayList<View> keys, boolean suppressNow) {
         int n = keys.size();
         if (n < 6) return false;
         for (int i = 0; i < n; i++) {
@@ -3281,11 +3398,23 @@ public final class BramsThemes {
                 return false;
             }
             ImageView curIconIv = kb.cachedIconIv;
-            if (curIconIv != null && curIconIv.getVisibility() != View.VISIBLE && kb.cachedIconDrawable != null) {
-                return false;
-            }
+            boolean hasLiveIcon = (curIconIv != null)
+                    ? (curIconIv.getVisibility() == View.VISIBLE && curIconIv.getDrawable() != null)
+                    : (findFirstVisibleIcon(skv) != null);
             Drawable curIconDr = curIconIv != null ? curIconIv.getDrawable() : null;
-            if (curIconDr != kb.cachedIconDrawable) {
+            if (!isCachedIconBindingValid(
+                    curIconIv != null,
+                    hasLiveIcon,
+                    curIconIv != null && curIconIv.getVisibility() == View.VISIBLE,
+                    kb.cachedIconDrawable != null,
+                    curIconDr == kb.cachedIconDrawable,
+                    curIconIv != null ? curIconIv.getWidth() : 0,
+                    curIconIv != null ? curIconIv.getHeight() : 0,
+                    kb.lastIconW,
+                    kb.lastIconH,
+                    kb.keepGraphicIcon,
+                    curIconIv != null ? curIconIv.getAlpha() : 0f,
+                    suppressNow)) {
                 return false;
             }
         }
@@ -3563,11 +3692,20 @@ public final class BramsThemes {
                     bramsHint = null;
                     slot = "language";
                 } else if ("space".equals(kind)) {
-                    action = x0.l;
-                    bramsLabel = "";
-                    bramsHint = null;
-                    bv.setSpaceLabel(GBramsSmartEngine.resolveDisplaySpacebarLabel(skv.getContext(), mainText));
-                    slot = "space";
+                    if (shouldKeepGraphicIconForSpaceKey(
+                            mainText, iconIv != null, cellR - cellL, iv.getWidth(), sBlankKeys)) {
+                        action = x0.m;
+                        bramsLabel = "";
+                        bramsHint = null;
+                        slot = "space_num";
+                        keepGraphicIcon = true;
+                    } else {
+                        action = x0.l;
+                        bramsLabel = "";
+                        bramsHint = null;
+                        bv.setSpaceLabel(GBramsSmartEngine.resolveDisplaySpacebarLabel(skv.getContext(), mainText));
+                        slot = "space";
+                    }
                 } else if ("shift".equals(kind)) {
                     action = x0.i;
                     bramsLabel = "";
@@ -3596,7 +3734,8 @@ public final class BramsThemes {
                     bramsHint = null;
                     slot = "nav_" + idName;
                     keepGraphicIcon = true;
-                } else if ("layout".equals(kind) || (mainText.length() > 1 && !"space".equals(kind))) {
+                } else if ("layout".equals(kind)
+                        || (mainText.length() > 1 && !"space".equals(kind) && !isMultiCharTypingKeyLabel(mainText, kind))) {
                     action = x0.m;
                     bramsHint = null;
                     boolean isBottomRow = (r == totalRows - 1);
@@ -3606,7 +3745,8 @@ public final class BramsThemes {
                     } else {
                         slot = "sym_alt";
                     }
-                    if (mainText.isEmpty() && iconIv != null && !sCustomKeysMap.containsKey(slot)) {
+                    if (shouldKeepGraphicIconForModeKey(
+                            mainText, iconIv != null, slot, idName, !sCustomKeysMap.isEmpty(), sCustomKeysMap, sBlankKeys)) {
                         keepGraphicIcon = true;
                     }
                 } else if (mainText.isEmpty() && iconIv != null) {
@@ -3618,7 +3758,8 @@ public final class BramsThemes {
                     } else {
                         slot = "sym_alt";
                     }
-                    if (!sCustomKeysMap.containsKey(slot)) {
+                    if (shouldKeepGraphicIconForModeKey(
+                            mainText, true, slot, idName, !sCustomKeysMap.isEmpty(), sCustomKeysMap, sBlankKeys)) {
                         keepGraphicIcon = true;
                     }
                 } else {
@@ -3692,6 +3833,8 @@ public final class BramsThemes {
                 kb.lastTop = skv.getTop();
                 kb.lastW = skv.getWidth();
                 kb.lastH = skv.getHeight();
+                kb.lastIconW = iconIv != null ? iconIv.getWidth() : 0;
+                kb.lastIconH = iconIv != null ? iconIv.getHeight() : 0;
                 kb.lastActivated = skv.isActivated();
                 kb.lastSelected = skv.isSelected();
 
@@ -3701,10 +3844,18 @@ public final class BramsThemes {
                     if (keepGraphicIcon && iconIv != null && iconIv.getWidth() > 0 && iconIv.getHeight() > 0) {
                         float prevTx = iconIv.getTranslationX();
                         float prevTy = iconIv.getTranslationY();
-                        tmpChildRect.set(0, 0, iconIv.getWidth(), iconIv.getHeight());
-                        iv.offsetDescendantRectToMyCoords(iconIv, tmpChildRect);
-                        float rawIconL = (tmpChildRect.left - chL) - prevTx;
-                        float rawIconT = (tmpChildRect.top - chT) - prevTy;
+                        float rawIconL;
+                        float rawIconT;
+                        float[] untXY = new float[2];
+                        if (computeUntranslatedPosInAncestor(iconIv, iv, untXY)) {
+                            rawIconL = untXY[0] - chL;
+                            rawIconT = untXY[1] - chT;
+                        } else {
+                            tmpChildRect.set(0, 0, iconIv.getWidth(), iconIv.getHeight());
+                            iv.offsetDescendantRectToMyCoords(iconIv, tmpChildRect);
+                            rawIconL = computeUntranslatedIconCoordFromDescendantRect(tmpChildRect.left, chL);
+                            rawIconT = computeUntranslatedIconCoordFromDescendantRect(tmpChildRect.top, chT);
+                        }
                         String effSh = effectiveKeycapIdForTheme(sThemeId, sKeycapId);
                         float topShift = ("chiclet".equals(effSh) || "flat".equals(effSh)) ? 0f : (1.2f * dp);
                         float[] off = computeCapFaceIconOffset(

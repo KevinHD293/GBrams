@@ -420,6 +420,7 @@ public final class BramsLatinBridge {
                     || (code <= -10133 && code >= -10141)
                     || code == -101116
                     || code == -10042
+                    || code == -10217
                     || code == -700005
                     || (kd.e instanceof String && ((String) kd.e).length() > 1)) {
                 commitLiteralComposing(ime);

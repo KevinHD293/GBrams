@@ -181,8 +181,8 @@ public final class TestCleanBrams {
                 + "and all v1.0.1 crash-fix & battery-saving invariants verified!");
 
         // 8. Verify v1.0.2 Apple HIG Design System, Unified 4-Tab Architecture & Zero-Overlap State Sync!
-        if (!"1.3.0".equals(AppleHigUi.GBRAMS_VERSION)) {
-            throw new AssertionError("Expected GBRAMS_VERSION 1.3.0, got " + AppleHigUi.GBRAMS_VERSION);
+        if (!"1.3.1".equals(AppleHigUi.GBRAMS_VERSION)) {
+            throw new AssertionError("Expected GBRAMS_VERSION 1.3.1, got " + AppleHigUi.GBRAMS_VERSION);
         }
         AppleHigUi.HigPalette lightHig = AppleHigUi.HigPalette.forColors(false, 1.0f);
         AppleHigUi.HigPalette darkHig = AppleHigUi.HigPalette.forColors(true, 1.0f);
@@ -759,8 +759,8 @@ public final class TestCleanBrams {
         System.out.println("PASS TestCleanBrams v1.0.4: Brams Bare-Switch Entrance Animation, Android 13-16 SubPage Back Navigation, Vietnamese Function Search, and Verbatim Brams Spacebar Swipe & 2D Hold-Trackpad verified!");
 
         // 20. Verify v1.0.5+ Release — Version 1.0.9, Liquid Anti-Flicker Guards & Large-Font Update Popup Layout:
-        if (!"1.3.0".equals(AppleHigUi.GBRAMS_VERSION)) {
-            throw new AssertionError("Expected AppleHigUi.GBRAMS_VERSION == '1.3.0', got '" + AppleHigUi.GBRAMS_VERSION + "'");
+        if (!"1.3.1".equals(AppleHigUi.GBRAMS_VERSION)) {
+            throw new AssertionError("Expected AppleHigUi.GBRAMS_VERSION == '1.3.1', got '" + AppleHigUi.GBRAMS_VERSION + "'");
         }
 
         // 20a. Liquid anti-flicker guards:
@@ -5542,5 +5542,183 @@ public final class TestCleanBrams {
         }
 
         System.out.println("PASS TestCleanBrams v1.3.0: Japanese Gboard QWERTY Rebuild & 5-Layout Support verified!");
+
+        // =========================================================================
+        // 56. Verify v1.3.1 Brams Key/Icon Stability, 3-Mode Voice Dictation & Korean Gboard Layouts (단모음)
+        // =========================================================================
+
+        // 56a. Brams 3D theme key/icon stability (zero downward translationY drift across repeated presses,
+        // narrow numpad spacebar icon preservation, 1234 digit-mode icon protection, cache invalidation):
+        {
+            float capL = 12f, capT = 10f, capR = 168f, capB = 110f;
+            int descendantLeftInInputView = 152; // chL=100 -> untranslated rawIconL = 52
+            int descendantTopInInputView = 246;  // chT=200 -> untranslated rawIconT = 46 (offsetDescendantRectToMyCoords excludes iconIv translation!)
+            float chL = 100f, chT = 200f;
+            int iconW = 76, iconH = 36;
+            float topShift = 3.6f; // 1.2dp @ 3x density
+            float simTx = 0f, simTy = 0f;
+            float firstTx = Float.NaN, firstTy = Float.NaN;
+            for (int press = 0; press < 30; press++) {
+                float rawL = BramsThemes.computeUntranslatedIconCoordFromDescendantRect(descendantLeftInInputView, chL);
+                float rawT = BramsThemes.computeUntranslatedIconCoordFromDescendantRect(descendantTopInInputView, chT);
+                float[] off = BramsThemes.computeCapFaceIconOffset(
+                        capL, capT, capR, capB, rawL, rawT, iconW, iconH, topShift);
+                if (press == 0) {
+                    firstTx = off[0];
+                    firstTy = off[1];
+                } else if (Math.abs(off[0] - firstTx) > 0.001f || Math.abs(off[1] - firstTy) > 0.001f) {
+                    throw new AssertionError("Icon offset drifted on press #" + press + ": (" + off[0] + "," + off[1]
+                            + ") vs (" + firstTx + "," + firstTy + ")");
+                }
+                simTx = off[0];
+                simTy = off[1];
+            }
+            if (Math.abs(simTy) < 0.5f || Math.abs(simTx) > 200f) {
+                throw new AssertionError("Unexpected computed cap-face icon offset: tx=" + simTx + ", ty=" + simTy);
+            }
+        }
+        if (!BramsThemes.shouldKeepGraphicIconForSpaceKey("", true, 180f, 1080f, false)
+                || !BramsThemes.shouldKeepGraphicIconForSpaceKey("", true, 260f, 1080f, false)
+                || BramsThemes.shouldKeepGraphicIconForSpaceKey("", true, 520f, 1080f, false)
+                || BramsThemes.shouldKeepGraphicIconForSpaceKey("Tiếng Việt", true, 180f, 1080f, false)
+                || BramsThemes.shouldKeepGraphicIconForSpaceKey("", false, 180f, 1080f, false)
+                || BramsThemes.shouldKeepGraphicIconForSpaceKey("", true, 180f, 1080f, true)) {
+            throw new AssertionError("BramsThemes.shouldKeepGraphicIconForSpaceKey failed for narrow numpad vs full spacebar!");
+        }
+        {
+            java.util.HashMap<String, String> customMap = new java.util.HashMap<String, String>();
+            customMap.put("symbols", "skull");
+            if (!BramsThemes.shouldKeepGraphicIconForModeKey("", true, "sym_alt", "key_pos_switch_to_symbol", true, customMap, false)
+                    || !BramsThemes.shouldKeepGraphicIconForModeKey("", true, "symbols", "key_pos_tri_state_digit", true, customMap, false)
+                    || !BramsThemes.shouldKeepGraphicIconForModeKey("", true, "symbols", "key_pos_number_line4_1", true, customMap, false)
+                    || BramsThemes.shouldKeepGraphicIconForModeKey("", true, "symbols", "key_pos_switch_to_symbol", true, customMap, false)
+                    || !BramsThemes.shouldKeepGraphicIconForModeKey("", true, "symbols", "key_pos_switch_to_symbol", false, customMap, false)
+                    || BramsThemes.shouldKeepGraphicIconForModeKey("", true, "sym_alt", "key_pos_tri_state_digit", false, customMap, true)) {
+                throw new AssertionError("BramsThemes.shouldKeepGraphicIconForModeKey failed to protect 1234 / sym_alt icons!");
+            }
+        }
+        if (!BramsThemes.isMultiCharTypingKeyLabel("ㄱㅋ", "normal")
+                || !BramsThemes.isMultiCharTypingKeyLabel("ㅇㅁ", "")
+                || !BramsThemes.isMultiCharTypingKeyLabel("あかさ", "normal")
+                || BramsThemes.isMultiCharTypingKeyLabel("?123", "layout")
+                || BramsThemes.isMultiCharTypingKeyLabel("ABC", "layout")
+                || BramsThemes.isMultiCharTypingKeyLabel("a", "normal")) {
+            throw new AssertionError("BramsThemes.isMultiCharTypingKeyLabel failed for Korean 10-key / Kana typing keys!");
+        }
+        if (BramsThemes.isCachedIconBindingValid(false, true, false, false, true, 0, 0, 0, 0, false, 0f, false)
+                || BramsThemes.isCachedIconBindingValid(true, true, true, true, true, 48, 36, 0, 0, true, 1f, false)
+                || BramsThemes.isCachedIconBindingValid(true, true, true, true, true, 48, 36, 48, 36, true, 0f, false)
+                || !BramsThemes.isCachedIconBindingValid(true, true, true, true, true, 48, 36, 48, 36, true, 1f, false)
+                || !BramsThemes.isCachedIconBindingValid(true, true, true, true, true, 48, 36, 48, 36, true, 0f, true)) {
+            throw new AssertionError("BramsThemes.isCachedIconBindingValid failed to detect stale 0x0 or alpha=0f icon state!");
+        }
+
+        // 56b. Voice Dictation 3-Mode isolation (Tiêu chuẩn / Nâng cao / AI Rambler) & permission helper:
+        {
+            final boolean[] lastAdvEnabled = new boolean[]{false};
+            final String[] lastBackend = new String[]{""};
+            final boolean[] lastRamblerOfficial = new boolean[]{false};
+            final int[] aiCmdCalls = new int[]{0};
+            GBramsToolsUi.VoiceRuntimeBridge prevVb = GBramsToolsUi.getVoiceRuntimeBridgeForTest();
+            try {
+                GBramsToolsUi.setVoiceRuntimeBridgeForTest(new GBramsToolsUi.VoiceRuntimeBridge() {
+                    @Override public void updateOfficialRamblerSelection(boolean enabled) { lastRamblerOfficial[0] = enabled; }
+                    @Override public void writePatchesVoiceConfig(android.content.Context ctx, boolean advEnabled, String backend) {
+                        lastAdvEnabled[0] = advEnabled;
+                        lastBackend[0] = backend;
+                    }
+                    @Override public boolean readPatchesVoiceEnabled(android.content.Context ctx) { return lastAdvEnabled[0]; }
+                    @Override public boolean readDisableVoiceBeep(android.content.Context ctx) { return false; }
+                    @Override public void writeDisableVoiceBeep(android.content.Context ctx, boolean disable) {}
+                    @Override public boolean readBluetoothMicOverride(android.content.Context ctx) { return false; }
+                    @Override public void writeBluetoothMicOverride(android.content.Context ctx, boolean enabled) {}
+                    @Override public void ensureAiVoiceCommandsEnabled(android.content.Context ctx) { aiCmdCalls[0]++; }
+                });
+                GBramsToolsUi.setVoiceDictationMode(null, GBramsToolsUi.VOICE_MODE_STANDARD);
+                if (lastAdvEnabled[0] || lastRamblerOfficial[0] || GBramsToolsUi.getVoiceDictationMode(null) != GBramsToolsUi.VOICE_MODE_STANDARD) {
+                    throw new AssertionError("VOICE_MODE_STANDARD failed to isolate standard voice route!");
+                }
+                GBramsToolsUi.setVoiceDictationMode(null, GBramsToolsUi.VOICE_MODE_ADVANCED);
+                if (!lastAdvEnabled[0] || !"advanced".equals(lastBackend[0]) || lastRamblerOfficial[0]
+                        || GBramsToolsUi.getVoiceDictationMode(null) != GBramsToolsUi.VOICE_MODE_ADVANCED) {
+                    throw new AssertionError("VOICE_MODE_ADVANCED failed to isolate advanced voice route without Rambler leak!");
+                }
+                GBramsToolsUi.setVoiceDictationMode(null, GBramsToolsUi.VOICE_MODE_RAMBLER);
+                if (!lastAdvEnabled[0] || !"rambler".equals(lastBackend[0]) || !lastRamblerOfficial[0] || aiCmdCalls[0] != 1
+                        || GBramsToolsUi.getVoiceDictationMode(null) != GBramsToolsUi.VOICE_MODE_RAMBLER) {
+                    throw new AssertionError("VOICE_MODE_RAMBLER failed to activate AI Rambler route!");
+                }
+            } finally {
+                GBramsToolsUi.setVoiceRuntimeBridgeForTest(prevVb);
+                GBramsToolsUi.resetVoiceTestState();
+            }
+            if (!GBramsToolsUi.hasRecordAudioPermission(null)) {
+                throw new AssertionError("GBramsToolsUi.hasRecordAudioPermission(null) must safely default to true in headless tests!");
+            }
+        }
+
+        // 56c. Authentic Stock Gboard Korean Keyboard Layouts (2-Bulsik 두벌식, Đơn âm 단모음, 10 phím 천지인):
+        if (!"korean_two_bulsik".equals(GBramsSmartEngine.KO_LAYOUT_2BULSIK)
+                || !"korean_single_vowel".equals(GBramsSmartEngine.KO_LAYOUT_SINGLE_VOWEL)
+                || !"korean_10key".equals(GBramsSmartEngine.KO_LAYOUT_10KEY)) {
+            throw new AssertionError("Korean Gboard layout constants mismatch!");
+        }
+        if (!"korean_two_bulsik".equals(GBramsSmartEngine.normalizeKoKeyboardLayout(null))
+                || !"korean_two_bulsik".equals(GBramsSmartEngine.normalizeKoKeyboardLayout(""))
+                || !"korean_two_bulsik".equals(GBramsSmartEngine.normalizeKoKeyboardLayout("2bulsik"))
+                || !"korean_two_bulsik".equals(GBramsSmartEngine.normalizeKoKeyboardLayout("두벌식"))
+                || !"korean_single_vowel".equals(GBramsSmartEngine.normalizeKoKeyboardLayout("korean_single_vowel"))
+                || !"korean_single_vowel".equals(GBramsSmartEngine.normalizeKoKeyboardLayout("single_vowel"))
+                || !"korean_single_vowel".equals(GBramsSmartEngine.normalizeKoKeyboardLayout("danmoeum"))
+                || !"korean_single_vowel".equals(GBramsSmartEngine.normalizeKoKeyboardLayout("단모음"))
+                || !"korean_10key".equals(GBramsSmartEngine.normalizeKoKeyboardLayout("korean_10key"))
+                || !"korean_10key".equals(GBramsSmartEngine.normalizeKoKeyboardLayout("10key"))
+                || !"korean_10key".equals(GBramsSmartEngine.normalizeKoKeyboardLayout("10키"))
+                || !"korean_10key".equals(GBramsSmartEngine.normalizeKoKeyboardLayout("cheonjiin"))) {
+            throw new AssertionError("normalizeKoKeyboardLayout failed!");
+        }
+        if (!"korean_two_bulsik".equals(GBramsSmartEngine.getKoKeyboardLayout(null))
+                || !"2-Bulsik".equals(GBramsSmartEngine.getKoKeyboardLayoutLabel(null))
+                || !"korean_two_bulsik".equals(GBramsSmartEngine.resolveDesiredGboardVariantForTag(null, "ko-KR"))) {
+            throw new AssertionError("Default Korean Gboard layout resolution failed!");
+        }
+        GBramsSmartEngine.setKoKeyboardLayout(null, "단모음");
+        try {
+            if (!"korean_single_vowel".equals(GBramsSmartEngine.getKoKeyboardLayout(null))
+                    || !GBramsSmartEngine.getKoKeyboardLayoutLabel(null).contains("단모음")
+                    || !"korean_single_vowel".equals(GBramsSmartEngine.resolveDesiredGboardVariantForTag(null, "ko-KR"))) {
+                throw new AssertionError("Switching Korean layout to 단모음 (korean_single_vowel) failed!");
+            }
+        } finally {
+            GBramsSmartEngine.setKoKeyboardLayout(null, GBramsSmartEngine.KO_LAYOUT_2BULSIK);
+        }
+        {
+            java.util.List<String> desiredViKo = java.util.Arrays.asList("vi-VN", "ko-KR");
+            java.util.List<String[]> live2Bulsik = java.util.Arrays.asList(
+                    new String[]{"vi-VN", "Tiếng Việt", "telex"},
+                    new String[]{"ko-KR", "한국어", "korean_two_bulsik"});
+            if (GBramsSmartEngine.needsGboardLanguageSyncForVariants(desiredViKo, live2Bulsik, "japanese_qwerty", "korean_two_bulsik")
+                    || !GBramsSmartEngine.needsGboardLanguageSyncForVariants(desiredViKo, live2Bulsik, "japanese_qwerty", "korean_single_vowel")
+                    || !GBramsSmartEngine.needsGboardLanguageSyncForVariants(desiredViKo, live2Bulsik, "japanese_qwerty", "korean_10key")) {
+                throw new AssertionError("needsGboardLanguageSyncForVariants failed to detect Korean 단모음 / 10-key layout change!");
+            }
+            if (!GBramsLanguageUi.shouldOfferKoLayoutPicker("ko-KR")
+                    || !GBramsLanguageUi.shouldOfferKoLayoutPicker("ko")
+                    || GBramsLanguageUi.shouldOfferKoLayoutPicker("ja-JP")
+                    || !GBramsLanguageUi.anyKoreanEnabled(desiredViKo)
+                    || GBramsLanguageUi.anyKoreanEnabled(java.util.Arrays.asList("vi-VN", "en-US"))
+                    || !"Đơn âm (단모음) \u25be".equals(GBramsLanguageUi.formatKoLayoutBadgeLabel("Đơn âm (단모음)"))
+                    || !GBramsLanguageUi.describeKoKeyboardLayout("korean_single_vowel").contains("단모음")) {
+                throw new AssertionError("GBramsLanguageUi Korean picker helpers failed!");
+            }
+        }
+        for (String qKo : new String[]{"단모음", "don am", "2 bulsik"}) {
+            java.util.List<GBramsSearch.SearchItem> koHits = GBramsSearch.search(GBramsSearch.buildCatalog(null), qKo);
+            if (koHits.isEmpty()) {
+                throw new AssertionError("GBramsSearch failed to surface Korean layout item for query: " + qKo);
+            }
+        }
+
+        System.out.println("PASS TestCleanBrams v1.3.1: Brams Icon Stability, 3-Mode Voice Dictation & Korean 단모음 Layouts verified!");
     }
 }

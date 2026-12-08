@@ -711,6 +711,19 @@ public final class GBramsSearch {
                 toLangSettings));
 
         list.add(new SearchItem(
+                "korean_keyboard_layout", AppleHigUi.IOS_TEAL, AppleHigUi.ICON_GLOBE,
+                "Bố cục Hangul (2-Bulsik / Đơn âm 단모음 / 10 phím)",
+                "Bàn phím › Ngôn ngữ & Kiểu gõ",
+                "tieng han han quoc korean hangul 2 bulsik two bulsik dubeolsik 두벌식 don am nguyen am don single vowel danmoeum 단모음 10 phim 10key cheonjiin 10키 천지인",
+                null,
+                new ValueProvider() {
+                    @Override public String currentValue(Context c) {
+                        return GBramsSmartEngine.getKoKeyboardLayoutLabel(c);
+                    }
+                },
+                toLangSettings));
+
+        list.add(new SearchItem(
                 "dictionary", AppleHigUi.IOS_INDIGO, AppleHigUi.ICON_BOOK,
                 "Từ điển cá nhân & Gõ tắt",
                 "Bàn phím › Ngôn ngữ & Từ điển",
