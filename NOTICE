@@ -1,0 +1,32 @@
+GBrams — License Scope & Third-Party Intellectual Property Notice
+=================================================================
+
+1. Scope of the MIT License (Original Source Code & Tooling)
+------------------------------------------------------------
+The MIT License in the root `LICENSE` file applies strictly to the original
+integration source code, Apple HIG settings interface, deterministic binary XML
+patching scripts, automated build scripts, and JVM/APK verification suites
+authored specifically for GBrams (including `src/com/bramsgboard/mod/`,
+`src_root/`, `TestCleanBrams.java`, `build_*.py`, `patch_clean_axml.py`,
+`verify_clean_apk.py`, and original documentation/graphics in `docs/`).
+
+2. Third-Party Components, Binaries & Trademarks
+------------------------------------------------
+This repository is an independent, free, non-commercial educational and
+interoperability research project. Any upstream or third-party prebuilt binary
+components, runtime stubs, sound samples, or trademarks referenced or
+interoperated with by this project (including but not limited to Android,
+Gboard, Google LLC, Brams, Apple Inc., Samsung Electronics Co., Ltd., and Honor
+Device Co., Ltd.) remain the sole and exclusive property of their respective
+copyright and trademark owners and are NOT re-licensed under the MIT License.
+
+- No Affiliation: GBrams is not affiliated with, endorsed by, authorized by,
+  or sponsored by Google LLC, Brams, Apple Inc., Samsung, Honor, or any other
+  trademark holder.
+- Non-Commercial Use Only: Nothing in this repository is sold, paywalled, or
+  monetized via advertising or commercial licensing.
+- Zero Telemetry: GBrams collects, transmits, or stores zero user keystrokes or
+  personal data on any external server.
+- Good-Faith Takedown: Copyright or trademark owners with any concern regarding
+  material in this repository may open an Issue on GitHub for prompt review and
+  removal in good faith.
