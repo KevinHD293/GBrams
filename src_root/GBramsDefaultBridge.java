@@ -218,7 +218,15 @@ public final class GBramsDefaultBridge implements GBramsEnginePrefs.Backend {
                 try {
                     disp = entry.n(0);
                 } catch (Throwable ignore) {}
-                out.add(new String[]{tag, disp != null ? disp.toString() : tag});
+                String variant = null;
+                try {
+                    variant = entry.q();
+                } catch (Throwable ignore) {}
+                out.add(new String[]{
+                        tag,
+                        disp != null ? disp.toString() : tag,
+                        variant != null ? variant : ""
+                });
             }
             return out;
         } catch (Throwable ignore) {
@@ -241,7 +249,7 @@ public final class GBramsDefaultBridge implements GBramsEnginePrefs.Backend {
         }
     }
 
-    private static pev findExistingEnabledEntry(String canonicalTag) {
+    private static pev findExistingEnabledEntry(String canonicalTag, String desiredVariant) {
         try {
             wns curList = peu.a();
             if (curList == null) return null;
@@ -253,7 +261,13 @@ public final class GBramsDefaultBridge implements GBramsEnginePrefs.Backend {
                 if (tagObj != null) {
                     String c = GBramsSmartEngine.canonicalizeLangTag(tagObj.toString());
                     if (canonicalTag.equals(c)) {
-                        return entry;
+                        String curVar = null;
+                        try {
+                            curVar = entry.q();
+                        } catch (Throwable ignore) {}
+                        if (GBramsSmartEngine.doesExistingEntryMatchDesiredVariant(canonicalTag, curVar, desiredVariant)) {
+                            return entry;
+                        }
                     }
                 }
             }
@@ -262,17 +276,19 @@ public final class GBramsDefaultBridge implements GBramsEnginePrefs.Backend {
     }
 
     @SuppressWarnings({"unchecked", "rawtypes"})
-    private static pev resolveLanguageEntryBlocking(pga mgr, String tag) {
-        pev existing = findExistingEnabledEntry(GBramsSmartEngine.canonicalizeLangTag(tag));
+    private static pev resolveLanguageEntryBlocking(Context ctx, pga mgr, String tag) {
+        String canon = GBramsSmartEngine.canonicalizeLangTag(tag);
+        String desiredVariant = GBramsSmartEngine.resolveDesiredGboardVariantForTag(ctx, canon);
+        pev existing = findExistingEnabledEntry(canon, desiredVariant);
         if (existing != null) return existing;
         try {
             sfc sTag = sfc.f(tag);
             if (sTag == null) return null;
-            if ("vi-VN".equalsIgnoreCase(tag) || tag.toLowerCase(java.util.Locale.ROOT).startsWith("vi")) {
+            if (desiredVariant != null && !desiredVariant.isEmpty()) {
                 try {
-                    xqp fTelex = mgr.g(sTag, "telex");
-                    if (fTelex != null) {
-                        Object v = ((Future) fTelex).get(1200L, TimeUnit.MILLISECONDS);
+                    xqp fVar = mgr.g(sTag, desiredVariant);
+                    if (fVar != null) {
+                        Object v = ((Future) fVar).get(1500L, TimeUnit.MILLISECONDS);
                         if (v instanceof pev) return (pev) v;
                     }
                 } catch (Throwable ignore) {}
@@ -314,7 +330,16 @@ public final class GBramsDefaultBridge implements GBramsEnginePrefs.Backend {
 
                     for (int i = 0; i < copyTags.size(); i++) {
                         String t = copyTags.get(i);
-                        pev e = resolveLanguageEntryBlocking(mgr, t);
+                        if ("ja-JP".equals(GBramsSmartEngine.canonicalizeLangTag(t))) {
+                            try {
+                                qvt qp = prefs(appCtx);
+                                if (qp != null) {
+                                    qp.f("japanese_first_time_user", false);
+                                    qp.f("should_show_ja_setup_flow_again", false);
+                                }
+                            } catch (Throwable ignore) {}
+                        }
+                        pev e = resolveLanguageEntryBlocking(appCtx, mgr, t);
                         if (e != null && !resolved.contains(e)) {
                             resolved.add(e);
                             if (wantCanon != null && targetActive == null) {

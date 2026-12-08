@@ -47,6 +47,17 @@ public final class GBramsSmartEngine {
     public static final String[] VI_METHOD_LABELS_VI = new String[]{
         "Telex", "Telex đơn giản", "VNI"
     };
+    public static final String JA_LAYOUT_QWERTY = "japanese_qwerty";
+    public static final String JA_LAYOUT_12KEYS = "japanese_12keys_toggleflick";
+    public static final String JA_LAYOUT_GODAN = "godan";
+    public static final String JA_LAYOUT_50KEYS = "50keys";
+    public static final String JA_LAYOUT_HANDWRITING = "handwriting";
+    public static final String[] JA_LAYOUT_IDS = new String[]{
+        JA_LAYOUT_QWERTY, JA_LAYOUT_12KEYS, JA_LAYOUT_GODAN, JA_LAYOUT_50KEYS, JA_LAYOUT_HANDWRITING
+    };
+    public static final String[] JA_LAYOUT_LABELS_VI = new String[]{
+        "QWERTY", "12 phím", "Godan", "50 âm", "Viết tay"
+    };
     public static final String[] TYPING_LANG_LABELS_VI = new String[]{
         "Tiếng Việt", "Tiếng Anh (QWERTY)"
     };
@@ -74,7 +85,7 @@ public final class GBramsSmartEngine {
     };
     public static final String[] CATALOG_LANG_SUBTITLES_VI = new String[]{
         "Telex · Telex đơn giản · VNI", "QWERTY quốc tế", "Pinyin (简体中文)", "Chú âm / Bính âm (繁體中文)",
-        "Kana / QWERTY (日本語)", "2-Bulsik (한국어)", "AZERTY / QWERTY (Français)", "QWERTZ (Deutsch)",
+        "QWERTY (Romaji) · 12 phím Kana · Godan (日本語)", "2-Bulsik (한국어)", "AZERTY / QWERTY (Français)", "QWERTZ (Deutsch)",
         "QWERTY (Español)", "ЙЦУКЕН (Русский)", "Kedmanee (ไทย)", "QWERTY (Bahasa Indonesia)",
         "QWERTY (Português)", "QWERTY (Italiano)", "العربية", "हिन्दी",
         "QWERTY (Bahasa Melayu)", "QWERTY (Filipino)", "ភាសាខ្មែរ", "ພາສາລາວ", "မြန်မာဘာသာ", "QWERTY (Nederlands)",
@@ -96,6 +107,7 @@ public final class GBramsSmartEngine {
     public static final String PREF_ACTIVE_LANG_TAG = "brams_active_lang_tag";
     public static final String PREF_ACTIVE_TYPING_LANG = "brams_active_typing_lang";
     public static final String PREF_VI_INPUT_METHOD = "brams_vi_input_method";
+    public static final String PREF_JA_KEYBOARD_LAYOUT = "brams_ja_keyboard_layout";
     public static final String PREF_VI_MARK_ANYWHERE = "brams_vi_mark_anywhere";
     public static final String PREF_VI_MODERN_STYLE = "brams_vi_modern_style";
     public static final String PREF_VI_AUTO_RECOVER = "brams_vi_auto_recover";
@@ -431,6 +443,7 @@ public final class GBramsSmartEngine {
     private static volatile Integer sCachedTypingLang;
     private static volatile String sLastSubtypeLangFamily;
     private static volatile Integer sCachedViMethod;
+    private static volatile String sCachedJaLayout;
     private static volatile Boolean sCachedMarkAnywhere;
     private static volatile Boolean sCachedModernStyle;
     private static volatile Boolean sCachedAutoRecover;
@@ -849,6 +862,91 @@ public final class GBramsSmartEngine {
 
     public static String getViInputMethodLabel(Context ctx) {
         return VI_METHOD_LABELS_VI[viMethodIndexForId(getViInputMethod(ctx))];
+    }
+
+    public static String normalizeJaKeyboardLayout(String raw) {
+        if (raw == null) return JA_LAYOUT_QWERTY;
+        String t = raw.trim().toLowerCase(Locale.ROOT);
+        if (t.isEmpty() || "japanese_qwerty".equals(t) || "qwerty".equals(t) || "romaji".equals(t)) {
+            return JA_LAYOUT_QWERTY;
+        }
+        if ("japanese_12keys_toggleflick".equals(t) || "12keys".equals(t) || "12key".equals(t) || "kana".equals(t)) {
+            return JA_LAYOUT_12KEYS;
+        }
+        if ("godan".equals(t) || "ja_godan".equals(t)) {
+            return JA_LAYOUT_GODAN;
+        }
+        if ("50keys".equals(t) || "ja_50keys".equals(t) || "gojuon".equals(t)) {
+            return JA_LAYOUT_50KEYS;
+        }
+        if ("handwriting".equals(t) || "ime_ja_handwriting".equals(t)) {
+            return JA_LAYOUT_HANDWRITING;
+        }
+        return JA_LAYOUT_QWERTY;
+    }
+
+    public static int jaLayoutIndexForId(String layoutId) {
+        String norm = normalizeJaKeyboardLayout(layoutId);
+        for (int i = 0; i < JA_LAYOUT_IDS.length; i++) {
+            if (JA_LAYOUT_IDS[i].equals(norm)) {
+                return i;
+            }
+        }
+        return 0;
+    }
+
+    public static String getJaKeyboardLayout(Context ctx) {
+        String cached = sCachedJaLayout;
+        if (cached != null && !cached.isEmpty()) return cached;
+        if (ctx == null) return JA_LAYOUT_QWERTY;
+        SharedPreferences sp = BramsPrefs.get(ctx);
+        String norm = normalizeJaKeyboardLayout(sp != null ? sp.getString(PREF_JA_KEYBOARD_LAYOUT, JA_LAYOUT_QWERTY) : JA_LAYOUT_QWERTY);
+        sCachedJaLayout = norm;
+        return norm;
+    }
+
+    public static String getJaKeyboardLayoutLabel(Context ctx) {
+        return JA_LAYOUT_LABELS_VI[jaLayoutIndexForId(getJaKeyboardLayout(ctx))];
+    }
+
+    public static void setJaKeyboardLayout(Context ctx, String layoutId) {
+        String norm = normalizeJaKeyboardLayout(layoutId);
+        sCachedJaLayout = norm;
+        if (ctx != null) {
+            SharedPreferences sp = BramsPrefs.get(ctx);
+            if (sp != null) {
+                sp.edit().putString(PREF_JA_KEYBOARD_LAYOUT, norm).apply();
+            }
+            GBramsEnginePrefs.putBool(ctx, "japanese_first_time_user", false);
+            GBramsEnginePrefs.putBool(ctx, "should_show_ja_setup_flow_again", false);
+            List<String> enabled = getEnabledLanguages(ctx);
+            if (enabled.contains("ja-JP")) {
+                GBramsEnginePrefs.syncGboardEnabledLanguages(ctx, enabled, getActiveLanguageTag(ctx));
+            }
+            BramsThemes.onAppearancePrefsChanged();
+        }
+    }
+
+    public static String resolveDesiredGboardVariantForTag(Context ctx, String rawTag) {
+        String canon = canonicalizeLangTag(rawTag);
+        if ("vi-VN".equals(canon)) {
+            return "telex";
+        }
+        if ("ja-JP".equals(canon)) {
+            return getJaKeyboardLayout(ctx);
+        }
+        return null;
+    }
+
+    public static boolean doesExistingEntryMatchDesiredVariant(
+            String canonicalTag, String existingVariant, String desiredVariant) {
+        if (desiredVariant == null || desiredVariant.trim().isEmpty()) {
+            return true;
+        }
+        if (existingVariant == null || existingVariant.trim().isEmpty()) {
+            return false;
+        }
+        return desiredVariant.trim().equalsIgnoreCase(existingVariant.trim());
     }
 
     public static boolean isViMarkAnywhere(Context ctx) {
@@ -1271,6 +1369,11 @@ public final class GBramsSmartEngine {
 
     public static boolean needsGboardLanguageSync(
             List<String> desiredTags, List<String[]> liveGboardEntries) {
+        return needsGboardLanguageSyncForVariants(desiredTags, liveGboardEntries, null);
+    }
+
+    public static boolean needsGboardLanguageSyncForVariants(
+            List<String> desiredTags, List<String[]> liveGboardEntries, String wantJaVariant) {
         if (desiredTags == null || desiredTags.isEmpty()) return false;
         ArrayList<String> want = new ArrayList<String>(desiredTags.size());
         for (int i = 0; i < desiredTags.size(); i++) {
@@ -1279,11 +1382,20 @@ public final class GBramsSmartEngine {
         }
         if (want.isEmpty()) return false;
         if (liveGboardEntries == null || liveGboardEntries.isEmpty()) return true;
+        String normJaWant = (wantJaVariant != null && !wantJaVariant.trim().isEmpty())
+                ? normalizeJaKeyboardLayout(wantJaVariant)
+                : null;
         ArrayList<String> have = new ArrayList<String>(liveGboardEntries.size());
         for (int i = 0; i < liveGboardEntries.size(); i++) {
             String[] pair = liveGboardEntries.get(i);
             if (pair == null || pair.length == 0) continue;
             String c = canonicalizeLangTag(pair[0]);
+            if ("ja-JP".equals(c) && normJaWant != null && want.contains("ja-JP")) {
+                String liveVar = pair.length >= 3 ? pair[2] : null;
+                if (!doesExistingEntryMatchDesiredVariant("ja-JP", liveVar, normJaWant)) {
+                    return true;
+                }
+            }
             if (!c.isEmpty() && !have.contains(c)) have.add(c);
         }
         if (have.size() != want.size()) return true;
@@ -1324,7 +1436,7 @@ public final class GBramsSmartEngine {
         if (ctx == null) return;
         List<String> enabled = getEnabledLanguages(ctx);
         List<String[]> live = GBramsEnginePrefs.getEnabledGboardLanguages(ctx);
-        if (needsGboardLanguageSync(enabled, live)) {
+        if (needsGboardLanguageSyncForVariants(enabled, live, getJaKeyboardLayout(ctx))) {
             GBramsEnginePrefs.syncGboardEnabledLanguages(ctx, enabled, getActiveLanguageTag(ctx));
         }
         int swMode = GBramsEnginePrefs.getSwitchKeyMode(ctx);
@@ -1340,6 +1452,7 @@ public final class GBramsSmartEngine {
         sCachedActiveLangTag = null;
         sCachedTypingLang = null;
         sCachedViMethod = null;
+        sCachedJaLayout = null;
         sCachedMarkAnywhere = null;
         sCachedModernStyle = null;
         sCachedAutoRecover = null;
@@ -1400,6 +1513,9 @@ public final class GBramsSmartEngine {
 
     public static String activeLanguageSummary(Context ctx) {
         List<String> enabled = getEnabledLanguages(ctx);
+        if (enabled.size() == 1 && "ja-JP".equals(canonicalizeLangTag(enabled.get(0)))) {
+            return "Tiếng Nhật (" + getJaKeyboardLayoutLabel(ctx) + ")";
+        }
         return formatLanguageSummary(enabled, getActiveTypingLang(ctx), getViInputMethodLabel(ctx));
     }
 
@@ -1426,6 +1542,25 @@ public final class GBramsSmartEngine {
         return (start == 0 && end == s.length()) ? s : s.substring(start, end);
     }
 
+    public static String resolveFallbackSpacebarLabelForActiveTag(
+            String activeCanonTag, int activeTypingLang, int viInputMethod) {
+        String canon = canonicalizeLangTag(activeCanonTag);
+        if ("ja-JP".equals(canon)) return "日本語";
+        if ("ko-KR".equals(canon)) return "한국어";
+        if ("zh-CN".equals(canon)) return "简体中文";
+        if ("zh-TW".equals(canon)) return "繁體中文";
+        if ("th-TH".equals(canon)) return "ไทย";
+        if ("ru-RU".equals(canon)) return "Русский";
+        if ("en-US".equals(canon)) return "English";
+        if (!canon.isEmpty() && !"vi-VN".equals(canon)) {
+            return displayNameForLangTag(canon, null);
+        }
+        if (activeTypingLang == LANG_EN) {
+            return "English";
+        }
+        return viInputMethod == METHOD_VNI ? "Tiếng Việt · VNI" : "Tiếng Việt";
+    }
+
     public static String resolveDisplaySpacebarLabel(Context ctx, String gboardLabel) {
         if (gboardLabel != null) {
             String trimmed = trimUnicodeSpaces(gboardLabel);
@@ -1433,7 +1568,7 @@ public final class GBramsSmartEngine {
                 for (int i = 0; i < trimmed.length(); i++) {
                     char ch = trimmed.charAt(i);
                     if (ch >= 0x0370 && !(ch >= 0x1E00 && ch <= 0x1EFF) && !(ch >= 0x2000 && ch <= 0x206F)) {
-                        // Preserve non-Latin script names (CJK, Hangul, Cyrillic, Thai, Arabic, Devanagari)
+                        // Preserve non-Latin script names & Japanese conversion prompts (日本語, 変換, 次候補, 한국어, 简体中文...)
                         return trimmed;
                     }
                 }
@@ -1458,12 +1593,14 @@ public final class GBramsSmartEngine {
                 if ("en-US".equals(only)) return "English";
                 if (!"vi-VN".equals(only)) return displayNameForLangTag(only, null);
             }
+            String activeCanon = getActiveLanguageTag(ctx);
+            if (!"vi-VN".equals(activeCanon) && !"en-US".equals(activeCanon)) {
+                return resolveFallbackSpacebarLabelForActiveTag(
+                        activeCanon, getActiveTypingLang(ctx), getViInputMethod(ctx));
+            }
         }
-        if (getActiveTypingLang(ctx) == LANG_EN) {
-            return "English";
-        }
-        int m = getViInputMethod(ctx);
-        return m == METHOD_VNI ? "Tiếng Việt · VNI" : "Tiếng Việt";
+        return resolveFallbackSpacebarLabelForActiveTag(
+                null, getActiveTypingLang(ctx), getViInputMethod(ctx));
     }
 
     /**

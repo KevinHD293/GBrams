@@ -698,6 +698,19 @@ public final class GBramsSearch {
                 null, toLangSettings));
 
         list.add(new SearchItem(
+                "japanese_keyboard_layout", AppleHigUi.IOS_RED, AppleHigUi.ICON_GLOBE,
+                "Bố cục Romaji & Kana (QWERTY / 12 phím / Godan)",
+                "Bàn phím › Ngôn ngữ & Kiểu gõ",
+                "tieng nhat nhat ban japanese qwerty romaji kana hiragana kanji 12 phim godan 50 am viet tay bo cuc",
+                null,
+                new ValueProvider() {
+                    @Override public String currentValue(Context c) {
+                        return GBramsSmartEngine.getJaKeyboardLayoutLabel(c);
+                    }
+                },
+                toLangSettings));
+
+        list.add(new SearchItem(
                 "dictionary", AppleHigUi.IOS_INDIGO, AppleHigUi.ICON_BOOK,
                 "Từ điển cá nhân & Gõ tắt",
                 "Bàn phím › Ngôn ngữ & Từ điển",

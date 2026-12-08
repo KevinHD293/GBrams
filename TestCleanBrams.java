@@ -181,8 +181,8 @@ public final class TestCleanBrams {
                 + "and all v1.0.1 crash-fix & battery-saving invariants verified!");
 
         // 8. Verify v1.0.2 Apple HIG Design System, Unified 4-Tab Architecture & Zero-Overlap State Sync!
-        if (!"1.2.9".equals(AppleHigUi.GBRAMS_VERSION)) {
-            throw new AssertionError("Expected GBRAMS_VERSION 1.2.9, got " + AppleHigUi.GBRAMS_VERSION);
+        if (!"1.3.0".equals(AppleHigUi.GBRAMS_VERSION)) {
+            throw new AssertionError("Expected GBRAMS_VERSION 1.3.0, got " + AppleHigUi.GBRAMS_VERSION);
         }
         AppleHigUi.HigPalette lightHig = AppleHigUi.HigPalette.forColors(false, 1.0f);
         AppleHigUi.HigPalette darkHig = AppleHigUi.HigPalette.forColors(true, 1.0f);
@@ -759,8 +759,8 @@ public final class TestCleanBrams {
         System.out.println("PASS TestCleanBrams v1.0.4: Brams Bare-Switch Entrance Animation, Android 13-16 SubPage Back Navigation, Vietnamese Function Search, and Verbatim Brams Spacebar Swipe & 2D Hold-Trackpad verified!");
 
         // 20. Verify v1.0.5+ Release — Version 1.0.9, Liquid Anti-Flicker Guards & Large-Font Update Popup Layout:
-        if (!"1.2.9".equals(AppleHigUi.GBRAMS_VERSION)) {
-            throw new AssertionError("Expected AppleHigUi.GBRAMS_VERSION == '1.2.9', got '" + AppleHigUi.GBRAMS_VERSION + "'");
+        if (!"1.3.0".equals(AppleHigUi.GBRAMS_VERSION)) {
+            throw new AssertionError("Expected AppleHigUi.GBRAMS_VERSION == '1.3.0', got '" + AppleHigUi.GBRAMS_VERSION + "'");
         }
 
         // 20a. Liquid anti-flicker guards:
@@ -5444,5 +5444,103 @@ public final class TestCleanBrams {
         }
 
         System.out.println("PASS TestCleanBrams v1.2.9: GboardPatches Stock Gboard Studio, Engine Isolation, Motion & RGB Coexistence verified!");
+
+        // =========================================================================
+        // 55. Verify v1.3.0 Japanese Gboard QWERTY Rebuild (5 Authentic Gboard Layouts, Migration & Key Rendering)
+        // =========================================================================
+
+        // 55a. Japanese keyboard defaults to Gboard QWERTY ("japanese_qwerty") and supports all 5 authentic Gboard Japanese layouts:
+        if (!"japanese_qwerty".equals(GBramsSmartEngine.JA_LAYOUT_QWERTY)
+                || !"japanese_12keys_toggleflick".equals(GBramsSmartEngine.JA_LAYOUT_12KEYS)
+                || !"godan".equals(GBramsSmartEngine.JA_LAYOUT_GODAN)
+                || !"50keys".equals(GBramsSmartEngine.JA_LAYOUT_50KEYS)
+                || !"handwriting".equals(GBramsSmartEngine.JA_LAYOUT_HANDWRITING)) {
+            throw new AssertionError("Japanese Gboard layout constants mismatch!");
+        }
+        if (!"japanese_qwerty".equals(GBramsSmartEngine.normalizeJaKeyboardLayout(null))
+                || !"japanese_qwerty".equals(GBramsSmartEngine.normalizeJaKeyboardLayout(""))
+                || !"japanese_qwerty".equals(GBramsSmartEngine.normalizeJaKeyboardLayout("qwerty"))
+                || !"japanese_qwerty".equals(GBramsSmartEngine.normalizeJaKeyboardLayout("romaji"))
+                || !"japanese_qwerty".equals(GBramsSmartEngine.normalizeJaKeyboardLayout("unknown_layout"))
+                || !"japanese_12keys_toggleflick".equals(GBramsSmartEngine.normalizeJaKeyboardLayout("12keys"))
+                || !"japanese_12keys_toggleflick".equals(GBramsSmartEngine.normalizeJaKeyboardLayout("japanese_12keys_toggleflick"))
+                || !"godan".equals(GBramsSmartEngine.normalizeJaKeyboardLayout("godan"))
+                || !"50keys".equals(GBramsSmartEngine.normalizeJaKeyboardLayout("50keys"))
+                || !"handwriting".equals(GBramsSmartEngine.normalizeJaKeyboardLayout("handwriting"))) {
+            throw new AssertionError("normalizeJaKeyboardLayout failed!");
+        }
+        if (!"japanese_qwerty".equals(GBramsSmartEngine.getJaKeyboardLayout(null))
+                || !"QWERTY".equals(GBramsSmartEngine.getJaKeyboardLayoutLabel(null))
+                || !"japanese_qwerty".equals(GBramsSmartEngine.resolveDesiredGboardVariantForTag(null, "ja-JP"))
+                || !"telex".equals(GBramsSmartEngine.resolveDesiredGboardVariantForTag(null, "vi-VN"))
+                || GBramsSmartEngine.resolveDesiredGboardVariantForTag(null, "fr-FR") != null) {
+            throw new AssertionError("resolveDesiredGboardVariantForTag failed!");
+        }
+
+        // 55b. Upgrade migration: stale v1.2.9 "japanese_12keys_toggleflick" entry MUST trigger re-sync to "japanese_qwerty"!
+        if (GBramsSmartEngine.doesExistingEntryMatchDesiredVariant("ja-JP", "japanese_12keys_toggleflick", "japanese_qwerty")
+                || !GBramsSmartEngine.doesExistingEntryMatchDesiredVariant("ja-JP", "japanese_qwerty", "japanese_qwerty")
+                || !GBramsSmartEngine.doesExistingEntryMatchDesiredVariant("fr-FR", "azerty", null)) {
+            throw new AssertionError("doesExistingEntryMatchDesiredVariant failed to reject stale 12keys Japanese variant!");
+        }
+        java.util.List<String> desiredViEnJa = java.util.Arrays.asList("vi-VN", "en-US", "ja-JP");
+        java.util.List<String[]> stale12KeysLive = java.util.Arrays.asList(
+                new String[]{"vi-VN", "Tiếng Việt", "telex"},
+                new String[]{"en-US", "English", "qwerty"},
+                new String[]{"ja-JP", "日本語", "japanese_12keys_toggleflick"});
+        java.util.List<String[]> syncedQwertyLive = java.util.Arrays.asList(
+                new String[]{"vi-VN", "Tiếng Việt", "telex"},
+                new String[]{"en-US", "English", "qwerty"},
+                new String[]{"ja-JP", "日本語", "japanese_qwerty"});
+        if (!GBramsSmartEngine.needsGboardLanguageSyncForVariants(desiredViEnJa, stale12KeysLive, "japanese_qwerty")
+                || GBramsSmartEngine.needsGboardLanguageSyncForVariants(desiredViEnJa, syncedQwertyLive, "japanese_qwerty")
+                || !GBramsSmartEngine.needsGboardLanguageSyncForVariants(desiredViEnJa, syncedQwertyLive, "godan")) {
+            throw new AssertionError("needsGboardLanguageSyncForVariants failed to detect Japanese layout mismatch!");
+        }
+
+        // 55c. Japanese Language UI helpers, spacebar label when multi-language is active, punctuation & arrow key guards:
+        if (!GBramsLanguageUi.shouldOfferJaLayoutPicker("ja-JP")
+                || !GBramsLanguageUi.shouldOfferJaLayoutPicker("ja")
+                || GBramsLanguageUi.shouldOfferJaLayoutPicker("vi-VN")
+                || !GBramsLanguageUi.anyJapaneseEnabled(desiredViEnJa)
+                || GBramsLanguageUi.anyJapaneseEnabled(java.util.Arrays.asList("vi-VN", "en-US"))
+                || !"QWERTY \u25be".equals(GBramsLanguageUi.formatJaLayoutBadgeLabel("QWERTY"))
+                || !GBramsLanguageUi.describeJaKeyboardLayout("japanese_qwerty").contains("Romaji")) {
+            throw new AssertionError("GBramsLanguageUi Japanese picker helpers failed!");
+        }
+        if (!"日本語".equals(GBramsSmartEngine.resolveFallbackSpacebarLabelForActiveTag("ja-JP", GBramsSmartEngine.LANG_VI, GBramsSmartEngine.METHOD_TELEX))
+                || !"한국어".equals(GBramsSmartEngine.resolveFallbackSpacebarLabelForActiveTag("ko-KR", GBramsSmartEngine.LANG_VI, GBramsSmartEngine.METHOD_TELEX))
+                || !"English".equals(GBramsSmartEngine.resolveFallbackSpacebarLabelForActiveTag("en-US", GBramsSmartEngine.LANG_VI, GBramsSmartEngine.METHOD_TELEX))
+                || !"Tiếng Việt".equals(GBramsSmartEngine.resolveFallbackSpacebarLabelForActiveTag("vi-VN", GBramsSmartEngine.LANG_VI, GBramsSmartEngine.METHOD_TELEX))
+                || !"変換".equals(GBramsSmartEngine.resolveDisplaySpacebarLabel(null, "変換"))
+                || !"次候補".equals(GBramsSmartEngine.resolveDisplaySpacebarLabel(null, "次候補"))) {
+            throw new AssertionError("Japanese multi-language spacebar label resolution failed!");
+        }
+        if (!BramsPrefs.isPunctuationMainKey("\u3001", false)
+                || !BramsPrefs.isPunctuationMainKey("\u3002", false)
+                || !BramsPrefs.isPunctuationMainKey("\u30fc", false)
+                || !BramsPrefs.isPunctuationMainKey("\u30fb", false)) {
+            throw new AssertionError("Japanese punctuation / choonpu keys must be protected main character keys!");
+        }
+        if (!BramsThemes.isNavigationIconKeyId("key_pos_left_arrow")
+                || !BramsThemes.isNavigationIconKeyId("key_pos_right_arrow")
+                || !BramsThemes.isNavigationIconKeyId("key_pos_ja_undo")
+                || BramsThemes.isNavigationIconKeyId("key_pos_switch_to_symbol")) {
+            throw new AssertionError("BramsThemes.isNavigationIconKeyId failed for Japanese cursor/undo keys!");
+        }
+        if (BramsThemes.resolveEnterIconForKey("confirm", "確定") != BramsThemes.IC_K_DONE
+                || BramsThemes.resolveEnterIconForKey("", "確定") != BramsThemes.IC_K_DONE) {
+            throw new AssertionError("Japanese '確定' (Confirm) key must resolve to checkmark IC_K_DONE!");
+        }
+
+        // 55d. Spotlight Search discoverability for Japanese QWERTY & layouts (while preserving top 'tieng nhat' -> 'language'):
+        for (String qJa : new String[]{"tieng nhat qwerty", "romaji", "godan"}) {
+            java.util.List<GBramsSearch.SearchItem> jaHits = GBramsSearch.search(GBramsSearch.buildCatalog(null), qJa);
+            if (jaHits.isEmpty()) {
+                throw new AssertionError("GBramsSearch failed to surface Japanese layout item for query: " + qJa);
+            }
+        }
+
+        System.out.println("PASS TestCleanBrams v1.3.0: Japanese Gboard QWERTY Rebuild & 5-Layout Support verified!");
     }
 }

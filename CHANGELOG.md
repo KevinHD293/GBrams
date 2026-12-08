@@ -1,3 +1,9 @@
+## 1.3.0
+- **Làm lại toàn diện bàn phím Tiếng Nhật chuẩn Gboard gốc (mặc định gõ `QWERTY Romaji → Hiragana / Kanji` + hỗ trợ đủ 5 bố cục Gboard)**:
+  - Khắc phục triệt để nguyên nhân khiến bật **Tiếng Nhật (`ja-JP`)** trước đây bị ép vào bàn phím điện thoại 12 phím Kana (`japanese_12keys_toggleflick`) và bị màn hình hướng dẫn thiết lập lần đầu của Gboard chiếm quyền: chuyển biến thể mặc định sang **`japanese_qwerty` (`QWERTY Romaji → Hiragana / Kanji` với bộ giải mã `SimpleJapaneseIme` / Mozc nguyên bản)**, khóa sẵn cờ thiết lập lần đầu và tự động nâng cấp liền mạch mọi cấu hình `12 phím` cũ từ bản `1.2.9` sang `QWERTY` ngay khi mở bàn phím.
+  - Bổ sung thẻ **Bố cục bàn phím Tiếng Nhật** chuẩn Apple HIG ngay trong trang **Ngôn ngữ & Kiểu gõ** cùng nút chọn nhanh `QWERTY ▾` trên dòng **Tiếng Nhật** (và thanh tìm kiếm nhanh), cho phép chuyển đổi tức thì giữa đủ **5 bố cục Tiếng Nhật chuẩn Gboard**: **QWERTY (Romaji)** · **12 phím (Kana Flick)** · **Godan** · **50 âm** · **Viết tay**.
+  - Chuẩn hoá hiển thị phím Tiếng Nhật trên cả 3 chế độ giao diện: giữ đúng nhãn **`日本語`** / **`変換`** / **`次候補`** trên phím cách khi bật song ngữ/đa ngôn ngữ (không còn bị ghi đè nhầm thành `"Tiếng Việt"`), bảo vệ trọn vẹn các phím dấu câu & trường âm Tiếng Nhật (`、`, `。`, `ー`, `・`), giữ nguyên biểu tượng mũi tên di chuyển con trỏ trái/phải (`←` / `→`) và đồng bộ biểu tượng dấu tích xác nhận **`✓`** khi phím Enter chuyển sang trạng thái chốt chữ **`確定`**.
+
 ## 1.2.9
 - **Tích hợp trọn bộ `GboardPatches` cho bàn phím Gboard gốc (`Ánh sáng › GboardPatches`)**:
   - Bổ sung đầy đủ khu vực điều khiển **GboardPatches** chuẩn Apple HIG khi chọn chế độ giao diện **Gboard gốc** (kèm lối tắt mở nhanh ngay tại tab **Giao diện › Gboard** và tìm kiếm nhanh toàn ứng dụng):

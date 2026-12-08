@@ -2227,6 +2227,40 @@ public final class BramsThemes {
         return blendOpaque(activated ? 0.42f : 0.20f, fill, ink);
     }
 
+    public static boolean isNavigationIconKeyId(String idName) {
+        if (idName == null || idName.isEmpty()) return false;
+        return idName.contains("left_arrow")
+                || idName.contains("right_arrow")
+                || idName.contains("cursor")
+                || idName.contains("ja_undo");
+    }
+
+    public static int resolveEnterIconForKey(String lowerCd, String mainText) {
+        String cd = lowerCd != null ? lowerCd : "";
+        String txt = mainText != null ? mainText.trim() : "";
+        if ("\u78ba\u5b9a".equals(txt)
+                || cd.contains("done")
+                || cd.contains("xong")
+                || cd.contains("confirm")
+                || cd.contains("\u78ba\u5b9a")) {
+            return IC_K_DONE;
+        }
+        if ("\u691c\u7d22".equals(txt)
+                || cd.contains("search")
+                || cd.contains("t\u00ecm")
+                || cd.contains("\u691c\u7d22")) {
+            return IC_K_SEARCH;
+        }
+        if (cd.contains("next")
+                || cd.contains("ti\u1ebfp")
+                || cd.contains("go")
+                || cd.contains("\u0111i")
+                || cd.contains("\u6b21\u3078")) {
+            return IC_K_ARROW;
+        }
+        return IC_K_ENTER;
+    }
+
     public static float[] computeCapFaceIconOffset(
             float capL, float capT, float capR, float capB,
             float iconL, float iconT, float iconW, float iconH,
@@ -3232,7 +3266,11 @@ public final class BramsThemes {
                 return false;
             }
             TextView curMainTv = kb.cachedMainTv;
-            if (curMainTv != null && curMainTv.getVisibility() != View.VISIBLE) {
+            if (curMainTv != null) {
+                if (curMainTv.getVisibility() != View.VISIBLE) {
+                    return false;
+                }
+            } else if (BramsPrefs.findMainText(skv) != null) {
                 return false;
             }
             CharSequence curText = curMainTv != null ? curMainTv.getText() : null;
@@ -3549,12 +3587,15 @@ public final class BramsThemes {
                     action = x0.k;
                     bramsLabel = "";
                     bramsHint = null;
-                    int enterIcon = IC_K_ENTER;
-                    if (cd.contains("search") || cd.contains("tìm")) enterIcon = IC_K_SEARCH;
-                    else if (cd.contains("done") || cd.contains("xong")) enterIcon = IC_K_DONE;
-                    else if (cd.contains("next") || cd.contains("tiếp") || cd.contains("go") || cd.contains("đi")) enterIcon = IC_K_ARROW;
+                    int enterIcon = resolveEnterIconForKey(cd, mainText);
                     if (bv.U1 != enterIcon) bv.setEnterIcon(enterIcon);
                     slot = "enter";
+                } else if (isNavigationIconKeyId(idName) && mainText.isEmpty() && iconIv != null) {
+                    action = x0.m;
+                    bramsLabel = "";
+                    bramsHint = null;
+                    slot = "nav_" + idName;
+                    keepGraphicIcon = true;
                 } else if ("layout".equals(kind) || (mainText.length() > 1 && !"space".equals(kind))) {
                     action = x0.m;
                     bramsHint = null;
