@@ -76,7 +76,16 @@ public final class BramsLightsUi {
             AppleHigUi.addSectionFooter(
                     p, host,
                     "Theo thiết kế giao diện Gboard gốc từ Google, toàn bộ hiệu ứng đèn nền RGB được tắt hoàn toàn ở chế độ này.");
-            return null;
+            final LinearLayout patchesHost = new LinearLayout(act);
+            patchesHost.setOrientation(LinearLayout.VERTICAL);
+            host.addView(patchesHost, new LinearLayout.LayoutParams(MATCH, WRAP));
+            GBramsGboardPatchesUi.populateGboardPatchesTab(act, patchesHost);
+            return new Runnable() {
+                @Override
+                public void run() {
+                    GBramsGboardPatchesUi.populateGboardPatchesTab(act, patchesHost);
+                }
+            };
         }
         final RgbMiniBoardView[] miniBoards = new RgbMiniBoardView[BramsEffects.RGB_MODES.length];
 
