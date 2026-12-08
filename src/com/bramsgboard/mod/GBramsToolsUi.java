@@ -36,6 +36,32 @@ public final class GBramsToolsUi {
     public static final String PREF_FILE_SHORTCUTS = "gboard_text_shortcuts";
     public static final String PREF_FILE_PATCHES = "gboard_patches_settings";
     public static final String PREF_FILE_INCOGNITO = "gboard_manual_incognito";
+    public static final String PREF_FILE_AI_WRITING_TOOLS = "gboard_ai_writing_tools";
+
+    public static final String PREF_VOICE_DICTATION_MODE = "brams_voice_dictation_mode";
+    public static final String KEY_ADV_VOICE_ENABLED = "pref_advanced_voice_typing_enabled";
+    public static final String KEY_ADV_VOICE_BACKEND = "pref_advanced_voice_backend";
+    public static final String KEY_ADV_VOICE_DISABLE_BEEP = "pref_advanced_voice_disable_voice_beep";
+    public static final String KEY_BT_MIC_OVERRIDE = "pref_use_bluetooth_microphone_override_enabled";
+    public static final String KEY_AI_WRITING_TOOLS_ENABLED = "pref_ai_writing_tools_enabled";
+
+    public static final int VOICE_MODE_STANDARD = 0;
+    public static final int VOICE_MODE_ADVANCED = 1;
+    public static final int VOICE_MODE_RAMBLER = 2;
+    public static final String[] VOICE_MODE_LABELS_VI = new String[]{
+        "Tiêu chuẩn", "Nâng cao", "AI Rambler"
+    };
+
+    public interface VoiceRuntimeBridge {
+        void updateOfficialRamblerSelection(boolean enabled);
+        void writePatchesVoiceConfig(Context ctx, boolean advEnabled, String backend);
+        boolean readPatchesVoiceEnabled(Context ctx);
+        boolean readDisableVoiceBeep(Context ctx);
+        void writeDisableVoiceBeep(Context ctx, boolean disable);
+        boolean readBluetoothMicOverride(Context ctx);
+        void writeBluetoothMicOverride(Context ctx, boolean enabled);
+        void ensureAiVoiceCommandsEnabled(Context ctx);
+    }
 
     public static final String KEY_SC_ENABLED = "pref_text_shortcuts_enabled";
     public static final String KEY_SC_MODE = "pref_text_shortcuts_mode";
@@ -54,6 +80,122 @@ public final class GBramsToolsUi {
     private static volatile java.lang.reflect.Field sAccessPointsMaxField;
     private static volatile boolean sAccessPointsMaxFieldResolved;
     private static volatile Boolean sCachedHideSuggestionDividers;
+
+    private static volatile Integer sCachedVoiceMode;
+    private static volatile Boolean sCachedVoiceBtMic;
+    private static volatile Boolean sCachedVoiceBeepDisabled;
+    private static volatile java.lang.reflect.Method sRamblerUpdateMethod;
+    private static volatile boolean sRamblerMethodResolved;
+    private static volatile java.lang.reflect.Method sAdvVoiceWriteEnabledMethod;
+    private static volatile java.lang.reflect.Method sAdvVoiceWriteBackendMethod;
+    private static volatile java.lang.reflect.Method sAdvVoiceWriteBeepMethod;
+    private static volatile boolean sAdvVoiceMethodsResolved;
+
+    private static final VoiceRuntimeBridge PROD_VOICE_BRIDGE = new VoiceRuntimeBridge() {
+        @Override
+        public void updateOfficialRamblerSelection(boolean enabled) {
+            try {
+                if (!sRamblerMethodResolved) {
+                    Class<?> cls = Class.forName(
+                            "dev.jason.gboardpatches.extension.rambler.GboardRamblerOfficialSelectionRuntime");
+                    sRamblerUpdateMethod = cls.getMethod("updateOfficialSelection", Boolean.TYPE);
+                    sRamblerMethodResolved = true;
+                }
+                if (sRamblerUpdateMethod != null) {
+                    sRamblerUpdateMethod.invoke(null, Boolean.valueOf(enabled));
+                }
+            } catch (Throwable ignore) {
+                sRamblerMethodResolved = true;
+            }
+        }
+
+        private void resolveAdvVoiceMethods() {
+            if (sAdvVoiceMethodsResolved) return;
+            try {
+                Class<?> cls = Class.forName(
+                        "dev.jason.gboardpatches.extension.advancedvoice.GboardAdvancedVoiceSettings");
+                sAdvVoiceWriteEnabledMethod = cls.getMethod("writeEnabled", Context.class, Boolean.TYPE);
+                sAdvVoiceWriteBackendMethod = cls.getMethod("writeBackend", Context.class, String.class);
+                sAdvVoiceWriteBeepMethod = cls.getMethod("writeDisableVoiceBeep", Context.class, Boolean.TYPE);
+            } catch (Throwable ignore) {}
+            sAdvVoiceMethodsResolved = true;
+        }
+
+        @Override
+        public void writePatchesVoiceConfig(Context ctx, boolean advEnabled, String backend) {
+            if (ctx != null) {
+                putSyncedBool(ctx, PREF_FILE_PATCHES, KEY_ADV_VOICE_ENABLED, advEnabled);
+                putSyncedString(ctx, PREF_FILE_PATCHES, KEY_ADV_VOICE_BACKEND, backend);
+                resolveAdvVoiceMethods();
+                try {
+                    if (sAdvVoiceWriteEnabledMethod != null) {
+                        sAdvVoiceWriteEnabledMethod.invoke(null, ctx, Boolean.valueOf(advEnabled));
+                    }
+                    if (sAdvVoiceWriteBackendMethod != null) {
+                        sAdvVoiceWriteBackendMethod.invoke(null, ctx, backend);
+                    }
+                } catch (Throwable ignore) {}
+            }
+        }
+
+        @Override
+        public boolean readPatchesVoiceEnabled(Context ctx) {
+            return ctx == null || readSyncedBool(ctx, PREF_FILE_PATCHES, KEY_ADV_VOICE_ENABLED, true);
+        }
+
+        @Override
+        public boolean readDisableVoiceBeep(Context ctx) {
+            return ctx != null && readSyncedBool(ctx, PREF_FILE_PATCHES, KEY_ADV_VOICE_DISABLE_BEEP, false);
+        }
+
+        @Override
+        public void writeDisableVoiceBeep(Context ctx, boolean disable) {
+            if (ctx != null) {
+                putSyncedBool(ctx, PREF_FILE_PATCHES, KEY_ADV_VOICE_DISABLE_BEEP, disable);
+                resolveAdvVoiceMethods();
+                try {
+                    if (sAdvVoiceWriteBeepMethod != null) {
+                        sAdvVoiceWriteBeepMethod.invoke(null, ctx, Boolean.valueOf(disable));
+                    }
+                } catch (Throwable ignore) {}
+            }
+        }
+
+        @Override
+        public boolean readBluetoothMicOverride(Context ctx) {
+            return ctx != null && readSyncedBool(ctx, PREF_FILE_PATCHES, KEY_BT_MIC_OVERRIDE, false);
+        }
+
+        @Override
+        public void writeBluetoothMicOverride(Context ctx, boolean enabled) {
+            if (ctx != null) {
+                putSyncedBool(ctx, PREF_FILE_PATCHES, KEY_BT_MIC_OVERRIDE, enabled);
+            }
+        }
+
+        @Override
+        public void ensureAiVoiceCommandsEnabled(Context ctx) {
+            if (ctx != null) {
+                putSyncedBool(ctx, PREF_FILE_AI_WRITING_TOOLS, KEY_AI_WRITING_TOOLS_ENABLED, true);
+            }
+        }
+    };
+
+    private static volatile VoiceRuntimeBridge sVoiceBridge = PROD_VOICE_BRIDGE;
+
+    public static VoiceRuntimeBridge getVoiceRuntimeBridgeForTest() {
+        return sVoiceBridge;
+    }
+
+    public static void setVoiceRuntimeBridgeForTest(VoiceRuntimeBridge bridge) {
+        sVoiceBridge = (bridge != null) ? bridge : PROD_VOICE_BRIDGE;
+    }
+
+    public static void resetVoiceTestState() {
+        sCachedVoiceMode = null;
+        sCachedVoiceBtMic = null;
+        sCachedVoiceBeepDisabled = null;
+    }
 
     public static final String[] SC_MODE_LABELS_VI = new String[]{
         "Hiện gợi ý", "Tự bung khi Cách", "Cả hai"
@@ -478,6 +620,9 @@ public final class GBramsToolsUi {
 
     public static void invalidatePatchPrefsCache() {
         sCachedHideSuggestionDividers = null;
+        sCachedVoiceMode = null;
+        sCachedVoiceBtMic = null;
+        sCachedVoiceBeepDisabled = null;
         GBramsSmartEngine.invalidateTextShortcutsCache();
     }
 
@@ -1138,19 +1283,129 @@ public final class GBramsToolsUi {
     }
 
     // =========================================================================
-    // 4. NHẬP LIỆU BẰNG GIỌNG NÓI (VOICE TYPING)
+    // 4. NHẬP LIỆU BẰNG GIỌNG NÓI (VOICE TYPING & AI RAMBLER)
     // =========================================================================
+
+    public static int clampVoiceDictationMode(int mode) {
+        if (mode < VOICE_MODE_STANDARD) return VOICE_MODE_STANDARD;
+        if (mode > VOICE_MODE_RAMBLER) return VOICE_MODE_RAMBLER;
+        return mode;
+    }
+
+    public static String describeVoiceDictationMode(int mode) {
+        int norm = clampVoiceDictationMode(mode);
+        if (norm == VOICE_MODE_RAMBLER) {
+            return "AI Rambler: đọc liên tục tự nhiên, thanh công cụ AI nổi tại con trỏ, tự lọc từ thừa & ra lệnh giọng nói";
+        }
+        if (norm == VOICE_MODE_ADVANCED) {
+            return "Nâng cao: nhận diện giọng nói phản hồi nhanh theo thời gian thực và tự gợi ý dấu câu";
+        }
+        return "Tiêu chuẩn: nhập văn bản bằng giọng nói truyền thống cơ bản";
+    }
+
+    public static int getVoiceDictationMode(Context ctx) {
+        Integer cached = sCachedVoiceMode;
+        if (cached != null) return cached.intValue();
+        int resolved = VOICE_MODE_RAMBLER;
+        if (ctx != null) {
+            SharedPreferences bsp = BramsPrefs.get(ctx);
+            if (bsp != null && bsp.contains(PREF_VOICE_DICTATION_MODE)) {
+                resolved = clampVoiceDictationMode(bsp.getInt(PREF_VOICE_DICTATION_MODE, VOICE_MODE_RAMBLER));
+            } else if (GBramsEnginePrefs.getBool(ctx, GBramsEnginePrefs.KEY_ENABLE_JETSON, false)) {
+                resolved = VOICE_MODE_RAMBLER;
+            }
+        }
+        sCachedVoiceMode = Integer.valueOf(resolved);
+        return resolved;
+    }
+
+    public static void setVoiceDictationMode(Context ctx, int mode) {
+        int clamped = clampVoiceDictationMode(mode);
+        sCachedVoiceMode = Integer.valueOf(clamped);
+        if (ctx != null) {
+            SharedPreferences bsp = BramsPrefs.get(ctx);
+            if (bsp != null) {
+                bsp.edit().putInt(PREF_VOICE_DICTATION_MODE, clamped).apply();
+            }
+            SharedPreferences liqSp = Prefs.get(ctx);
+            if (liqSp != null) {
+                liqSp.edit().putBoolean(Prefs.RAMBLER, clamped == VOICE_MODE_RAMBLER).apply();
+            }
+        }
+        boolean rambler = (clamped == VOICE_MODE_RAMBLER);
+        boolean adv = (clamped != VOICE_MODE_STANDARD);
+        GBramsEnginePrefs.putBool(ctx, GBramsEnginePrefs.KEY_ENABLE_JETSON, rambler);
+        GBramsEnginePrefs.putBool(ctx, GBramsEnginePrefs.KEY_ENHANCED_VOICE_TYPING, adv);
+        VoiceRuntimeBridge bridge = sVoiceBridge;
+        if (bridge != null) {
+            bridge.writePatchesVoiceConfig(ctx, adv, rambler ? "rambler" : "advanced");
+            if (rambler) {
+                bridge.ensureAiVoiceCommandsEnabled(ctx);
+            }
+            bridge.updateOfficialRamblerSelection(rambler);
+        }
+    }
+
+    public static void syncVoiceRuntimeOnStartup(Context ctx) {
+        int mode = getVoiceDictationMode(ctx);
+        setVoiceDictationMode(ctx, mode);
+    }
+
+    public static boolean isVoiceBluetoothMicEnabled(Context ctx) {
+        Boolean cached = sCachedVoiceBtMic;
+        if (cached != null) return cached.booleanValue();
+        boolean val = GBramsEnginePrefs.getBool(ctx, GBramsEnginePrefs.KEY_USE_BLUETOOTH_MIC, false);
+        VoiceRuntimeBridge bridge = sVoiceBridge;
+        if (!val && bridge != null && bridge.readBluetoothMicOverride(ctx)) {
+            val = true;
+        }
+        sCachedVoiceBtMic = Boolean.valueOf(val);
+        return val;
+    }
+
+    public static void setVoiceBluetoothMicEnabled(Context ctx, boolean enabled) {
+        sCachedVoiceBtMic = Boolean.valueOf(enabled);
+        GBramsEnginePrefs.putBool(ctx, GBramsEnginePrefs.KEY_USE_BLUETOOTH_MIC, enabled);
+        VoiceRuntimeBridge bridge = sVoiceBridge;
+        if (bridge != null) {
+            bridge.writeBluetoothMicOverride(ctx, enabled);
+        }
+        if (ctx != null) {
+            SharedPreferences liqSp = Prefs.get(ctx);
+            if (liqSp != null) {
+                liqSp.edit().putBoolean(Prefs.BT_MIC, !enabled).apply();
+            }
+        }
+    }
+
+    public static boolean isVoiceBeepDisabled(Context ctx) {
+        Boolean cached = sCachedVoiceBeepDisabled;
+        if (cached != null) return cached.booleanValue();
+        VoiceRuntimeBridge bridge = sVoiceBridge;
+        boolean val = bridge != null && bridge.readDisableVoiceBeep(ctx);
+        sCachedVoiceBeepDisabled = Boolean.valueOf(val);
+        return val;
+    }
+
+    public static void setVoiceBeepDisabled(Context ctx, boolean disabled) {
+        sCachedVoiceBeepDisabled = Boolean.valueOf(disabled);
+        VoiceRuntimeBridge bridge = sVoiceBridge;
+        if (bridge != null) {
+            bridge.writeDisableVoiceBeep(ctx, disabled);
+        }
+    }
 
     public static void populateVoicePage(final BramsSettingsActivity act, final LinearLayout host) {
         final AppleHigUi.HigPalette p = act.hig;
         final Context ctx = act;
-        final SharedPreferences liqSp = Prefs.get(ctx);
 
-        AppleHigUi.addSectionHeader(p, host, "Đọc văn bản bằng giọng nói");
-        LinearLayout card = AppleHigUi.createInsetCard(p);
+        syncVoiceRuntimeOnStartup(ctx);
+
+        AppleHigUi.addSectionHeader(p, host, "Chế độ nhập giọng nói & AI Rambler");
+        LinearLayout modeCard = AppleHigUi.createInsetCard(p);
 
         AppleHigUi.addSwitchRow(
-                p, card, AppleHigUi.IOS_RED, AppleHigUi.ICON_MIC,
+                p, modeCard, AppleHigUi.IOS_RED, AppleHigUi.ICON_MIC,
                 "Bật nhập liệu bằng giọng nói",
                 "Hiển thị nút Micro trên thanh gợi ý để chuyển giọng nói thành văn bản",
                 GBramsEnginePrefs.getBool(ctx, GBramsEnginePrefs.KEY_VOICE_INPUT, true),
@@ -1160,6 +1415,34 @@ public final class GBramsToolsUi {
                         GBramsEnginePrefs.putBool(ctx, GBramsEnginePrefs.KEY_VOICE_INPUT, checked);
                     }
                 });
+
+        AppleHigUi.addInsetSeparator(p, modeCard, true);
+        LinearLayout modeBox = new LinearLayout(ctx);
+        modeBox.setOrientation(LinearLayout.VERTICAL);
+        modeBox.setPadding(p.px(16f), p.px(12f), p.px(14f), p.px(12f));
+        modeBox.addView(AppleHigUi.label(ctx, "Chế độ nhận diện giọng nói", 15f, p.label, 0));
+        int initMode = getVoiceDictationMode(ctx);
+        final TextView modeDesc = AppleHigUi.label(
+                ctx, describeVoiceDictationMode(initMode), 12.5f, p.secondaryLabel, 0);
+        modeDesc.setPadding(0, p.px(3f), 0, p.px(9f));
+        modeBox.addView(modeDesc);
+        LinearLayout modeSeg = AppleHigUi.createSegmentedControl(
+                p,
+                VOICE_MODE_LABELS_VI,
+                initMode,
+                new AppleHigUi.SegmentListener() {
+                    @Override
+                    public void onSelect(int index) {
+                        setVoiceDictationMode(ctx, index);
+                        modeDesc.setText(describeVoiceDictationMode(index));
+                    }
+                });
+        modeBox.addView(modeSeg, new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP));
+        modeCard.addView(modeBox, new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP));
+        AppleHigUi.mountInsetCard(p, host, modeCard);
+
+        AppleHigUi.addSectionHeader(p, host, "Nhận diện thông minh & Thiết bị thu");
+        LinearLayout card = AppleHigUi.createInsetCard(p);
 
         AppleHigUi.addSwitchRow(
                 p, card, AppleHigUi.IOS_BLUE, AppleHigUi.ICON_SPARKLE,
@@ -1186,14 +1469,50 @@ public final class GBramsToolsUi {
                 });
 
         AppleHigUi.addSwitchRow(
-                p, card, AppleHigUi.IOS_INDIGO, AppleHigUi.ICON_SPEAKER,
-                "Thu âm qua Micro Bluetooth",
-                "Cho phép dùng micro tai nghe không dây khi đang kết nối",
-                liqSp == null || !liqSp.getBoolean(Prefs.BT_MIC, false),
+                p, card, AppleHigUi.IOS_TEAL, AppleHigUi.ICON_GLOBE,
+                "Tự chuyển ngôn ngữ khi nói",
+                "Tự nhận diện song ngữ Việt – Anh mà không cần đổi bàn phím thủ công",
+                GBramsEnginePrefs.getBool(ctx, GBramsEnginePrefs.KEY_VOICE_AUTO_LANG_SWITCH, true),
                 new AppleHigUi.ToggleListener() {
                     @Override
                     public void onToggle(boolean checked) {
-                        if (liqSp != null) liqSp.edit().putBoolean(Prefs.BT_MIC, !checked).apply();
+                        GBramsEnginePrefs.putBool(ctx, GBramsEnginePrefs.KEY_VOICE_AUTO_LANG_SWITCH, checked);
+                    }
+                });
+
+        AppleHigUi.addSwitchRow(
+                p, card, AppleHigUi.IOS_ORANGE, AppleHigUi.ICON_MAGIC,
+                "Nhập giọng nói liền mạch",
+                "Tự động kích hoạt thu âm ngay khi bàn phím hiện lên",
+                GBramsEnginePrefs.getBool(ctx, GBramsEnginePrefs.KEY_VOICE_DIRECT_DICTATION, false),
+                new AppleHigUi.ToggleListener() {
+                    @Override
+                    public void onToggle(boolean checked) {
+                        GBramsEnginePrefs.putBool(ctx, GBramsEnginePrefs.KEY_VOICE_DIRECT_DICTATION, checked);
+                    }
+                });
+
+        AppleHigUi.addSwitchRow(
+                p, card, AppleHigUi.IOS_PURPLE, AppleHigUi.ICON_SPEAKER,
+                "Tắt tiếng bíp khi bấm Micro",
+                "Im lặng khi bắt đầu và kết thúc thu âm giọng nói",
+                isVoiceBeepDisabled(ctx),
+                new AppleHigUi.ToggleListener() {
+                    @Override
+                    public void onToggle(boolean checked) {
+                        setVoiceBeepDisabled(ctx, checked);
+                    }
+                });
+
+        AppleHigUi.addSwitchRow(
+                p, card, AppleHigUi.IOS_INDIGO, AppleHigUi.ICON_SPEAKER,
+                "Thu âm qua Micro Bluetooth",
+                "Cho phép dùng micro tai nghe không dây khi đang kết nối",
+                isVoiceBluetoothMicEnabled(ctx),
+                new AppleHigUi.ToggleListener() {
+                    @Override
+                    public void onToggle(boolean checked) {
+                        setVoiceBluetoothMicEnabled(ctx, checked);
                     }
                 });
 

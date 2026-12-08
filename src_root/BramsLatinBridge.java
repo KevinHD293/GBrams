@@ -231,9 +231,13 @@ public final class BramsLatinBridge {
             }
         }
         try {
-            if (ime != null && ime.E != null && isTelexActive(ime)) {
+            if (ime != null && ime.E != null) {
                 pdx gc = ime.E.gc(48, 24, 0);
-                if (gc != null && gc.b != null) {
+                boolean editorCleared = (gc == null || gc.b == null || gc.b.length() == 0 || gc.c == 0);
+                if (editorCleared || (reason != null && reason.i != pdk.c)) {
+                    GBramsSmartEngine.onEditorContextReset(ime.C, sLastActiveLang, canLearn(ime));
+                }
+                if (isTelexActive(ime) && gc != null && gc.b != null) {
                     GBramsSmartEngine.armRecomposeOnSelection(gc.b, gc.c, gc.d);
                 } else {
                     GBramsSmartEngine.clearPendingRecompose();

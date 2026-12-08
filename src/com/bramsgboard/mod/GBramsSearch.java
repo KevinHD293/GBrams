@@ -615,9 +615,9 @@ public final class GBramsSearch {
 
         list.add(new SearchItem(
                 "vi_enhanced_telex", AppleHigUi.IOS_TEAL, AppleHigUi.ICON_SPARKLE,
-                "Telex tốc ký phụ âm kép",
-                "Bàn phím › Ngôn ngữ & Kiểu gõ",
-                "telex toc ky phu am kep cc ch gg gi kk kh nn ng pp ph qq qu tt th uu uo",
+                "Telex tốc ký phụ âm kép (cc=ch, kk=kh)",
+                "Bàn phím › Gõ thông minh & Ngôn ngữ",
+                "telex toc ky phu am kep go cc thanh ch kk thanh kh tat phu am kep cc ch gg gi kk kh nn ng pp ph qq qu tt th uu uo",
                 new BoolBinding() {
                     @Override public boolean get(Context c) { return GBramsSmartEngine.isViEnhancedTelex(c); }
                     @Override public void set(Context c, boolean v) { GBramsSmartEngine.setViEnhancedTelex(c, v); }
@@ -904,8 +904,22 @@ public final class GBramsSearch {
                 "voice_typing", AppleHigUi.IOS_RED, AppleHigUi.ICON_MIC,
                 "Nhập liệu bằng giọng nói",
                 "Bàn phím › Công cụ & Tiện ích",
-                "voice typing micro doc van ban giong noi",
+                "voice typing micro doc van ban giong noi rambler ai giong noi nhap giong noi ai micro bluetooth tat tieng bip",
                 null, null, gboardHeaderNav(GBramsEnginePrefs.HEADER_VOICE)));
+
+        list.add(new SearchItem(
+                "voice_rambler", AppleHigUi.IOS_PURPLE, AppleHigUi.ICON_SPARKLE,
+                "Chế độ giọng nói AI Rambler",
+                "Bàn phím › Công cụ & Tiện ích › Nhập liệu bằng giọng nói",
+                "rambler ai rambler jetson ai giong noi nhap giong noi ai ra lenh giong noi",
+                null,
+                new ValueProvider() {
+                    @Override public String currentValue(Context c) {
+                        int m = GBramsToolsUi.getVoiceDictationMode(c);
+                        return GBramsToolsUi.VOICE_MODE_LABELS_VI[m];
+                    }
+                },
+                gboardHeaderNav(GBramsEnginePrefs.HEADER_VOICE)));
 
         list.add(new SearchItem(
                 "emoji_gif", AppleHigUi.IOS_YELLOW, AppleHigUi.ICON_SMILE,

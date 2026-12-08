@@ -181,8 +181,8 @@ public final class TestCleanBrams {
                 + "and all v1.0.1 crash-fix & battery-saving invariants verified!");
 
         // 8. Verify v1.0.2 Apple HIG Design System, Unified 4-Tab Architecture & Zero-Overlap State Sync!
-        if (!"1.2.7".equals(AppleHigUi.GBRAMS_VERSION)) {
-            throw new AssertionError("Expected GBRAMS_VERSION 1.2.7, got " + AppleHigUi.GBRAMS_VERSION);
+        if (!"1.2.8".equals(AppleHigUi.GBRAMS_VERSION)) {
+            throw new AssertionError("Expected GBRAMS_VERSION 1.2.8, got " + AppleHigUi.GBRAMS_VERSION);
         }
         AppleHigUi.HigPalette lightHig = AppleHigUi.HigPalette.forColors(false, 1.0f);
         AppleHigUi.HigPalette darkHig = AppleHigUi.HigPalette.forColors(true, 1.0f);
@@ -759,8 +759,8 @@ public final class TestCleanBrams {
         System.out.println("PASS TestCleanBrams v1.0.4: Brams Bare-Switch Entrance Animation, Android 13-16 SubPage Back Navigation, Vietnamese Function Search, and Verbatim Brams Spacebar Swipe & 2D Hold-Trackpad verified!");
 
         // 20. Verify v1.0.5+ Release — Version 1.0.9, Liquid Anti-Flicker Guards & Large-Font Update Popup Layout:
-        if (!"1.2.7".equals(AppleHigUi.GBRAMS_VERSION)) {
-            throw new AssertionError("Expected AppleHigUi.GBRAMS_VERSION == '1.2.7', got '" + AppleHigUi.GBRAMS_VERSION + "'");
+        if (!"1.2.8".equals(AppleHigUi.GBRAMS_VERSION)) {
+            throw new AssertionError("Expected AppleHigUi.GBRAMS_VERSION == '1.2.8', got '" + AppleHigUi.GBRAMS_VERSION + "'");
         }
 
         // 20a. Liquid anti-flicker guards:
@@ -4782,6 +4782,528 @@ public final class TestCleanBrams {
         if (row1Indent != 0f || row2Indent < 12f || row2Indent > 20f) {
             throw new AssertionError("Gboard preview 9-key row ('a'..'l') indent invalid: row1=" + row1Indent + " row2=" + row2Indent);
         }
-        System.out.println("PASS TestCleanBrams v1.2.7: Stock Gboard Sub-Pixel Keycap RGB Alignment, Pill Radius & 3-Layer LED Glow verified!");
+
+        // =====================================================================
+        // 53. Verify v1.2.8 Double-Consonant Toggle Visibility, Real-Time User-Adaptive Auto-Correction & AI Rambler Voice Input
+        // =====================================================================
+        // 53a. Vietnamese double-consonant shorthand (cc=ch, kk=kh) visibility, language tag detection & search:
+        if (!GBramsLanguageUi.anyVietnameseEnabled(Arrays.asList("en-US", "vi-VN"))
+                || !GBramsLanguageUi.anyVietnameseEnabled(Arrays.asList("vi"))
+                || !GBramsLanguageUi.anyVietnameseEnabled(Arrays.asList("en-US", "vi_VN"))
+                || GBramsLanguageUi.anyVietnameseEnabled(Arrays.asList("en-US", "ja-JP"))) {
+            throw new AssertionError("anyVietnameseEnabled failed across Vietnamese BCP-47/locale variants!");
+        }
+        try {
+            String langUiSrc = new String(java.nio.file.Files.readAllBytes(
+                    new File("src/com/bramsgboard/mod/GBramsLanguageUi.java").toPath()), "UTF-8");
+            int posAddViMethod = langUiSrc.indexOf("host.addView(viMethodWrap");
+            int posAddViRules = langUiSrc.indexOf("host.addView(viRulesWrap");
+            int posCatalogHdr = langUiSrc.indexOf("\"Chọn ngôn ngữ bàn phím\"");
+            if (posAddViMethod < 0 || posAddViRules < 0 || posCatalogHdr < 0
+                    || !(posAddViMethod < posAddViRules && posAddViRules < posCatalogHdr)) {
+                throw new AssertionError("viRulesWrap ('Quy tắc bỏ dấu & Gõ nhanh') MUST be mounted directly below viMethodWrap and ABOVE the 44-language catalog!");
+            }
+            int posDialog = langUiSrc.indexOf("showVietnameseMethodDialog(");
+            int posPopLang = langUiSrc.indexOf("populateLanguagePage(");
+            String dialogBlock = (posDialog >= 0 && posPopLang > posDialog)
+                    ? langUiSrc.substring(posDialog, posPopLang)
+                    : "";
+            if (!dialogBlock.contains("setViEnhancedTelex")) {
+                throw new AssertionError("showVietnameseMethodDialog must include an inline switch for Telex tốc ký phụ âm kép (cc=ch, kk=kh)!");
+            }
+            String typingUiSrc = new String(java.nio.file.Files.readAllBytes(
+                    new File("src/com/bramsgboard/mod/GBramsTypingUi.java").toPath()), "UTF-8");
+            if (!typingUiSrc.contains("setViEnhancedTelex") || !typingUiSrc.contains("cc=ch, kk=kh")) {
+                throw new AssertionError("GBramsTypingUi ('Gõ thông minh & Sửa lỗi') must expose synced switch for Telex tốc ký phụ âm kép (cc=ch, kk=kh)!");
+            }
+        } catch (java.io.IOException ioe) {
+            throw new RuntimeException(ioe);
+        }
+        for (String qEnh : new String[]{"cc thanh ch", "kk thanh kh", "tat phu am kep"}) {
+            java.util.List<GBramsSearch.SearchItem> enhHits = GBramsSearch.search(GBramsSearch.buildCatalog(null), qEnh);
+            boolean foundEnh = false;
+            for (int hi = 0; hi < Math.min(3, enhHits.size()); hi++) {
+                if ("vi_enhanced_telex".equals(enhHits.get(hi).id)) {
+                    foundEnh = true;
+                    break;
+                }
+            }
+            if (!foundEnh) {
+                throw new AssertionError("GBramsSearch failed to surface 'vi_enhanced_telex' in top 3 for query: " + qEnh);
+            }
+        }
+
+        // 53b. Real-time word/clause habit learning + UserHistoryDictionary Spacebar auto-correction + chat context reset:
+        final java.util.Map<String, Integer> adaptiveHistUnigrams = new java.util.HashMap<String, Integer>();
+        final java.util.Map<String, java.util.Map<String, Integer>> adaptiveHistBigrams =
+                new java.util.HashMap<String, java.util.Map<String, Integer>>();
+        final boolean[] sawHistoryUseProximity = new boolean[]{false};
+        final int[] adaptiveEnhFlag = new int[]{-1};
+
+        GBramsSmartEngine.NativeBackend adaptiveMock = new GBramsSmartEngine.NativeBackend() {
+            private final StringBuilder rawBuf = new StringBuilder();
+
+            @Override public boolean ensureLoaded(int[] fb, int[] bl, int bc, String ubp, int[] fw, int[] wl, int wc) { return true; }
+            @Override public void configureVietEngine(int methodId, boolean markAnywhere, boolean modernStyle, boolean spellCheckOn, boolean autoRecover, boolean enhancedTelex, boolean quickPrefix, boolean quickSuffix) {
+                adaptiveEnhFlag[0] = enhancedTelex ? 1 : 0;
+            }
+            @Override public void vietReset() { rawBuf.setLength(0); }
+            @Override public int vietProcess(int cp) {
+                if (cp == 32) return 0;
+                rawBuf.appendCodePoint(cp);
+                String r = rawBuf.toString();
+                if (adaptiveEnhFlag[0] == 1 && ("cc".equals(r) || "kk".equals(r))) return 1;
+                if ("quocos".equals(r) || "quoocs".equals(r)) return 1;
+                if ("huwng".equals(r)) return 1;
+                return 0;
+            }
+            @Override public void vietPass(int cp) { rawBuf.appendCodePoint(cp); }
+            @Override public int vietBackspace() {
+                if (rawBuf.length() == 0) return 0;
+                rawBuf.setLength(rawBuf.length() - 1);
+                return 1;
+            }
+            @Override public String vietGetProcessedString() {
+                String r = rawBuf.toString();
+                if (adaptiveEnhFlag[0] == 1) {
+                    if ("cc".equals(r)) return "ch";
+                    if ("kk".equals(r)) return "kh";
+                }
+                if ("quoocs".equals(r)) return "quốc";
+                if ("huwng".equals(r)) return "hưng";
+                return r;
+            }
+            @Override public boolean vietDidRestoreKeyStrokes() { return false; }
+            @Override public long openViMainDict(String p) { return 101L; }
+            @Override public long openSubDict(String p, long o, long l) { return o == 1146880L ? 201L : 301L; }
+            @Override public long openUpdatableDict(String p, long l) { return 0L; }
+            @Override public long createMemoryHistoryDict(String n, String loc, long now) {
+                return "vi".equals(loc) ? 401L : 501L;
+            }
+            @Override public int getFormatVersion(long d) { return 402; }
+            @Override public boolean isCorrupted(long d) { return false; }
+            @Override public boolean needsGc(long d, boolean m) { return false; }
+            @Override public boolean flushDict(long d, String p, boolean g) { return true; }
+            @Override public void closeDict(long d) {}
+            @Override public long openSession(String l, long d, long s) { return d + 10L; }
+            @Override public void closeSession(long s) {}
+            @Override public long createProximity(String l, int kw, int kh, int gw, int gh, int cw, int ch, int[] gc, int kc, int[] kx, int[] ky, int[] kw2, int[] kh2, int[] kcodes) { return 601L; }
+            @Override public void releaseProximity(long p) {}
+            @Override public int correctKeyTouch(long p, int x, int y, int cp, int[] rc, int rl, long m) { return cp; }
+            @Override public int getProbability(long dictPtr, int[] wordCodes) {
+                String w = GBramsSmartEngine.codePointsToString(wordCodes, wordCodes.length);
+                if (dictPtr == 401L) {
+                    Integer p = adaptiveHistUnigrams.get(w);
+                    return p != null ? p.intValue() : -1;
+                }
+                if (dictPtr == 101L) {
+                    if ("quốc".equals(w) || "hùng".equals(w) || "cam".equals(w) || "cảm".equals(w) || "ơn".equals(w)
+                            || "xin".equals(w) || "chào".equals(w) || "mai".equals(w)) {
+                        return 140;
+                    }
+                    return -1;
+                }
+                if (dictPtr == 201L) {
+                    if ("on".equals(w) || "go".equals(w)) return 145;
+                    return -1;
+                }
+                return -1;
+            }
+            @Override public float calcNormalizedScore(int[] before, int[] after, int score) {
+                return score >= 120 ? 0.28f : 0.02f;
+            }
+            @Override public void querySuggestions(
+                    long dictPtr, long mainDictPtr, long proxPtr, long sessionPtr,
+                    int[] xCoords, int[] yCoords, int[] times, int[] pointerIds,
+                    int[] inputCodes, int inputSize, int[] suggestOptions,
+                    int[][] prevWords, boolean[] isBos,
+                    int[] outCount, int[] outCodePoints, int[] outScores, int[] outSpaceIdx,
+                    int[] outTypes, int[] outAutoCommitConf, int[] outWordsInPrefix,
+                    int[] outLmVsSpatial, float[] inOutLangWeight,
+                    boolean useProximity, int dictSourceType, boolean boostExact,
+                    int[] outFromType, boolean[] outIsApron, long deadlineMs) {
+                String in = GBramsSmartEngine.codePointsToString(inputCodes, inputSize);
+                String prev0 = (prevWords != null && prevWords.length > 0 && prevWords[0] != null)
+                        ? GBramsSmartEngine.codePointsToString(prevWords[0], prevWords[0].length)
+                        : "";
+                int slot = 0;
+                if (dictPtr == 401L) {
+                    if (inputSize > 0 && useProximity) {
+                        sawHistoryUseProximity[0] = true;
+                    }
+                    java.util.Map<String, Integer> bg = adaptiveHistBigrams.get(prev0);
+                    if (bg != null) {
+                        for (java.util.Map.Entry<String, Integer> e : bg.entrySet()) {
+                            String tgt = e.getKey();
+                            if (in.isEmpty() || GBramsSmartEngine.stripVietnameseAccents(tgt).startsWith(GBramsSmartEngine.stripVietnameseAccents(in))) {
+                                int[] cps = GBramsSmartEngine.stringToCodePoints(tgt);
+                                System.arraycopy(cps, 0, outCodePoints, slot * 48, cps.length);
+                                outScores[slot] = e.getValue().intValue();
+                                outWordsInPrefix[slot] = 0;
+                                slot++;
+                            }
+                        }
+                    }
+                    for (java.util.Map.Entry<String, Integer> e : adaptiveHistUnigrams.entrySet()) {
+                        String uw = e.getKey();
+                        if (!in.isEmpty() && GBramsSmartEngine.stripVietnameseAccents(uw).equals(GBramsSmartEngine.stripVietnameseAccents(in))) {
+                            int[] cps = GBramsSmartEngine.stringToCodePoints(uw);
+                            System.arraycopy(cps, 0, outCodePoints, slot * 48, cps.length);
+                            outScores[slot] = e.getValue().intValue();
+                            outWordsInPrefix[slot] = 0;
+                            slot++;
+                        }
+                    }
+                } else if (dictPtr == 101L) {
+                    if ("hung".equals(in)) {
+                        int[] cps = GBramsSmartEngine.stringToCodePoints("hùng");
+                        System.arraycopy(cps, 0, outCodePoints, slot * 48, cps.length);
+                        outScores[slot] = 148;
+                        outWordsInPrefix[slot] = 0;
+                        slot++;
+                    } else if ("on".equals(in) && ("cam".equals(prev0) || "cảm".equals(prev0))) {
+                        int[] cps = GBramsSmartEngine.stringToCodePoints("cảm ơn");
+                        System.arraycopy(cps, 0, outCodePoints, slot * 48, cps.length);
+                        outScores[slot] = 208;
+                        outWordsInPrefix[slot] = 1;
+                        slot++;
+                    }
+                }
+                outCount[0] = slot;
+            }
+            @Override public boolean addUnigram(long historyPtr, int[] wordCodes, int probability, int timestampSec) {
+                if (historyPtr == 401L) {
+                    String w = GBramsSmartEngine.codePointsToString(wordCodes, wordCodes.length);
+                    Integer cur = adaptiveHistUnigrams.get(w);
+                    int next = cur == null ? probability : Math.min(245, Math.max(cur.intValue(), probability) + 18);
+                    adaptiveHistUnigrams.put(w, Integer.valueOf(next));
+                }
+                return true;
+            }
+            public boolean removeUnigram(long historyPtr, int[] wordCodes) {
+                if (historyPtr == 401L) {
+                    adaptiveHistUnigrams.remove(GBramsSmartEngine.codePointsToString(wordCodes, wordCodes.length));
+                }
+                return true;
+            }
+            @Override public int nextHistoryWord(long d, int t, int[] o, boolean[] b) { return 0; }
+            @Override public void getWordProperty(long d, int[] w, boolean b, int[] oc, boolean[] of, int[] op, java.util.ArrayList<int[]> bt, java.util.ArrayList<int[]> ba, java.util.ArrayList<int[]> st, java.util.ArrayList<Integer> sp) {}
+            @Override public boolean addNgrams(long historyPtr, long sessionPtr, long[] mainDictPtrs, int[][] wordSeqCodes, int maxNgram, int timestampSec) {
+                if (historyPtr == 401L && wordSeqCodes != null && wordSeqCodes.length >= 2) {
+                    for (int i = 0; i + 1 < wordSeqCodes.length; i++) {
+                        String prev = GBramsSmartEngine.codePointsToString(wordSeqCodes[i], wordSeqCodes[i].length);
+                        String nxt = GBramsSmartEngine.codePointsToString(wordSeqCodes[i + 1], wordSeqCodes[i + 1].length);
+                        java.util.Map<String, Integer> bg = adaptiveHistBigrams.get(prev);
+                        if (bg == null) {
+                            bg = new java.util.HashMap<String, Integer>();
+                            adaptiveHistBigrams.put(prev, bg);
+                        }
+                        Integer cur = bg.get(nxt);
+                        bg.put(nxt, Integer.valueOf(cur == null ? 185 : Math.min(250, cur.intValue() + 20)));
+                    }
+                }
+                return true;
+            }
+            @Override public long createAutoCorr(long s, int[] x, int[] y, int[] t, int[] pid, int[] rc, int rl, int[] cc, int tm, int vm, int et, int ms, int vs, int qp, int qs, int[] so, int[][] pw, int[] oc, float[] lw) { return 701L; }
+            @Override public boolean startAppendableCorr(long a, long m, long p) { return true; }
+            @Override public void appendCorrInput(long a, long p, long m, int x, int y, int rc) {}
+            @Override public boolean wordExistsInAnyDict(long a, long m, long e, long h, long b, int[] cc, int cl) {
+                String w = GBramsSmartEngine.codePointsToString(cc, cl);
+                if (adaptiveHistUnigrams.containsKey(w)) return true;
+                return "quốc".equals(w) || "cam".equals(w) || "on".equals(w) || "go".equals(w);
+            }
+            @Override public boolean getAppendableCorrResult(long m, long a, int[] cc, int cl, int[] bh, boolean hbh, int[] oc, int[] os, float[] lw, int[] ocnt, int[] osp, boolean ds) {
+                String w = GBramsSmartEngine.codePointsToString(cc, cl);
+                if ("hung".equals(w)) {
+                    int[] cps = GBramsSmartEngine.stringToCodePoints("hùng");
+                    System.arraycopy(cps, 0, oc, 0, cps.length);
+                    os[0] = 148;
+                    ocnt[0] = 1;
+                    return true;
+                }
+                ocnt[0] = 0;
+                return false;
+            }
+            @Override public void destroyAutoCorr(long a) {}
+            @Override public void addUserBlackWord(int[] c, int l) {}
+            @Override public void flushUserBlacklist(String p) {}
+            @Override public void reinitBlacklist(int[] fb, int[] bl, int bc, String p) {}
+        };
+
+        GBramsSmartEngine.installMockReadyEngineForTest(adaptiveMock);
+        try {
+            // Double-consonant toggle ON vs OFF verification:
+            GBramsSmartEngine.setViEnhancedTelex(null, true);
+            if (!GBramsSmartEngine.isViEnhancedTelex(null) || adaptiveEnhFlag[0] != 1) {
+                throw new AssertionError("setViEnhancedTelex(true) did not activate native enhancedTelex!");
+            }
+            GBramsSmartEngine.resetComposingState();
+            GBramsSmartEngine.processComposingKey(GBramsSmartEngine.LANG_VI, 'k', 500, 200, "");
+            GBramsSmartEngine.processComposingKey(GBramsSmartEngine.LANG_VI, 'k', 500, 200, "");
+            if (!"kh".equals(GBramsSmartEngine.getCurrentComposedText())) {
+                throw new AssertionError("Expected 'kk' -> 'kh' when enhancedTelex is ON, got: " + GBramsSmartEngine.getCurrentComposedText());
+            }
+            GBramsSmartEngine.setViEnhancedTelex(null, false);
+            if (GBramsSmartEngine.isViEnhancedTelex(null) || adaptiveEnhFlag[0] != 0) {
+                throw new AssertionError("setViEnhancedTelex(false) did not disable native enhancedTelex!");
+            }
+            GBramsSmartEngine.resetComposingState();
+            GBramsSmartEngine.processComposingKey(GBramsSmartEngine.LANG_VI, 'k', 500, 200, "");
+            GBramsSmartEngine.processComposingKey(GBramsSmartEngine.LANG_VI, 'k', 500, 200, "");
+            if (!"kk".equals(GBramsSmartEngine.getCurrentComposedText())) {
+                throw new AssertionError("Expected 'kk' to stay 'kk' when enhancedTelex is OFF, got: " + GBramsSmartEngine.getCurrentComposedText());
+            }
+
+            // Real-time learning WITHOUT trailing period or closing keyboard:
+            GBramsSmartEngine.setHabitLearningEnabled(null, true);
+            GBramsSmartEngine.setAutoCorrectMode(null, GBramsSmartEngine.MODE_AGGRESSIVE);
+            GBramsSmartEngine.resetComposingState();
+            for (char c : "quoocs".toCharArray()) {
+                GBramsSmartEngine.processComposingKey(GBramsSmartEngine.LANG_VI, c, 300, 200, "");
+            }
+            GBramsSmartEngine.CommitDecision w1 = GBramsSmartEngine.commitActiveComposingOnSeparator(" ", false, "", true);
+            for (char c : "huwng".toCharArray()) {
+                GBramsSmartEngine.processComposingKey(GBramsSmartEngine.LANG_VI, c, 400, 200, "quốc ");
+            }
+            GBramsSmartEngine.CommitDecision w2 = GBramsSmartEngine.commitActiveComposingOnSeparator(" ", false, "quốc ", true);
+            if (!"quốc".equals(w1.committedWord) || !"hưng".equals(w2.committedWord)) {
+                throw new AssertionError("Failed composing 'quốc hưng'!");
+            }
+            if (!adaptiveHistUnigrams.containsKey("hưng")
+                    || adaptiveHistBigrams.get("quốc") == null
+                    || !adaptiveHistBigrams.get("quốc").containsKey("hưng")) {
+                throw new AssertionError("Real-time habit learning MUST record unigrams & bigrams on Spacebar immediately without waiting for '.' or closing keyboard!");
+            }
+
+            // Now type "quốc " + unaccented "hung" -> personal learned bigram "quốc -> hưng" MUST beat static main_vi "hùng"!
+            for (char c : "hung".toCharArray()) {
+                GBramsSmartEngine.processComposingKey(GBramsSmartEngine.LANG_VI, c, 400, 200, "quốc ");
+            }
+            java.util.List<GBramsSmartEngine.CandidateItem> hungCands = GBramsSmartEngine.queryCandidates(
+                    GBramsSmartEngine.LANG_VI, GBramsSmartEngine.getCurrentComposedText(), GBramsSmartEngine.getCurrentRawText(), "quốc ", 6);
+            if (!sawHistoryUseProximity[0]) {
+                throw new AssertionError("queryCandidates must query UserHistoryDictionary with useProximity=true so typos/unaccented input match learned habits!");
+            }
+            GBramsSmartEngine.CommitDecision adaptiveCorr =
+                    GBramsSmartEngine.commitActiveComposingOnSeparator(" ", false, "quốc ", true);
+            if (!"hưng".equals(adaptiveCorr.committedWord) || !adaptiveCorr.wasAutoCorrected) {
+                throw new AssertionError("Adaptive Spacebar auto-correction should prefer user's learned 'hưng' over generic 'hùng', got: "
+                        + adaptiveCorr.committedWord + " (auto=" + adaptiveCorr.wasAutoCorrected + ")");
+            }
+
+            // Chat Send / Editor clear isolation: message 1 ends with "xin chào ", Send clears editor, message 2 starts with "mai "
+            GBramsSmartEngine.onEditorContextReset(null, GBramsSmartEngine.LANG_VI, true);
+            for (char c : "xin".toCharArray()) {
+                GBramsSmartEngine.processComposingKey(GBramsSmartEngine.LANG_VI, c, 300, 200, "");
+            }
+            GBramsSmartEngine.commitActiveComposingOnSeparator(" ", false, "", true);
+            for (char c : "chào".toCharArray()) {
+                GBramsSmartEngine.processComposingKey(GBramsSmartEngine.LANG_VI, c, 300, 200, "xin ");
+            }
+            GBramsSmartEngine.commitActiveComposingOnSeparator(" ", false, "xin ", true);
+            // Simulate Telegram/Messenger Send clearing editor without closing keyboard:
+            GBramsSmartEngine.onEditorContextReset(null, GBramsSmartEngine.LANG_VI, true);
+            for (char c : "mai".toCharArray()) {
+                GBramsSmartEngine.processComposingKey(GBramsSmartEngine.LANG_VI, c, 300, 200, "");
+            }
+            GBramsSmartEngine.commitActiveComposingOnSeparator(" ", false, "", true);
+            if (adaptiveHistBigrams.get("chào") != null && adaptiveHistBigrams.get("chào").containsKey("mai")) {
+                throw new AssertionError("onEditorContextReset failed: leaked false cross-message bigram 'chào -> mai' across cleared chat editor!");
+            }
+            if (adaptiveHistBigrams.get("\u000f") == null || !adaptiveHistBigrams.get("\u000f").containsKey("mai")) {
+                throw new AssertionError("onEditorContextReset should start new chat message cleanly from BOS ('\\u000f -> mai')!");
+            }
+
+            // Contextual 2-word Vietnamese ASCII phrase upgrade ("cam " + "on" -> "cảm ơn", even when "on" is in additional_en!)
+            GBramsSmartEngine.onEditorContextReset(null, GBramsSmartEngine.LANG_VI, true);
+            for (char c : "cam".toCharArray()) {
+                GBramsSmartEngine.processComposingKey(GBramsSmartEngine.LANG_VI, c, 300, 200, "");
+            }
+            GBramsSmartEngine.commitActiveComposingOnSeparator(" ", false, "", true);
+            for (char c : "on".toCharArray()) {
+                GBramsSmartEngine.processComposingKey(GBramsSmartEngine.LANG_VI, c, 300, 200, "cam ");
+            }
+            GBramsSmartEngine.CommitDecision camOnDec =
+                    GBramsSmartEngine.commitActiveComposingOnSeparator(" ", false, "cam ", true);
+            if (!"cảm ơn".equals(camOnDec.committedWord) || camOnDec.replaceBeforeChars != 4 || !camOnDec.wasAutoCorrected) {
+                throw new AssertionError("Expected unaccented 'cam ' + 'on' to upgrade contextually to 'cảm ơn' (replaceBefore=4), got: "
+                        + camOnDec.committedWord + " replace=" + camOnDec.replaceBeforeChars);
+            }
+            if (adaptiveHistBigrams.get("cảm") == null || !adaptiveHistBigrams.get("cảm").containsKey("ơn")) {
+                throw new AssertionError("Compound phrase upgrade must revise sliding clause history to learn 'cảm -> ơn'!");
+            }
+
+            // Genuine English 2-word phrase ("go " + "on") with no Vietnamese compound match MUST stay untouched!
+            GBramsSmartEngine.onEditorContextReset(null, GBramsSmartEngine.LANG_VI, true);
+            for (char c : "go".toCharArray()) {
+                GBramsSmartEngine.processComposingKey(GBramsSmartEngine.LANG_VI, c, 300, 200, "");
+            }
+            GBramsSmartEngine.commitActiveComposingOnSeparator(" ", false, "", true);
+            for (char c : "on".toCharArray()) {
+                GBramsSmartEngine.processComposingKey(GBramsSmartEngine.LANG_VI, c, 300, 200, "go ");
+            }
+            GBramsSmartEngine.CommitDecision goOnDec =
+                    GBramsSmartEngine.commitActiveComposingOnSeparator(" ", false, "go ", true);
+            if (!"on".equals(goOnDec.committedWord) || goOnDec.replaceBeforeChars != 0 || goOnDec.wasAutoCorrected) {
+                throw new AssertionError("English phrase 'go on' must NOT be falsely rewritten, got: "
+                        + goOnDec.committedWord + " replace=" + goOnDec.replaceBeforeChars);
+            }
+        } finally {
+            GBramsSmartEngine.resetBackendForTest();
+        }
+
+        // 53c. Voice Input AI Rambler restoration, mode switching, Bluetooth Mic & Voice Beep sync:
+        if (GBramsToolsUi.VOICE_MODE_STANDARD != 0
+                || GBramsToolsUi.VOICE_MODE_ADVANCED != 1
+                || GBramsToolsUi.VOICE_MODE_RAMBLER != 2
+                || GBramsToolsUi.VOICE_MODE_LABELS_VI.length != 3
+                || !"AI Rambler".equals(GBramsToolsUi.VOICE_MODE_LABELS_VI[2])) {
+            throw new AssertionError("Voice dictation mode constants/labels mismatch!");
+        }
+        final java.util.Map<String, Boolean> mockGboardBools = new java.util.HashMap<String, Boolean>();
+        final Boolean[] lastRamblerRuntime = new Boolean[]{null};
+        final int[] voiceSnapshotInvalidations = new int[]{0};
+
+        GBramsEnginePrefs.Backend prevEngineBackend = GBramsEnginePrefs.getBackendForTest();
+        GBramsToolsUi.VoiceRuntimeBridge prevVoiceBridge = GBramsToolsUi.getVoiceRuntimeBridgeForTest();
+        try {
+            GBramsEnginePrefs.setBackendForTest(new GBramsEnginePrefs.Backend() {
+                @Override public boolean getBoolean(android.content.Context c, String k, boolean d) {
+                    Boolean v = mockGboardBools.get(k);
+                    return v != null ? v.booleanValue() : d;
+                }
+                @Override public void putBoolean(android.content.Context c, String k, boolean v) {
+                    mockGboardBools.put(k, Boolean.valueOf(v));
+                }
+                @Override public int getStringInt(android.content.Context c, String k, int d) { return d; }
+                @Override public void putStringInt(android.content.Context c, String k, int v) {}
+                @Override public String getString(android.content.Context c, String k, String d) { return d; }
+                @Override public void putString(android.content.Context c, String k, String v) {}
+                @Override public void remove(android.content.Context c, String k) { mockGboardBools.remove(k); }
+                @Override public void requestResetInputView() {}
+                @Override public android.view.inputmethod.InputConnection getActiveInputConnection(android.inputmethodservice.InputMethodService i) { return null; }
+                @Override public android.view.inputmethod.EditorInfo getActiveEditorInfo(android.inputmethodservice.InputMethodService i) { return null; }
+                @Override public Object extractSoftKeyDef(android.view.View v) { return null; }
+                @Override public int extractPrimaryIconResId(Object s, int p) { return 0; }
+                @Override public int extractFirstPressKeycode(Object s) { return 0; }
+                @Override public String extractFirstPressPayload(Object s) { return null; }
+                @Override public java.util.List<String[]> getEnabledGboardLanguages(android.content.Context c) { return java.util.Collections.emptyList(); }
+                @Override public String getCurrentGboardLanguageTag(android.content.Context c) { return "vi-VN"; }
+                @Override public void syncGboardEnabledLanguages(android.content.Context c, java.util.List<String> l, String a) {}
+                @Override public boolean stepGboardLanguage(android.content.Context c, boolean n) { return false; }
+            });
+            final java.util.Map<String, Object> mockPatchesStore = new java.util.HashMap<String, Object>();
+            GBramsToolsUi.setVoiceRuntimeBridgeForTest(new GBramsToolsUi.VoiceRuntimeBridge() {
+                @Override public void updateOfficialRamblerSelection(boolean enabled) {
+                    lastRamblerRuntime[0] = Boolean.valueOf(enabled);
+                }
+                @Override public void writePatchesVoiceConfig(android.content.Context ctx, boolean advEnabled, String backend) {
+                    mockPatchesStore.put("pref_advanced_voice_typing_enabled", Boolean.valueOf(advEnabled));
+                    mockPatchesStore.put("pref_advanced_voice_backend", backend);
+                    voiceSnapshotInvalidations[0]++;
+                }
+                @Override public boolean readPatchesVoiceEnabled(android.content.Context ctx) {
+                    Object v = mockPatchesStore.get("pref_advanced_voice_typing_enabled");
+                    return v instanceof Boolean ? ((Boolean) v).booleanValue() : true;
+                }
+                @Override public boolean readDisableVoiceBeep(android.content.Context ctx) {
+                    Object v = mockPatchesStore.get("pref_advanced_voice_disable_voice_beep");
+                    return v instanceof Boolean && ((Boolean) v).booleanValue();
+                }
+                @Override public void writeDisableVoiceBeep(android.content.Context ctx, boolean disable) {
+                    mockPatchesStore.put("pref_advanced_voice_disable_voice_beep", Boolean.valueOf(disable));
+                    voiceSnapshotInvalidations[0]++;
+                }
+                @Override public boolean readBluetoothMicOverride(android.content.Context ctx) {
+                    Object v = mockPatchesStore.get("pref_use_bluetooth_microphone_override_enabled");
+                    return v instanceof Boolean && ((Boolean) v).booleanValue();
+                }
+                @Override public void writeBluetoothMicOverride(android.content.Context ctx, boolean enabled) {
+                    mockPatchesStore.put("pref_use_bluetooth_microphone_override_enabled", Boolean.valueOf(enabled));
+                }
+                @Override public void ensureAiVoiceCommandsEnabled(android.content.Context ctx) {
+                    mockPatchesStore.put("pref_ai_writing_tools_enabled", Boolean.TRUE);
+                }
+            });
+
+            // Default startup sync must activate AI Rambler when unset!
+            GBramsToolsUi.resetVoiceTestState();
+            GBramsToolsUi.syncVoiceRuntimeOnStartup(null);
+            if (GBramsToolsUi.getVoiceDictationMode(null) != GBramsToolsUi.VOICE_MODE_RAMBLER
+                    || !Boolean.TRUE.equals(mockGboardBools.get(GBramsEnginePrefs.KEY_ENABLE_JETSON))
+                    || !Boolean.TRUE.equals(lastRamblerRuntime[0])
+                    || !"rambler".equals(mockPatchesStore.get("pref_advanced_voice_backend"))
+                    || !Boolean.TRUE.equals(mockPatchesStore.get("pref_ai_writing_tools_enabled"))) {
+                throw new AssertionError("Startup voice sync failed to activate AI Rambler by default!");
+            }
+
+            // Switch to Nâng cao (1) -> disables Jetson/Rambler, keeps enhanced voice typing enabled:
+            GBramsToolsUi.setVoiceDictationMode(null, GBramsToolsUi.VOICE_MODE_ADVANCED);
+            if (GBramsToolsUi.getVoiceDictationMode(null) != GBramsToolsUi.VOICE_MODE_ADVANCED
+                    || !Boolean.FALSE.equals(mockGboardBools.get(GBramsEnginePrefs.KEY_ENABLE_JETSON))
+                    || !Boolean.FALSE.equals(lastRamblerRuntime[0])
+                    || !Boolean.TRUE.equals(mockGboardBools.get(GBramsEnginePrefs.KEY_ENHANCED_VOICE_TYPING))
+                    || !"advanced".equals(mockPatchesStore.get("pref_advanced_voice_backend"))
+                    || !Boolean.TRUE.equals(mockPatchesStore.get("pref_advanced_voice_typing_enabled"))) {
+                throw new AssertionError("Switching to VOICE_MODE_ADVANCED failed to update Jetson/AdvancedVoice flags!");
+            }
+
+            // Switch to Tiêu chuẩn (0) -> disables both Jetson and Advanced Voice:
+            GBramsToolsUi.setVoiceDictationMode(null, GBramsToolsUi.VOICE_MODE_STANDARD);
+            if (GBramsToolsUi.getVoiceDictationMode(null) != GBramsToolsUi.VOICE_MODE_STANDARD
+                    || !Boolean.FALSE.equals(mockGboardBools.get(GBramsEnginePrefs.KEY_ENABLE_JETSON))
+                    || !Boolean.FALSE.equals(mockGboardBools.get(GBramsEnginePrefs.KEY_ENHANCED_VOICE_TYPING))
+                    || !Boolean.FALSE.equals(mockPatchesStore.get("pref_advanced_voice_typing_enabled"))) {
+                throw new AssertionError("Switching to VOICE_MODE_STANDARD failed to disable AdvancedVoice & Jetson!");
+            }
+
+            // Switch back to AI Rambler (2):
+            GBramsToolsUi.setVoiceDictationMode(null, GBramsToolsUi.VOICE_MODE_RAMBLER);
+            if (!Boolean.TRUE.equals(mockGboardBools.get(GBramsEnginePrefs.KEY_ENABLE_JETSON))
+                    || !Boolean.TRUE.equals(lastRamblerRuntime[0])
+                    || !"rambler".equals(mockPatchesStore.get("pref_advanced_voice_backend"))) {
+                throw new AssertionError("Switching back to VOICE_MODE_RAMBLER failed!");
+            }
+
+            // Bluetooth Mic & Disable Voice Beep sync:
+            GBramsToolsUi.setVoiceBluetoothMicEnabled(null, true);
+            if (!GBramsToolsUi.isVoiceBluetoothMicEnabled(null)
+                    || !Boolean.TRUE.equals(mockGboardBools.get(GBramsEnginePrefs.KEY_USE_BLUETOOTH_MIC))
+                    || !Boolean.TRUE.equals(mockPatchesStore.get("pref_use_bluetooth_microphone_override_enabled"))) {
+                throw new AssertionError("setVoiceBluetoothMicEnabled(true) failed to sync both Gboard & extension Bluetooth Mic prefs!");
+            }
+            GBramsToolsUi.setVoiceBluetoothMicEnabled(null, false);
+            if (GBramsToolsUi.isVoiceBluetoothMicEnabled(null)
+                    || !Boolean.FALSE.equals(mockGboardBools.get(GBramsEnginePrefs.KEY_USE_BLUETOOTH_MIC))
+                    || !Boolean.FALSE.equals(mockPatchesStore.get("pref_use_bluetooth_microphone_override_enabled"))) {
+                throw new AssertionError("setVoiceBluetoothMicEnabled(false) failed!");
+            }
+            int prevInval = voiceSnapshotInvalidations[0];
+            GBramsToolsUi.setVoiceBeepDisabled(null, true);
+            if (!GBramsToolsUi.isVoiceBeepDisabled(null) || voiceSnapshotInvalidations[0] <= prevInval) {
+                throw new AssertionError("setVoiceBeepDisabled(true) must persist pref and invalidate runtime snapshot!");
+            }
+        } finally {
+            GBramsEnginePrefs.setBackendForTest(prevEngineBackend);
+            GBramsToolsUi.setVoiceRuntimeBridgeForTest(prevVoiceBridge);
+            GBramsToolsUi.resetVoiceTestState();
+        }
+
+        for (String qVoice : new String[]{"rambler", "ai giong noi", "micro bluetooth"}) {
+            java.util.List<GBramsSearch.SearchItem> vHits = GBramsSearch.search(GBramsSearch.buildCatalog(null), qVoice);
+            boolean foundVoice = false;
+            for (int hi = 0; hi < Math.min(3, vHits.size()); hi++) {
+                String id = vHits.get(hi).id;
+                if ("voice_typing".equals(id) || "voice_rambler".equals(id)) {
+                    foundVoice = true;
+                    break;
+                }
+            }
+            if (!foundVoice) {
+                throw new AssertionError("GBramsSearch failed to surface voice/AI Rambler item in top 3 for query: " + qVoice);
+            }
+        }
+
+        System.out.println("PASS TestCleanBrams v1.2.8: Double-Consonant Toggle, Real-Time User-Adaptive Auto-Correction & AI Rambler Voice Input verified!");
     }
 }

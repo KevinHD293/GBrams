@@ -60,6 +60,16 @@ public final class GBramsLanguageUi {
         return "Chuẩn phổ thông: aa → â, aw → ă, ee → ê, oo → ô, ow → ơ, uw/w → ư, dd → đ, s/f/r/x/j/z";
     }
 
+    public static boolean anyVietnameseEnabled(List<String> enabled) {
+        if (enabled == null) return false;
+        for (int i = 0; i < enabled.size(); i++) {
+            if (shouldOfferViMethodPicker(enabled.get(i))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static String subtitleForLangTag(Context ctx, String tag) {
         if (shouldOfferViMethodPicker(tag)) {
             return "Kiểu gõ: " + GBramsSmartEngine.getViInputMethodLabel(ctx) + " · Chạm để đổi kiểu gõ";
@@ -162,6 +172,56 @@ public final class GBramsLanguageUi {
             card.addView(optRow, rlp);
         }
 
+        LinearLayout enhRow = new LinearLayout(act);
+        enhRow.setOrientation(LinearLayout.HORIZONTAL);
+        enhRow.setGravity(Gravity.CENTER_VERTICAL);
+        enhRow.setPadding(p.px(12f), p.px(10f), p.px(10f), p.px(10f));
+        GradientDrawable enhBg = new GradientDrawable();
+        enhBg.setCornerRadius(p.dp * 12f);
+        enhBg.setColor(p.dark ? 0xFF28282D : 0xFFF2F2F7);
+        enhRow.setBackground(enhBg);
+
+        LinearLayout enhCol = new LinearLayout(act);
+        enhCol.setOrientation(LinearLayout.VERTICAL);
+        enhCol.addView(AppleHigUi.label(
+                act, "Telex tốc ký phụ âm kép (cc=ch, kk=kh)", 14.5f, p.label, 0));
+        TextView enhSub = AppleHigUi.label(
+                act, "Gõ cc=ch, gg=gi, kk=kh, nn=ng, pp=ph, qq=qu, tt=th, uu=ươ",
+                11.8f, p.secondaryLabel, 0);
+        enhSub.setPadding(0, p.px(2f), p.px(6f), 0);
+        enhCol.addView(enhSub);
+        enhRow.addView(enhCol, new LinearLayout.LayoutParams(0, AppleHigUi.WRAP, 1f));
+
+        final AppleHigUi.HigSwitchView dlgEnhSw = new AppleHigUi.HigSwitchView(
+                p, GBramsSmartEngine.isViEnhancedTelex(act));
+        dlgEnhSw.setClickable(true);
+        dlgEnhSw.setListener(new AppleHigUi.ToggleListener() {
+            @Override
+            public void onToggle(boolean checked) {
+                GBramsSmartEngine.setViEnhancedTelex(act, checked);
+                if (onSelectedCallback != null) onSelectedCallback.run();
+                GBramsTypingUi.onActivityResume();
+            }
+        });
+        dlgEnhSw.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                dlgEnhSw.toggleFromUser();
+            }
+        });
+        LinearLayout.LayoutParams dlgSwLp = new LinearLayout.LayoutParams(p.px(51f), p.px(31f));
+        dlgSwLp.leftMargin = p.px(8f);
+        enhRow.addView(dlgEnhSw, dlgSwLp);
+        enhRow.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                dlgEnhSw.toggleFromUser();
+            }
+        });
+        LinearLayout.LayoutParams enhLp = new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP);
+        enhLp.topMargin = p.px(10f);
+        card.addView(enhRow, enhLp);
+
         TextView closeBtn = AppleHigUi.label(act, "Đóng", 15f, p.blue, 1);
         closeBtn.setGravity(Gravity.CENTER);
         closeBtn.setPadding(p.px(12f), p.px(12f), p.px(12f), p.px(4f));
@@ -214,7 +274,89 @@ public final class GBramsLanguageUi {
         AppleHigUi.mountInsetCard(p, viMethodWrap, methodCard);
         host.addView(viMethodWrap, new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP));
 
-        // 3. CHỌN NGÔN NGỮ BÀN PHÍM (Tìm nhanh + Bật/tắt 1 hoặc nhiều ngôn ngữ)
+        // 3. QUY TẮC BỎ DẤU & TỐC KÝ TIẾNG VIỆT — placed directly below Kiểu gõ Tiếng Việt so it is never buried under 44 languages!
+        final LinearLayout viRulesWrap = new LinearLayout(ctx);
+        viRulesWrap.setOrientation(LinearLayout.VERTICAL);
+        AppleHigUi.addSectionHeader(p, viRulesWrap, "Quy tắc bỏ dấu & Gõ nhanh");
+        LinearLayout rulesCard = AppleHigUi.createInsetCard(p);
+
+        AppleHigUi.addSwitchRow(
+                p, rulesCard, AppleHigUi.IOS_BLUE, AppleHigUi.ICON_KEYBOARD,
+                "Bỏ dấu tự do",
+                "Cho phép đặt dấu thanh ở bất kỳ vị trí nào trong âm tiết",
+                GBramsSmartEngine.isViMarkAnywhere(ctx),
+                new AppleHigUi.ToggleListener() {
+                    @Override
+                    public void onToggle(boolean checked) {
+                        GBramsSmartEngine.setViMarkAnywhere(ctx, checked);
+                    }
+                });
+
+        AppleHigUi.addSwitchRow(
+                p, rulesCard, AppleHigUi.IOS_INDIGO, AppleHigUi.ICON_FONT,
+                "Đặt dấu kiểu mới (oà, uý)",
+                "Dùng hoà, thuý thay cho quy tắc cũ hòa, thúy",
+                GBramsSmartEngine.isViModernStyle(ctx),
+                new AppleHigUi.ToggleListener() {
+                    @Override
+                    public void onToggle(boolean checked) {
+                        GBramsSmartEngine.setViModernStyle(ctx, checked);
+                    }
+                });
+
+        AppleHigUi.addSwitchRow(
+                p, rulesCard, AppleHigUi.IOS_GREEN, AppleHigUi.ICON_MAGIC,
+                "Tự khôi phục phím từ nước ngoài",
+                "Tự trả lại chuỗi phím gốc khi từ không hợp âm tiết Tiếng Việt",
+                GBramsSmartEngine.isViAutoRecover(ctx),
+                new AppleHigUi.ToggleListener() {
+                    @Override
+                    public void onToggle(boolean checked) {
+                        GBramsSmartEngine.setViAutoRecover(ctx, checked);
+                    }
+                });
+
+        final AppleHigUi.HigSwitchView viEnhancedSw = AppleHigUi.addSwitchRow(
+                p, rulesCard, AppleHigUi.IOS_TEAL, AppleHigUi.ICON_SPARKLE,
+                "Telex tốc ký phụ âm kép (cc=ch, kk=kh)",
+                "Cho phép gõ cc=ch, gg=gi, kk=kh, nn=ng, pp=ph, qq=qu, tt=th, uu=ươ",
+                GBramsSmartEngine.isViEnhancedTelex(ctx),
+                new AppleHigUi.ToggleListener() {
+                    @Override
+                    public void onToggle(boolean checked) {
+                        GBramsSmartEngine.setViEnhancedTelex(ctx, checked);
+                        GBramsTypingUi.onActivityResume();
+                    }
+                });
+
+        AppleHigUi.addSwitchRow(
+                p, rulesCard, AppleHigUi.IOS_ORANGE, AppleHigUi.ICON_HAND_TAP,
+                "Gõ nhanh phụ âm đầu",
+                "Gõ f, j, w thay cho ph, gi, qu (ví dụ: wá → quá)",
+                GBramsSmartEngine.isViQuickPrefix(ctx),
+                new AppleHigUi.ToggleListener() {
+                    @Override
+                    public void onToggle(boolean checked) {
+                        GBramsSmartEngine.setViQuickPrefix(ctx, checked);
+                    }
+                });
+
+        AppleHigUi.addSwitchRow(
+                p, rulesCard, AppleHigUi.IOS_PURPLE, AppleHigUi.ICON_HAND_TAP,
+                "Gõ nhanh phụ âm cuối",
+                "Gõ g, h, k thay cho ng, nh, ch (ví dụ: ảh → ảnh)",
+                GBramsSmartEngine.isViQuickSuffix(ctx),
+                new AppleHigUi.ToggleListener() {
+                    @Override
+                    public void onToggle(boolean checked) {
+                        GBramsSmartEngine.setViQuickSuffix(ctx, checked);
+                    }
+                });
+
+        AppleHigUi.mountInsetCard(p, viRulesWrap, rulesCard);
+        host.addView(viRulesWrap, new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP));
+
+        // 4. CHỌN NGÔN NGỮ BÀN PHÍM (Tìm nhanh + Bật/tắt 1 hoặc nhiều ngôn ngữ)
         AppleHigUi.addSectionHeader(p, host, "Chọn ngôn ngữ bàn phím");
         LinearLayout catalogCard = AppleHigUi.createInsetCard(p);
 
@@ -379,94 +521,16 @@ public final class GBramsLanguageUi {
             }
         });
 
-        // 4. QUY TẮC BỎ DẤU & TỐC KÝ TIẾNG VIỆT
-        final LinearLayout viRulesWrap = new LinearLayout(ctx);
-        viRulesWrap.setOrientation(LinearLayout.VERTICAL);
-        AppleHigUi.addSectionHeader(p, viRulesWrap, "Quy tắc bỏ dấu & Gõ nhanh");
-        LinearLayout rulesCard = AppleHigUi.createInsetCard(p);
-
-        AppleHigUi.addSwitchRow(
-                p, rulesCard, AppleHigUi.IOS_BLUE, AppleHigUi.ICON_KEYBOARD,
-                "Bỏ dấu tự do",
-                "Cho phép đặt dấu thanh ở bất kỳ vị trí nào trong âm tiết",
-                GBramsSmartEngine.isViMarkAnywhere(ctx),
-                new AppleHigUi.ToggleListener() {
-                    @Override
-                    public void onToggle(boolean checked) {
-                        GBramsSmartEngine.setViMarkAnywhere(ctx, checked);
-                    }
-                });
-
-        AppleHigUi.addSwitchRow(
-                p, rulesCard, AppleHigUi.IOS_INDIGO, AppleHigUi.ICON_FONT,
-                "Đặt dấu kiểu mới (oà, uý)",
-                "Dùng hoà, thuý thay cho quy tắc cũ hòa, thúy",
-                GBramsSmartEngine.isViModernStyle(ctx),
-                new AppleHigUi.ToggleListener() {
-                    @Override
-                    public void onToggle(boolean checked) {
-                        GBramsSmartEngine.setViModernStyle(ctx, checked);
-                    }
-                });
-
-        AppleHigUi.addSwitchRow(
-                p, rulesCard, AppleHigUi.IOS_GREEN, AppleHigUi.ICON_MAGIC,
-                "Tự khôi phục phím từ nước ngoài",
-                "Tự trả lại chuỗi phím gốc khi từ không hợp âm tiết Tiếng Việt",
-                GBramsSmartEngine.isViAutoRecover(ctx),
-                new AppleHigUi.ToggleListener() {
-                    @Override
-                    public void onToggle(boolean checked) {
-                        GBramsSmartEngine.setViAutoRecover(ctx, checked);
-                    }
-                });
-
-        AppleHigUi.addSwitchRow(
-                p, rulesCard, AppleHigUi.IOS_TEAL, AppleHigUi.ICON_SPARKLE,
-                "Telex tốc ký phụ âm kép",
-                "Cho phép gõ cc=ch, gg=gi, kk=kh, nn=ng, pp=ph, qq=qu, tt=th, uu=ươ",
-                GBramsSmartEngine.isViEnhancedTelex(ctx),
-                new AppleHigUi.ToggleListener() {
-                    @Override
-                    public void onToggle(boolean checked) {
-                        GBramsSmartEngine.setViEnhancedTelex(ctx, checked);
-                    }
-                });
-
-        AppleHigUi.addSwitchRow(
-                p, rulesCard, AppleHigUi.IOS_ORANGE, AppleHigUi.ICON_HAND_TAP,
-                "Gõ nhanh phụ âm đầu",
-                "Gõ f, j, w thay cho ph, gi, qu (ví dụ: wá → quá)",
-                GBramsSmartEngine.isViQuickPrefix(ctx),
-                new AppleHigUi.ToggleListener() {
-                    @Override
-                    public void onToggle(boolean checked) {
-                        GBramsSmartEngine.setViQuickPrefix(ctx, checked);
-                    }
-                });
-
-        AppleHigUi.addSwitchRow(
-                p, rulesCard, AppleHigUi.IOS_PURPLE, AppleHigUi.ICON_HAND_TAP,
-                "Gõ nhanh phụ âm cuối",
-                "Gõ g, h, k thay cho ng, nh, ch (ví dụ: ảh → ảnh)",
-                GBramsSmartEngine.isViQuickSuffix(ctx),
-                new AppleHigUi.ToggleListener() {
-                    @Override
-                    public void onToggle(boolean checked) {
-                        GBramsSmartEngine.setViQuickSuffix(ctx, checked);
-                    }
-                });
-
-        AppleHigUi.mountInsetCard(p, viRulesWrap, rulesCard);
-        host.addView(viRulesWrap, new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP));
-
         rebuildAllRef[0] = new Runnable() {
             @Override
             public void run() {
                 List<String> enabled = GBramsSmartEngine.syncFromGboardSubtypesIfAdded(ctx);
                 String activeTag = GBramsSmartEngine.getActiveLanguageTag(ctx);
-                boolean hasVi = enabled.contains("vi-VN");
+                boolean hasVi = anyVietnameseEnabled(enabled);
                 String viMethodLabel = GBramsSmartEngine.getViInputMethodLabel(ctx);
+                if (viEnhancedSw != null) {
+                    viEnhancedSw.setChecked(GBramsSmartEngine.isViEnhancedTelex(ctx), false);
+                }
 
                 suppressSwitchCallbacks[0] = true;
                 for (int i = 0; i < catCount; i++) {

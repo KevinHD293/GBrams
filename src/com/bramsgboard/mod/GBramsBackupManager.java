@@ -61,7 +61,15 @@ public final class GBramsBackupManager {
         GBramsEnginePrefs.KEY_SHOW_LAUNCHER_ICON,
         GBramsEnginePrefs.KEY_SYSTEM_FONT,
         GBramsEnginePrefs.KEY_KEY_BORDER,
-        GBramsEnginePrefs.KEY_GBOARD_SOUND
+        GBramsEnginePrefs.KEY_GBOARD_SOUND,
+        GBramsEnginePrefs.KEY_VOICE_INPUT,
+        GBramsEnginePrefs.KEY_ONDEVICE_VOICE,
+        GBramsEnginePrefs.KEY_VOICE_AUTO_PUNCT,
+        GBramsEnginePrefs.KEY_ENABLE_JETSON,
+        GBramsEnginePrefs.KEY_ENHANCED_VOICE_TYPING,
+        GBramsEnginePrefs.KEY_VOICE_AUTO_LANG_SWITCH,
+        GBramsEnginePrefs.KEY_VOICE_DIRECT_DICTATION,
+        GBramsEnginePrefs.KEY_USE_BLUETOOTH_MIC
     };
 
     private static final boolean[] ENGINE_BOOL_DEFAULTS = {
@@ -85,7 +93,15 @@ public final class GBramsBackupManager {
         true,  // KEY_SHOW_LAUNCHER_ICON
         false, // KEY_SYSTEM_FONT
         true,  // KEY_KEY_BORDER
-        true   // KEY_GBOARD_SOUND
+        true,  // KEY_GBOARD_SOUND
+        true,  // KEY_VOICE_INPUT
+        true,  // KEY_ONDEVICE_VOICE
+        true,  // KEY_VOICE_AUTO_PUNCT
+        true,  // KEY_ENABLE_JETSON
+        true,  // KEY_ENHANCED_VOICE_TYPING
+        true,  // KEY_VOICE_AUTO_LANG_SWITCH
+        false, // KEY_VOICE_DIRECT_DICTATION
+        false  // KEY_USE_BLUETOOTH_MIC
     };
 
     public static final class ParsedBackup {

@@ -295,6 +295,18 @@ public final class GBramsTypingUi {
                     }
                 });
 
+        final AppleHigUi.HigSwitchView viEnhTypingSw = AppleHigUi.addSwitchRow(
+                p, smartCard, AppleHigUi.IOS_TEAL, AppleHigUi.ICON_SPARKLE,
+                "Telex tốc ký phụ âm kép (cc=ch, kk=kh)",
+                "Cho phép gõ cc=ch, gg=gi, kk=kh, nn=ng, pp=ph, qq=qu, tt=th, uu=ươ",
+                GBramsSmartEngine.isViEnhancedTelex(ctx),
+                new AppleHigUi.ToggleListener() {
+                    @Override
+                    public void onToggle(boolean checked) {
+                        GBramsSmartEngine.setViEnhancedTelex(ctx, checked);
+                    }
+                });
+
         AppleHigUi.addSwitchRow(
                 p, smartCard, AppleHigUi.IOS_GREEN, AppleHigUi.ICON_FONT,
                 "Tự động viết hoa",
@@ -640,6 +652,9 @@ public final class GBramsTypingUi {
                 }
                 if (blankKeysSw != null) {
                     blankKeysSw.setChecked(BramsThemes.isBlankKeys(ctx), false);
+                }
+                if (viEnhTypingSw != null) {
+                    viEnhTypingSw.setChecked(GBramsSmartEngine.isViEnhancedTelex(ctx), false);
                 }
                 populateSetupBannerIfNeeded(p, setupHost);
             }

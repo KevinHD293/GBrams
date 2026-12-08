@@ -1,3 +1,13 @@
+## 1.2.8
+- **Khôi phục vị trí hiển thị nổi bật cho cài đặt `Telex tốc ký phụ âm kép (cc=ch, kk=kh)`**:
+  - Đưa mục **Quy tắc bỏ dấu & Gõ nhanh** trở lại ngay dưới **Kiểu gõ Tiếng Việt** (phía trên danh mục 44 ngôn ngữ) trong trang **Ngôn ngữ & Kiểu gõ**, bổ sung công tắc bật/tắt trực tiếp ngay trong hộp thoại chọn kiểu gõ **Tiếng Việt** lẫn mục **Gõ thông minh & Sửa lỗi** (tab **Bàn phím**) và mở rộng từ khoá tìm kiếm nhanh (`cc thành ch`, `kk thành kh`, `tắt phụ âm kép`).
+- **Nâng cấp toàn diện cơ chế Tự động sửa từ thông minh & Học thói quen theo thời gian thực**:
+  - Học từ vựng cá nhân và cặp từ ngữ cảnh (`N-gram` + đường cong lãng quên `format 402`) ngay tức thì khi nhấn phím cách hoặc chọn từ gợi ý mà không cần chờ dấu chấm câu hay đóng bàn phím, đồng thời tự động tách biệt ngữ cảnh giữa các tin nhắn khi nhấn Gửi trong ứng dụng trò chuyện để không ghép nhầm cặp từ chéo tin nhắn.
+  - Đưa trực tiếp từ điển thói quen cá nhân (`UserHistoryDictionary` kèm đối sánh toạ độ phím lân cận) vào luồng chấm điểm tự động sửa khi nhấn `Space` và tự động nâng cấp dấu cho cụm từ ghép Tiếng Việt theo ngữ cảnh câu, ưu tiên cách dùng từ quen thuộc của chính người dùng trong khi vẫn giữ nguyên từ tiếng Anh song ngữ và hoàn tác 1 chạm bằng `Backspace`.
+- **Khôi phục đầy đủ chế độ nhập giọng nói `AI Rambler` & đồng bộ Micro Bluetooth**:
+  - Khôi phục bộ chọn 3 chế độ nhận diện giọng nói (**Tiêu chuẩn** · **Nâng cao** · **AI Rambler**, kích hoạt mặc định **AI Rambler** ngay khi khởi chạy) với thanh công cụ AI nổi tại vị trí con trỏ, lọc từ thừa và hỗ trợ ra lệnh giọng nói.
+  - Bổ sung đầy đủ các tuỳ chọn giọng nói nâng cao (**Tự chuyển ngôn ngữ khi nói**, **Nhập giọng nói liền mạch**, **Tắt tiếng bíp khi bấm Micro**) và sửa triệt để đồng bộ **Thu âm qua Micro Bluetooth** với nhân nhận diện giọng nói.
+
 ## 1.2.7
 - **Khắc phục triệt để lỗi lệch khung đèn LED RGB trên bàn phím Gboard gốc & nâng cấp hiệu ứng phát sáng 3 lớp sắc nét**:
   - Đồng bộ chính xác 1:1 toạ độ mặt phím thật từ cây giao diện và `Drawable` gốc của Gboard (`Outline` / `GradientDrawable` / `InsetDrawable`): xử lý chuẩn khoảng đệm trên/dưới bất đối xứng của từng hàng phím (không còn bị tụt khung RGB xuống dưới mặt phím hay cắt ngang dãy số phụ `1–0`), định vị đúng khung phím con `@id/host` cho hai phím bìa `a`, `l` ở hàng 2 (không còn tràn viền ra sát mép màn hình) và bóc tách đúng khung `.keytop.for-*` cùng bán kính bo tròn dạng viên thuốc/hình tròn `50%` cho phím `?123` và `Enter (✓)` (bao gồm cả khi hiệu ứng bóp nảy phím Silk chuyển động).
