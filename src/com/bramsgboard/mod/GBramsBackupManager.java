@@ -38,6 +38,7 @@ public final class GBramsBackupManager {
     public static final String STORE_ENGINE = "gboard_engine";
     public static final String STORE_PATCHES = "gboard_patches";
     public static final String STORE_SHORTCUTS = "gboard_shortcuts";
+    public static final String STORE_FOOTER_ORDER = "gboard_symbol_footer_order";
     public static final String STORE_HABITS = "smart_habits";
 
     private static final String[] ENGINE_BOOL_KEYS = {
@@ -201,6 +202,12 @@ public final class GBramsBackupManager {
                 shortcutsSnap.putAll(snapshotSharedPrefs(dpApp.getSharedPreferences("gboard_text_shortcuts", 0)));
             }
             stores.put(STORE_SHORTCUTS, shortcutsSnap);
+
+            Map<String, Object> footerSnap = snapshotSharedPrefs(app.getSharedPreferences("gboard_symbol_footer_order", 0));
+            if (dpApp != null) {
+                footerSnap.putAll(snapshotSharedPrefs(dpApp.getSharedPreferences("gboard_symbol_footer_order", 0)));
+            }
+            stores.put(STORE_FOOTER_ORDER, footerSnap);
         } catch (Throwable ignore) {}
 
         return encodeStoresToJson(stores, GBramsUpdater.currentVersion(ctx), System.currentTimeMillis());
@@ -579,6 +586,24 @@ public final class GBramsBackupManager {
             } catch (Throwable ignore) {}
         }
 
+        Map<String, Object> footerMap = parsed.stores.get(STORE_FOOTER_ORDER);
+        if (footerMap != null && !footerMap.isEmpty()) {
+            try {
+                writeStoreToSharedPrefs(app.getSharedPreferences("gboard_symbol_footer_order", 0), footerMap, false);
+                if (android.os.Build.VERSION.SDK_INT >= 24) {
+                    try {
+                        Context dp = app.createDeviceProtectedStorageContext();
+                        if (dp != null) {
+                            writeStoreToSharedPrefs(dp.getSharedPreferences("gboard_symbol_footer_order", 0), footerMap, false);
+                        }
+                    } catch (Throwable ignore) {}
+                }
+                GBramsGboardPatchesUi.invalidateFooterOrderRuntime();
+                appliedStores++;
+                appliedEntries += footerMap.size();
+            } catch (Throwable ignore) {}
+        }
+
         // Restore learned habit dictionaries (VI/EN format-402 history + user blacklist + sentence counters)
         Map<String, Object> habitsMap = parsed.stores.get(STORE_HABITS);
         if (habitsMap != null && !habitsMap.isEmpty()) {
@@ -596,6 +621,7 @@ public final class GBramsBackupManager {
         GBramsEnginePrefs.reloadCachesAfterRestore(ctx);
         GBramsSmartEngine.reloadPrefsAfterRestore(ctx);
         GBramsToolsUi.invalidatePatchPrefsCache();
+        GBramsGboardPatchesUi.invalidateRuntimeCache();
         GBramsToolsUi.applyLiveSuggestionDividers(ctx, GBramsToolsUi.isHideSuggestionDividersEnabled(ctx));
         BramsThemes.reloadAllPrefsAfterRestore(ctx);
 

@@ -71,7 +71,6 @@ for disabled_feat in (
     "dev.jason.gboardpatches.feature.custom_theme",
     "dev.jason.gboardpatches.feature.key_shape_selection",
     "dev.jason.gboardpatches.feature.custom_key_sounds",
-    "dev.jason.gboardpatches.feature.key_press_effects",
     "dev.jason.gboardpatches.feature.frosted_glass",
     "dev.jason.gboardpatches.feature.rounded_keyboard_panel",
     "dev.jason.gboardpatches.feature.settings_homepage",
@@ -85,6 +84,15 @@ for disabled_feat in (
     pos = manifest_tree.index(f'"{disabled_feat}"')
     meta_block = manifest_tree[pos:pos + 220]
     assert "android:value(0x01010024)=false" in meta_block, f"{disabled_feat} still enabled in AndroidManifest.xml:\n{meta_block}"
+
+for enabled_feat in (
+    "dev.jason.gboardpatches.feature.key_press_effects",
+    "dev.jason.gboardpatches.feature.symbol_footer_order",
+    "dev.jason.gboardpatches.feature.custom_symbols",
+):
+    pos = manifest_tree.index(f'"{enabled_feat}"')
+    meta_block = manifest_tree[pos:pos + 220]
+    assert "android:value(0x01010024)=true" in meta_block, f"{enabled_feat} not enabled in AndroidManifest.xml:\n{meta_block}"
 
 def extract_manifest_component(tree: str, cls_name: str) -> str:
     pos = tree.index(f'"{cls_name}"')
@@ -288,6 +296,7 @@ for req_cls in (
     "Lcom/bramsgboard/mod/BramsSettingsActivity;",
     "Lcom/bramsgboard/mod/BramsSoundUi;",
     "Lcom/bramsgboard/mod/BramsLightsUi;",
+    "Lcom/bramsgboard/mod/GBramsGboardPatchesUi;",
     "Lcom/bramsgboard/mod/BramsThemesUi;",
     "Lcom/bramsgboard/mod/BramsCustomKeysUi;",
     "Lcom/bramsgboard/mod/GBramsSearch;",
@@ -356,6 +365,7 @@ for rel_src, syms in [
     ("com/bramsgboard/mod/GBramsToolsUi.java", ("routeForGboardHeader", "openUnifiedSubPageByRoute", "populateHabitStatsPage", "populateDictionaryPage", "parseShortcutsJson", "encodeShortcutsJson", "loadTextShortcutsEntries", "saveTextShortcutsEntries")),
     ("com/bramsgboard/mod/GBramsLanguageUi.java", ("populateLanguagePage", "describeViInputMethod", "showVietnameseMethodDialog", "shouldOfferViMethodPicker")),
     ("com/bramsgboard/mod/GBramsDonateUi.java", ("BANK_SHORT", "ACCOUNT_HOLDER", "ACCOUNT_NUMBER", "VIETQR_PAYLOAD", "isQrDarkModule", "resolveQrColors", "populateDonatePage", "copyAccountNumber", "saveQrCardToGallery")),
+    ("com/bramsgboard/mod/GBramsGboardPatchesUi.java", ("populateGboardPatchesTab", "shouldAllowGboardKeyEffects", "onStockKeyMotionTouchDown", "cleanupKeyEffectsTree", "readFooterOrder", "invalidateFooterOrderRuntime")),
     ("com/bramsgboard/mod/GBramsBackupManager.java", ("exportToJson", "restoreFromJson", "encodeStoresToJson", "decodeJsonToStores")),
     ("defpackage/BramsLatinBridge.java", ("onKeyEvent", "onPostKeyCommitted", "onUnhandledKeyFallback", "onRequestCandidates", "onSelectCandidate", "onKeyboardDeactivated", "shouldDeferTextShortcutsToSmartEngine", "shouldSuppressSpaceWave", "shouldSuppressSpaceWaveGesture")),
     ("defpackage/GBramsDefaultBridge.java", ("getBoolean", "putBoolean", "getStringInt", "putStringInt")),
@@ -378,6 +388,7 @@ for dex_f, single_cls, expected_sym, strict_zero in [
     (f"{CLEAN}/verify_dex/classes5.dex", "com.google.android.libraries.inputmethod.widgets.SoftKeyView", "onSoftKeyBackground", True),
     (f"{CLEAN}/verify_dex/classes5.dex", "com.google.android.apps.inputmethod.libs.theme.listing.ThemeListingFragment", "createEmbeddedThemesView", True),
     (f"{CLEAN}/verify_dex/classes5.dex", "com.google.android.apps.inputmethod.latin.preference.SettingsActivity", "maybeRedirectSettings", True),
+    (f"{CLEAN}/verify_dex/classes5.dex", "dev.jason.gboardpatches.extension.keyeffects.GboardKeyEffectsRuntime", "shouldAllowGboardKeyEffects", False),
     (f"{CLEAN}/verify_dex/classes5.dex", "phr", "onImeWindowShown", False),
     (f"{CLEAN}/verify_dex/classes5.dex", "qin", "62", True),
     (f"{CLEAN}/verify_dex/classes1.dex" if os.path.isfile(f"{CLEAN}/verify_dex/classes1.dex") else f"{CLEAN}/verify_dex/classes.dex", "com.google.android.libraries.inputmethod.motioneventhandler.scrubmove.ScrubMoveMotionEventHandler", "return false", True),

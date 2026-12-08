@@ -933,6 +933,33 @@ public final class LiquidBridge {
         return base;
     }
 
+    public static Object unwrapDelegateFieldObject(Object wrapper) {
+        if (wrapper == null) return null;
+        try {
+            java.lang.reflect.Field f = wrapper.getClass().getDeclaredField("delegate");
+            f.setAccessible(true);
+            Object inner = f.get(wrapper);
+            if (inner != null && inner != wrapper) {
+                return inner;
+            }
+        } catch (Throwable ignore) {}
+        return wrapper;
+    }
+
+    public static Drawable unwrapDelegateDrawableField(Drawable d) {
+        if (d == null
+                || d instanceof GradientDrawable
+                || d instanceof LayerDrawable
+                || d instanceof DrawableWrapper
+                || d instanceof DrawableContainer
+                || d instanceof ShapeDrawable
+                || d instanceof ColorDrawable) {
+            return d;
+        }
+        Object inner = unwrapDelegateFieldObject(d);
+        return (inner instanceof Drawable) ? (Drawable) inner : d;
+    }
+
     private static void extractDrawableGradientBoundsAndRadius(
             Drawable d,
             int viewW,
@@ -1008,6 +1035,12 @@ public final class LiquidBridge {
                 extractDrawableGradientBoundsAndRadius(
                         cur, viewW, viewH, outFirstBounds, hasFirstBounds, maxRadOut, depth + 1);
             }
+            return;
+        }
+        Drawable delegated = unwrapDelegateDrawableField(d);
+        if (delegated != null && delegated != d) {
+            extractDrawableGradientBoundsAndRadius(
+                    delegated, viewW, viewH, outFirstBounds, hasFirstBounds, maxRadOut, depth + 1);
         }
     }
 
@@ -1109,7 +1142,7 @@ public final class LiquidBridge {
                     : null;
             boolean isInnerKeytopChild = (surface != kv) && (surface != host);
 
-            Drawable bg = surface.getBackground();
+            Drawable bg = unwrapDelegateDrawableField(surface.getBackground());
             boolean hasOutlineRect = false;
             float outlineRad = 0f;
             sTmpHasGdBounds[0] = false;
@@ -1175,8 +1208,12 @@ public final class LiquidBridge {
             outCapRect.set(capL, capT, capR, capB);
             if (outCapRect.width() <= 4f || outCapRect.height() <= 4f) return -1f;
 
-            float sx = kv.getScaleX();
-            float sy = kv.getScaleY();
+            float sx = kv.getScaleX()
+                    * ((host != null && host != kv) ? host.getScaleX() : 1f)
+                    * (isInnerKeytopChild ? surface.getScaleX() : 1f);
+            float sy = kv.getScaleY()
+                    * ((host != null && host != kv) ? host.getScaleY() : 1f)
+                    * (isInnerKeytopChild ? surface.getScaleY() : 1f);
             if (Math.abs(sx - 1f) > 0.005f || Math.abs(sy - 1f) > 0.005f) {
                 float mcx = outCapRect.centerX();
                 float mcy = outCapRect.centerY();

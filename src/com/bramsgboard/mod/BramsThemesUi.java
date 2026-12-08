@@ -255,10 +255,42 @@ public final class BramsThemesUi {
                 });
 
         AppleHigUi.mountInsetCard(p, host, optCard);
+
+        final TextView[] gpSummaryRef = new TextView[1];
+        LinearLayout gpNavCard = AppleHigUi.createInsetCard(p);
+        AppleHigUi.addNavigationRow(
+                p, gpNavCard, AppleHigUi.IOS_PINK, AppleHigUi.ICON_MAGIC,
+                "GboardPatches (Hiệu ứng & Tab ký hiệu)",
+                "Màu nước, vệt sáng, chuyển động phím & thứ tự tab Emoji / GIF",
+                GBramsGboardPatchesUi.isEffectsMasterEnabled(act) ? "Đang bật" : "Mở",
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        act.switchToTab(2);
+                    }
+                });
+        if (gpNavCard.getChildCount() > 0 && gpNavCard.getChildAt(gpNavCard.getChildCount() - 1) instanceof LinearLayout) {
+            LinearLayout row = (LinearLayout) gpNavCard.getChildAt(gpNavCard.getChildCount() - 1);
+            for (int ci = 0; ci < row.getChildCount(); ci++) {
+                if (row.getChildAt(ci) instanceof TextView) {
+                    gpSummaryRef[0] = (TextView) row.getChildAt(ci);
+                }
+            }
+        }
+        AppleHigUi.mountInsetCard(p, host, gpNavCard);
+
         AppleHigUi.addSectionFooter(
                 p, host,
-                "Giao diện Gboard gốc từ Google hỗ trợ tự động chuyển Sáng / Tối theo hệ thống hoặc tự chọn thủ công, đồng thời tương thích đầy đủ 13 hiệu ứng đèn LED RGB tại tab Ánh sáng.");
-        return refreshPreview;
+                "Giao diện Gboard gốc từ Google hỗ trợ tự động chuyển Sáng / Tối theo hệ thống hoặc tự chọn thủ công, tích hợp trọn bộ GboardPatches và 13 hiệu ứng đèn LED RGB tại tab Ánh sáng.");
+        return new Runnable() {
+            @Override
+            public void run() {
+                refreshPreview.run();
+                if (gpSummaryRef[0] != null) {
+                    gpSummaryRef[0].setText(GBramsGboardPatchesUi.isEffectsMasterEnabled(act) ? "Đang bật" : "Mở");
+                }
+            }
+        };
     }
 
     public static float computeGboardPreviewRowHorizontalInset(

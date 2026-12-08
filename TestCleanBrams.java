@@ -181,8 +181,8 @@ public final class TestCleanBrams {
                 + "and all v1.0.1 crash-fix & battery-saving invariants verified!");
 
         // 8. Verify v1.0.2 Apple HIG Design System, Unified 4-Tab Architecture & Zero-Overlap State Sync!
-        if (!"1.2.8".equals(AppleHigUi.GBRAMS_VERSION)) {
-            throw new AssertionError("Expected GBRAMS_VERSION 1.2.8, got " + AppleHigUi.GBRAMS_VERSION);
+        if (!"1.2.9".equals(AppleHigUi.GBRAMS_VERSION)) {
+            throw new AssertionError("Expected GBRAMS_VERSION 1.2.9, got " + AppleHigUi.GBRAMS_VERSION);
         }
         AppleHigUi.HigPalette lightHig = AppleHigUi.HigPalette.forColors(false, 1.0f);
         AppleHigUi.HigPalette darkHig = AppleHigUi.HigPalette.forColors(true, 1.0f);
@@ -759,8 +759,8 @@ public final class TestCleanBrams {
         System.out.println("PASS TestCleanBrams v1.0.4: Brams Bare-Switch Entrance Animation, Android 13-16 SubPage Back Navigation, Vietnamese Function Search, and Verbatim Brams Spacebar Swipe & 2D Hold-Trackpad verified!");
 
         // 20. Verify v1.0.5+ Release — Version 1.0.9, Liquid Anti-Flicker Guards & Large-Font Update Popup Layout:
-        if (!"1.2.8".equals(AppleHigUi.GBRAMS_VERSION)) {
-            throw new AssertionError("Expected AppleHigUi.GBRAMS_VERSION == '1.2.8', got '" + AppleHigUi.GBRAMS_VERSION + "'");
+        if (!"1.2.9".equals(AppleHigUi.GBRAMS_VERSION)) {
+            throw new AssertionError("Expected AppleHigUi.GBRAMS_VERSION == '1.2.9', got '" + AppleHigUi.GBRAMS_VERSION + "'");
         }
 
         // 20a. Liquid anti-flicker guards:
@@ -5304,6 +5304,145 @@ public final class TestCleanBrams {
             }
         }
 
-        System.out.println("PASS TestCleanBrams v1.2.8: Double-Consonant Toggle, Real-Time User-Adaptive Auto-Correction & AI Rambler Voice Input verified!");
+        // 54. Stock Gboard GboardPatches Studio (Key Press Effects, Motion, Custom Colors, Footer Tab Order & RGB Coexistence):
+        if (GBramsGboardPatchesUi.EFFECT_MODE_LABELS.length != 9
+                || !"Màu nước".equals(GBramsGboardPatchesUi.EFFECT_MODE_LABELS[3])
+                || GBramsGboardPatchesUi.PALETTE_LABELS.length != 10
+                || !"Cầu vồng".equals(GBramsGboardPatchesUi.PALETTE_LABELS[0])
+                || !"Tùy chỉnh".equals(GBramsGboardPatchesUi.PALETTE_LABELS[9])
+                || GBramsGboardPatchesUi.KEY_COLOR_MODE_LABELS.length != 7
+                || !"Màu đơn".equals(GBramsGboardPatchesUi.KEY_COLOR_MODE_LABELS[2])
+                || GBramsGboardPatchesUi.KEY_MOTION_LABELS.length != 6
+                || !"Thu nhỏ".equals(GBramsGboardPatchesUi.KEY_MOTION_LABELS[3])
+                || GBramsGboardPatchesUi.FOOTER_TAB_IDS.length != 5) {
+            throw new AssertionError("GBramsGboardPatchesUi labels/defaults mismatch!");
+        }
+
+        // 54a. Engine isolation: key effects ONLY run in Stock Gboard mode, never in Brams 3D or LiquidGlass:
+        if (!GBramsGboardPatchesUi.shouldAllowGboardKeyEffectsForEngine("gboard")
+                || GBramsGboardPatchesUi.shouldAllowGboardKeyEffectsForEngine("brams")
+                || GBramsGboardPatchesUi.shouldAllowGboardKeyEffectsForEngine("liquid")
+                || GBramsGboardPatchesUi.shouldAllowGboardKeyEffectsForEngine(null)) {
+            throw new AssertionError("shouldAllowGboardKeyEffectsForEngine engine isolation failed!");
+        }
+
+        // 54b. Crash-proof 6-digit & 8-digit ARGB hex color parsing (including >= 0x80000000 unsigned int!):
+        if (GBramsGboardPatchesUi.parseColor("#FF5252", 0) != 0xFFFF5252
+                || GBramsGboardPatchesUi.parseColor("#FFFF5252", 0) != 0xFFFF5252
+                || GBramsGboardPatchesUi.parseColor("8040C4FF", 0) != 0x8040C4FF
+                || GBramsGboardPatchesUi.parseColor("#ZZZZZZ", 0xFF112233) != 0xFF112233
+                || GBramsGboardPatchesUi.parseColor(null, 0xFF112233) != 0xFF112233) {
+            throw new AssertionError("GBramsGboardPatchesUi.parseColor failed 8-digit ARGB / malformed hex handling!");
+        }
+        int[] parsedSlots = GBramsGboardPatchesUi.parseColorSlots("#FFFF5252, #FFB74D, INVALID, #E040FB");
+        if (parsedSlots.length != 4
+                || parsedSlots[0] != 0xFFFF5252
+                || parsedSlots[1] != 0xFFFFB74D
+                || parsedSlots[2] != 0xFF40C4FF
+                || parsedSlots[3] != 0xFFE040FB
+                || !"#FF5252, #FFB74D, #40C4FF, #E040FB".equals(GBramsGboardPatchesUi.colorSummary(parsedSlots))) {
+            throw new AssertionError("GBramsGboardPatchesUi.parseColorSlots / colorSummary failed!");
+        }
+
+        // 54c. Symbol footer order sanitization, custom_symbols filtering & reordering:
+        java.util.List<String> orderWithSym = GBramsGboardPatchesUi.sanitizeFooterOrder(
+                "sticker_search_result, smiley, unknown_tab, smiley", true);
+        if (orderWithSym.size() != 5
+                || !"sticker_search_result".equals(orderWithSym.get(0))
+                || !"smiley".equals(orderWithSym.get(1))
+                || !"jasondev_symbol".equals(orderWithSym.get(4))) {
+            throw new AssertionError("sanitizeFooterOrder(with custom_symbols) failed: " + orderWithSym);
+        }
+        java.util.List<String> orderNoSym = GBramsGboardPatchesUi.sanitizeFooterOrder(
+                "jasondev_symbol,gif_search_result", false);
+        if (orderNoSym.size() != 4 || orderNoSym.contains("jasondev_symbol")
+                || !"gif_search_result".equals(orderNoSym.get(0))) {
+            throw new AssertionError("sanitizeFooterOrder(without custom_symbols) failed: " + orderNoSym);
+        }
+        java.util.List<String> movedOrder = GBramsGboardPatchesUi.reorderFooterTab(orderWithSym, 1, 0);
+        if (!"smiley".equals(movedOrder.get(0)) || !"sticker_search_result".equals(movedOrder.get(1))) {
+            throw new AssertionError("reorderFooterTab failed: " + movedOrder);
+        }
+        if (!GBramsGboardPatchesUi.footerOrderSummary(movedOrder).startsWith("Emoji → Nhãn dán → ")) {
+            throw new AssertionError("footerOrderSummary mismatch: " + GBramsGboardPatchesUi.footerOrderSummary(movedOrder));
+        }
+
+        // 54d. Stock Gboard key motion gate (suggestions & spacebar protection) + damped transform math:
+        if (GBramsGboardPatchesUi.shouldRunStockKeyMotion("brams", true, 3, false, true, false)
+                || GBramsGboardPatchesUi.shouldRunStockKeyMotion("gboard", false, 3, false, true, false)
+                || GBramsGboardPatchesUi.shouldRunStockKeyMotion("gboard", true, 0, false, true, false)
+                || GBramsGboardPatchesUi.shouldRunStockKeyMotion("gboard", true, 3, false, true, true)
+                || GBramsGboardPatchesUi.shouldRunStockKeyMotion("gboard", true, 3, true, false, false)
+                || !GBramsGboardPatchesUi.shouldRunStockKeyMotion("gboard", true, 3, true, true, false)
+                || !GBramsGboardPatchesUi.shouldRunStockKeyMotion("gboard", true, 3, false, false, false)) {
+            throw new AssertionError("shouldRunStockKeyMotion truth table failed!");
+        }
+        float[] tf = new float[5];
+        GBramsGboardPatchesUi.computeMotionTransform(3, 0.45f, 1.0f, 3.0f, tf); // Shrink
+        if (tf[3] >= 0.96f || tf[3] <= 0.70f || tf[3] != tf[4]) {
+            throw new AssertionError("Shrink motion transform out of expected range: sx=" + tf[3]);
+        }
+        GBramsGboardPatchesUi.computeMotionTransform(1, 0.45f, 1.0f, 3.0f, tf); // Tilt
+        if (tf[0] >= -2.0f) {
+            throw new AssertionError("Tilt motion transform expected negative rotation, got " + tf[0]);
+        }
+        GBramsGboardPatchesUi.computeMotionTransform(5, 0.45f, 1.0f, 3.0f, tf); // Bounce
+        if (tf[2] >= -4.0f) {
+            throw new AssertionError("Bounce motion transform expected upward negative ty, got " + tf[2]);
+        }
+        GBramsGboardPatchesUi.computeMotionTransform(3, 1.0f, 1.0f, 3.0f, tf); // End of animation -> exact identity!
+        if (Math.abs(tf[0]) > 1e-4f || Math.abs(tf[1]) > 1e-4f || Math.abs(tf[2]) > 1e-4f
+                || Math.abs(tf[3] - 1f) > 1e-4f || Math.abs(tf[4] - 1f) > 1e-4f) {
+            throw new AssertionError("Motion transform must return exact identity at progress=1.0!");
+        }
+
+        // 54e. Backup & Restore store support for gboard_symbol_footer_order + gboard_patches key effects:
+        java.util.Map<String, java.util.Map<String, Object>> gpStores =
+                new java.util.LinkedHashMap<String, java.util.Map<String, Object>>();
+        java.util.Map<String, Object> pMap = new java.util.LinkedHashMap<String, Object>();
+        pMap.put(GBramsGboardPatchesUi.KEY_EFFECTS_MASTER, Boolean.TRUE);
+        pMap.put(GBramsGboardPatchesUi.KEY_EFFECT_INTENSITY, Integer.valueOf(90));
+        pMap.put(GBramsGboardPatchesUi.KEY_EFFECT_MODE, Integer.valueOf(8));
+        gpStores.put(GBramsBackupManager.STORE_PATCHES, pMap);
+        java.util.Map<String, Object> fMap = new java.util.LinkedHashMap<String, Object>();
+        fMap.put(GBramsGboardPatchesUi.KEY_FOOTER_ORDER, "gif_search_result,smiley,sticker_search_result,emoticon,jasondev_symbol");
+        gpStores.put(GBramsBackupManager.STORE_FOOTER_ORDER, fMap);
+        String gpBackupJson = GBramsBackupManager.encodeStoresToJson(gpStores, "1.2.9", 1700000000000L);
+        GBramsBackupManager.ParsedBackup gpDecoded = GBramsBackupManager.decodeJsonToStores(gpBackupJson);
+        if (!Boolean.TRUE.equals(gpDecoded.stores.get(GBramsBackupManager.STORE_PATCHES).get(GBramsGboardPatchesUi.KEY_EFFECTS_MASTER))
+                || !Integer.valueOf(8).equals(gpDecoded.stores.get(GBramsBackupManager.STORE_PATCHES).get(GBramsGboardPatchesUi.KEY_EFFECT_MODE))
+                || !"gif_search_result,smiley,sticker_search_result,emoticon,jasondev_symbol".equals(
+                        gpDecoded.stores.get(GBramsBackupManager.STORE_FOOTER_ORDER).get(GBramsGboardPatchesUi.KEY_FOOTER_ORDER))) {
+            throw new AssertionError("GBramsBackupManager failed to round-trip GboardPatches & symbol footer order stores!");
+        }
+
+        // 54f. Spotlight Search discoverability for GboardPatches settings:
+        for (String qGp : new String[]{"gboardpatches", "hieu ung nhan phim", "thu tu tab ky hieu"}) {
+            java.util.List<GBramsSearch.SearchItem> gpHits = GBramsSearch.search(GBramsSearch.buildCatalog(null), qGp);
+            boolean foundGp = false;
+            for (int hi = 0; hi < Math.min(4, gpHits.size()); hi++) {
+                String id = gpHits.get(hi).id;
+                if (id != null && id.startsWith("gboard_patches_")) {
+                    foundGp = true;
+                    break;
+                }
+            }
+            if (!foundGp) {
+                throw new AssertionError("GBramsSearch failed to surface GboardPatches item for query: " + qGp);
+            }
+        }
+
+        // 54g. Stock Gboard RGB coexistence with GboardKeyCapEffectDrawable wrapper:
+        final Object innerCore = new Object();
+        Object fakeKeyEffectWrapper = new Object() {
+            @SuppressWarnings("unused")
+            private final Object delegate = innerCore;
+        };
+        if (com.liquidglass.kb.LiquidBridge.unwrapDelegateFieldObject(fakeKeyEffectWrapper) != innerCore
+                || com.liquidglass.kb.LiquidBridge.unwrapDelegateDrawableField(null) != null) {
+            throw new AssertionError("LiquidBridge.unwrapDelegateFieldObject failed to unwrap delegate drawable!");
+        }
+
+        System.out.println("PASS TestCleanBrams v1.2.9: GboardPatches Stock Gboard Studio, Engine Isolation, Motion & RGB Coexistence verified!");
     }
 }

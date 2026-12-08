@@ -535,6 +535,57 @@ public final class GBramsSearch {
                 bramsBool(BramsEffects.PREF_PRESS_COLOR_ON, false),
                 null, toTab2));
 
+        final NavAction toGboardPatchesLights = new NavAction() {
+            @Override
+            public void open(BramsSettingsActivity act) {
+                if (!BramsThemes.isGboardEngine(act)) {
+                    BramsThemes.setAppearanceEngine(act, "gboard");
+                }
+                act.exitSearchAndSwitchTab(2);
+            }
+        };
+
+        String gpEffectsKeywords = joinArray(GBramsGboardPatchesUi.EFFECT_MODE_LABELS, GBramsGboardPatchesUi.KEY_COLOR_MODE_LABELS)
+                + " " + joinArray(GBramsGboardPatchesUi.KEY_MOTION_LABELS, GBramsGboardPatchesUi.PALETTE_LABELS);
+
+        list.add(new SearchItem(
+                "gboard_patches_effects", AppleHigUi.IOS_PINK, AppleHigUi.ICON_MAGIC,
+                "Hiệu ứng nhấn phím GboardPatches",
+                "Ánh sáng › GboardPatches (Bàn phím Gboard gốc)",
+                "gboardpatches gboard patches hieu ung nhan phim cuong do kieu hieu ung bang mau mau phim khi nhan chuyen dong phim chuyen dong tren goi y " + gpEffectsKeywords,
+                new BoolBinding() {
+                    @Override public boolean get(Context c) {
+                        return GBramsGboardPatchesUi.isEffectsMasterEnabled(c);
+                    }
+                    @Override public void set(Context c, boolean v) {
+                        GBramsGboardPatchesUi.putSyncedBool(
+                                c, GBramsGboardPatchesUi.PREF_FILE_PATCHES, GBramsGboardPatchesUi.KEY_EFFECTS_MASTER, v);
+                    }
+                },
+                null,
+                toGboardPatchesLights));
+
+        list.add(new SearchItem(
+                "gboard_patches_footer_order", AppleHigUi.IOS_YELLOW, AppleHigUi.ICON_SMILE,
+                "Thứ tự tab ký hiệu (Emoji / GIF / Nhãn dán)",
+                "Ánh sáng › GboardPatches (Bàn phím Gboard gốc)",
+                "gboardpatches thu tu tab ky hieu sap xep emoji gif nhan dan emoticon ky hieu mo rong jasondev",
+                null,
+                new ValueProvider() {
+                    @Override public String currentValue(Context c) {
+                        return GBramsGboardPatchesUi.footerOrderSummary(GBramsGboardPatchesUi.readFooterOrder(c));
+                    }
+                },
+                new NavAction() {
+                    @Override public void open(BramsSettingsActivity act) {
+                        if (!BramsThemes.isGboardEngine(act)) {
+                            BramsThemes.setAppearanceEngine(act, "gboard");
+                        }
+                        act.exitSearchAndSwitchTab(2);
+                        GBramsGboardPatchesUi.openFooterOrderSubPage(act);
+                    }
+                }));
+
         // --- TAB 4: BÀN PHÍM, NGÔN NGỮ TELEX, CỬ CHỈ PHÍM CÁCH & CÔNG CỤ ---
         list.add(new SearchItem(
                 "space_cursor", AppleHigUi.IOS_TEAL, AppleHigUi.ICON_SPRING,

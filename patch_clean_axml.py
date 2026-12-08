@@ -34,7 +34,6 @@ DISABLED_PATCH_FEATURES = {
     "dev.jason.gboardpatches.feature.custom_theme",
     "dev.jason.gboardpatches.feature.key_shape_selection",
     "dev.jason.gboardpatches.feature.custom_key_sounds",
-    "dev.jason.gboardpatches.feature.key_press_effects",
     "dev.jason.gboardpatches.feature.frosted_glass",
     "dev.jason.gboardpatches.feature.rounded_keyboard_panel",
     "dev.jason.gboardpatches.feature.settings_homepage",

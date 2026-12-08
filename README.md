@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/hungnq131193-ux/GBrams/releases"><img src="https://img.shields.io/badge/Version-1.2.8-5856D6" alt="Version 1.2.8"></a>
+  <a href="https://github.com/hungnq131193-ux/GBrams/releases"><img src="https://img.shields.io/badge/Version-1.2.9-5856D6" alt="Version 1.2.9"></a>
   <img src="https://img.shields.io/badge/Android-10%2B%20(API%2029%E2%80%9336)-3DDC84?logo=android&logoColor=white" alt="Android 10+">
   <img src="https://img.shields.io/badge/Arch-arm64--v8a%20(16KB%20Aligned)-007AFF" alt="arm64-v8a 16KB Aligned">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT%20(Original%20Code)-34C759" alt="MIT License"></a>
@@ -28,7 +28,7 @@ Dự án phục vụ mục đích học tập, nghiên cứu kiến trúc `Input
 ### 1. Kiến trúc 3 chế độ giao diện độc lập (`Brams` · `Liquid` · `Gboard`) & `Phím trống`
 - **Bàn phím cơ 3D (`Brams Engine`)**: Mô phỏng vật lý phím cơ 3D với **236 chủ đề** (22 bộ sưu tập), **18 dáng nắp phím**, **83 mẫu nắp phím 3D tuỳ chỉnh** (gắn cho `Shift`, `?123`, `Enter`, `Xoá`), lò xo đàn hồi, hiệu ứng sập nắp phím khi mở và khung bàn phím xem trước trực tiếp 4–5 hàng ngay trong Cài đặt.
 - **Kính lỏng quang học (`LiquidGlass Engine`)**: Tích hợp lớp khúc xạ thấu kính lồi và làm mờ nền thời gian thực với 8 thanh trượt thông số quang học (hỗ trợ cả phần cứng **Honor MagicOS** lẫn **Universal Blur / `RenderEffect`** trên các thiết bị Android phổ thông) kèm ánh sáng LED RGB xuyên mặt kính.
-- **Giao diện nguyên bản (`Gboard Stock` + LED RGB 3 lớp)**: Giữ trọn phong cách Material 3 / Silk tinh gọn (**Theo hệ thống**, **Sáng**, **Tối**, viền phím, màu linh hoạt Android 12+) đồng thời mở khoá đủ **13 chế độ đèn LED RGB** căn khít toạ độ mặt phím thực tế và bán kính viên thuốc `50%` cho phím `?123` / `Enter (✓)`.
+- **Giao diện nguyên bản (`Gboard Stock` + `GboardPatches` + LED RGB 3 lớp)**: Giữ trọn phong cách Material 3 / Silk tinh gọn (**Theo hệ thống**, **Sáng**, **Tối**, viền phím, màu linh hoạt Android 12+), tích hợp trọn bộ **GboardPatches** (9 kiểu hiệu ứng nhấn phím, 6 chế độ màu phím, 5 kiểu chuyển động phím + chuyển động trên thanh gợi ý, bảng màu tùy chỉnh 4 ô, sắp xếp thứ tự tab `Emoji · GIF · Nhãn dán · Emoticon · Ký hiệu mở rộng`) đồng thời tương thích song song 100% với **13 chế độ đèn LED RGB** căn khít toạ độ mặt phím thực tế và bán kính viên thuốc `50%` cho phím `?123` / `Enter (✓)`.
 - **Đổi màu phím nhấn thông minh & Phím trống (`Blank Keys`)**: Hỗ trợ lấy màu nhấn trực tiếp từ biểu tượng **ứng dụng đang mở** (`Theo chủ đề` · `Ứng dụng` · `Tự chọn`) và công tắc **Phím trống** ẩn sạch 100% ký tự/biểu tượng trên cả 3 giao diện (vẫn giữ nguyên thanh gợi ý từ, thanh công cụ và bảng Emoji / Bảng nhớ tạm).
 
 ### 2. Nhân gõ Tiếng Việt C++ & Tự động sửa thích ứng theo thời gian thực (`v1.2.8`)

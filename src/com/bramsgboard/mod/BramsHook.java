@@ -346,6 +346,9 @@ public final class BramsHook {
                     BramsSound.onPointerDown(ctx, pid, key);
                     if (liquid || gboardStock) {
                         LiquidBridge.onLiquidTouchDown(inputView, pid, key, x, y);
+                        if (gboardStock) {
+                            GBramsGboardPatchesUi.onStockKeyMotionTouchDown(ctx, key);
+                        }
                     } else {
                         BramsThemes.onKeyTouchDown(inputView, pid, key);
                     }

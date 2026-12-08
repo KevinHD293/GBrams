@@ -1,3 +1,14 @@
+## 1.2.9
+- **Tích hợp trọn bộ `GboardPatches` cho bàn phím Gboard gốc (`Ánh sáng › GboardPatches`)**:
+  - Bổ sung đầy đủ khu vực điều khiển **GboardPatches** chuẩn Apple HIG khi chọn chế độ giao diện **Gboard gốc** (kèm lối tắt mở nhanh ngay tại tab **Giao diện › Gboard** và tìm kiếm nhanh toàn ứng dụng):
+    - **Hiệu ứng nhấn phím** (`Cường độ hiệu ứng 20–100%`, 9 **Kiểu hiệu ứng**: `Vệt sáng`, `Bong bóng`, `Màu nước`, `Quầng sáng mềm`, `Sóng màu nước`, `Sóng màu`, `Quét màu`, `Nở hoa`; 10 **Bảng màu hiệu ứng** + 4 vị trí **Màu tùy chỉnh hiệu ứng**).
+    - **Màu phím khi nhấn** (`Dấu chân`, `Màu đơn`, `Màu nước`, `Giọt mực`, `Chuyển sắc`, `Đường viền`; 10 **Bảng màu phím** + 4 vị trí **Màu tùy chỉnh phím**).
+    - **Chuyển động phím thời gian thực** (`Nghiêng`, `Trượt`, `Thu nhỏ`, `Phóng to`, `Nảy`) & **Chuyển động trên gợi ý** hoạt động trực tiếp trên bàn phím Gboard gốc mà không làm xê dịch vùng cảm ứng gõ nhanh hay cản trở cử chỉ phím cách.
+    - **Thứ tự tab ký hiệu** (sắp xếp trực quan `Emoji`, `GIF`, `Nhãn dán`, `Emoticon`, `Ký hiệu mở rộng` kèm khôi phục mặc định 1 chạm) & trạng thái **Ký hiệu mở rộng**.
+  - **Cách ly tuyệt đối giữa 3 bộ dựng hình & tương thích 100% với đèn LED RGB 13 chế độ**:
+    - Khoá luồng vẽ `GboardKeyEffectsRuntime` chỉ chạy khi đang ở chế độ **Gboard gốc** và tự động tháo lớp bọc `Drawable` / đặt lại biến đổi khung phím khi chuyển sang **Brams 3D** hoặc **LiquidGlass**, triệt tiêu hoàn toàn nguy cơ đè nền kính lỏng hoặc rò rỉ khung hình.
+    - Bóc tách xuyên qua lớp bọc `GboardKeyCapEffectDrawable` trong `LiquidBridge` để giữ nguyên toạ độ mặt phím và góc bo viên thuốc `50%` của 13 chế độ đèn LED RGB trên bàn phím Gboard gốc ngay cả khi bật đồng thời hiệu ứng màu phím & chuyển động phím, đồng thời bổ sung sao lưu & khôi phục trọn vẹn thứ tự tab ký hiệu trong `GBramsBackupManager`.
+
 ## 1.2.8
 - **Khôi phục vị trí hiển thị nổi bật cho cài đặt `Telex tốc ký phụ âm kép (cc=ch, kk=kh)`**:
   - Đưa mục **Quy tắc bỏ dấu & Gõ nhanh** trở lại ngay dưới **Kiểu gõ Tiếng Việt** (phía trên danh mục 44 ngôn ngữ) trong trang **Ngôn ngữ & Kiểu gõ**, bổ sung công tắc bật/tắt trực tiếp ngay trong hộp thoại chọn kiểu gõ **Tiếng Việt** lẫn mục **Gõ thông minh & Sửa lỗi** (tab **Bàn phím**) và mở rộng từ khoá tìm kiếm nhanh (`cc thành ch`, `kk thành kh`, `tắt phụ âm kép`).

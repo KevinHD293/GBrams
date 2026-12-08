@@ -144,7 +144,9 @@ public final class BramsLightsUi {
                 if (gboardPreview != null) {
                     gboardPreview.syncFromContext();
                     if (previewMetaRef[0] != null) {
-                        previewMetaRef[0].setText("Xem trước Gboard gốc  ·  RGB: " + rmLabel + "  ·  Chạm phím để thử");
+                        boolean gpOn = GBramsGboardPatchesUi.isEffectsMasterEnabled(act);
+                        previewMetaRef[0].setText("Xem trước Gboard gốc  ·  RGB: " + rmLabel
+                                + (gpOn ? "  ·  Patches: Bật" : "") + "  ·  Chạm phím để thử");
                     }
                     return;
                 }
@@ -160,6 +162,16 @@ public final class BramsLightsUi {
             }
         };
         syncLivePreview.run();
+
+        final LinearLayout patchesHost;
+        if (BramsThemes.isGboardEngine(act)) {
+            patchesHost = new LinearLayout(act);
+            patchesHost.setOrientation(LinearLayout.VERTICAL);
+            host.addView(patchesHost, new LinearLayout.LayoutParams(MATCH, WRAP));
+            GBramsGboardPatchesUi.populateGboardPatchesTab(act, patchesHost, syncLivePreview);
+        } else {
+            patchesHost = null;
+        }
 
         // 1. ĐÈN NỀN KÝ TỰ
         AppleHigUi.addSectionHeader(p, host, "Đèn nền bàn phím");
@@ -497,6 +509,15 @@ public final class BramsLightsUi {
                 });
 
         AppleHigUi.mountInsetCard(p, host, optCard);
+        if (patchesHost != null) {
+            return new Runnable() {
+                @Override
+                public void run() {
+                    syncLivePreview.run();
+                    GBramsGboardPatchesUi.populateGboardPatchesTab(act, patchesHost, syncLivePreview);
+                }
+            };
+        }
         return syncLivePreview;
     }
 

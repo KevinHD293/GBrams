@@ -1296,6 +1296,7 @@ public final class BramsThemes {
         sLastKnownThemeSpec = null;
         if (liquid) {
             if (liveIv != null) {
+                GBramsGboardPatchesUi.cleanupKeyEffectsTree(liveIv);
                 sLastEngineAppliedOnInputView = "";
                 ensureDetachedForLiquid(liveIv);
             } else {
@@ -1313,6 +1314,7 @@ public final class BramsThemes {
             LiquidBridge.syncMasterEngine(ctx, false, sLiquidSavedGlassOn, liveIv);
             sLastAppliedSystemDark = null;
             if (liveIv != null) {
+                GBramsGboardPatchesUi.cleanupKeyEffectsTree(liveIv);
                 sLastEngineAppliedOnInputView = "";
                 ensureDetachedFromLiquid(liveIv);
             }
