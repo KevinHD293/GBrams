@@ -202,6 +202,24 @@ public final class GBramsTypingUi {
                     }
                 });
 
+        AppleHigUi.addSliderRow(
+                p, layoutCard, AppleHigUi.IOS_ORANGE, AppleHigUi.ICON_FONT,
+                "Cỡ chữ trên phím", "%", 75, 130, BramsThemes.getLegendScalePct(ctx), null,
+                new AppleHigUi.SliderListener() {
+                    @Override
+                    public void onProgress(int value, boolean fromUser) {
+                        if (fromUser) {
+                            BramsThemes.previewIntPref(BramsThemes.PREF_LEGEND_SCALE, value);
+                        }
+                    }
+
+                    @Override
+                    public void onStop(int value) {
+                        BramsThemes.setLegendScalePct(ctx, value);
+                        act.onCrossTabAppearanceMutated();
+                    }
+                });
+
         final AppleHigUi.HigSwitchView blankKeysSw = AppleHigUi.addSwitchRow(
                 p, layoutCard, AppleHigUi.IOS_GRAY, AppleHigUi.ICON_KEYBOARD,
                 "Phím trống",

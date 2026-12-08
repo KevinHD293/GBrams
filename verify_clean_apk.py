@@ -114,6 +114,9 @@ queries_block = manifest_tree[q_pos:q_end if q_end != -1 else len(manifest_tree)
 assert "android.intent.category.LAUNCHER" in queries_block, (
     f"Missing MAIN/LAUNCHER <queries> intent in AndroidManifest.xml:\n{queries_block}"
 )
+assert "android.speech.RecognitionService" in queries_block, (
+    f"Missing RecognitionService <queries> intent in AndroidManifest.xml:\n{queries_block}"
+)
 
 for disabled_bg in (
     "com.google.android.gms.learning.internal.training.InAppTrainingService",
@@ -304,6 +307,7 @@ for req_cls in (
     "Lcom/bramsgboard/mod/BramsSpacebarController;",
     "Lcom/bramsgboard/mod/GBramsPowerController;",
     "Lcom/bramsgboard/mod/GBramsSmartEngine;",
+    "Lcom/bramsgboard/mod/GBramsSuggestionBar;",
     "Lcom/bramsgboard/smart/SmartNativeBridge;",
     "Lcom/brams/orig/L1/N;",
     "Lcom/brams/orig/L1/K;",
@@ -362,13 +366,14 @@ for rel_src, syms in [
     ("com/bramsgboard/mod/BramsCanvasView.java", ("isSpaceRulerAnimating", "shouldAllowContinuousFrame", "clampContinuousDelayMs", "classifyFrameSchedule", "pauseAndReleaseTransient")),
     ("com/bramsgboard/mod/BramsSound.java", ("shouldReleaseStandbyPool", "onKeyboardDeactivate", "suspendForBackground")),
     ("com/bramsgboard/mod/GBramsPowerController.java", ("isKeyboardOrUiActive", "shouldAllowWorkManagerJob", "shouldAllowSuperpacksJob", "shouldAllowTrainingJob", "shouldSuspendNow", "onApplicationCreate", "onImeWindowShown", "onImeWindowHidden", "interceptWorkManagerJob", "schedulePeriodicSuperpacksJob", "scheduleOneShotSuperpacksJob", "scheduleBlockedTrainingJob")),
-    ("com/bramsgboard/mod/GBramsSmartEngine.java", ("processComposingKey", "commitActiveComposingOnSeparator", "resolveEffectiveLang", "queryCandidates", "tryRevertOnBackspace", "tryExpandCommittedShortcutOnSeparator", "armRecomposeAfterBackspace", "armRecomposeOnSelection", "clearLearnedHabits", "getLearnedHabitStats", "extractPrevContext", "KO_LAYOUT_SINGLE_VOWEL", "normalizeKoKeyboardLayout", "getKoKeyboardLayout", "setKoKeyboardLayout")),
-    ("com/bramsgboard/mod/GBramsToolsUi.java", ("routeForGboardHeader", "openUnifiedSubPageByRoute", "populateHabitStatsPage", "populateDictionaryPage", "parseShortcutsJson", "encodeShortcutsJson", "loadTextShortcutsEntries", "saveTextShortcutsEntries", "hasRecordAudioPermission")),
+    ("com/bramsgboard/mod/GBramsSmartEngine.java", ("processComposingKey", "commitActiveComposingOnSeparator", "resolveEffectiveLang", "queryCandidates", "tryRevertOnBackspace", "tryExpandCommittedShortcutOnSeparator", "armRecomposeAfterBackspace", "armRecomposeOnSelection", "clearLearnedHabits", "getLearnedHabitStats", "onCommittedBackspace", "queryLearnedHabitDetails", "removeLearnedHabitItem", "extractPrevContext", "KO_LAYOUT_SINGLE_VOWEL", "normalizeKoKeyboardLayout", "getKoKeyboardLayout", "setKoKeyboardLayout")),
+    ("com/bramsgboard/mod/GBramsSuggestionBar.java", ("resolvePalettePure", "computeOverlayGeometryPure", "evaluateMathCandidate", "onNativeToolbarOrVoiceCodeObserved", "detectForeignClipboardLanguage", "parseGtxTranslateResponse")),
+    ("com/bramsgboard/mod/GBramsToolsUi.java", ("routeForGboardHeader", "openUnifiedSubPageByRoute", "populateHabitStatsPage", "populateHabitDetailSubPage", "isSuggestionCalculatorEnabled", "populateDictionaryPage", "parseShortcutsJson", "encodeShortcutsJson", "loadTextShortcutsEntries", "saveTextShortcutsEntries", "hasRecordAudioPermission")),
     ("com/bramsgboard/mod/GBramsLanguageUi.java", ("populateLanguagePage", "describeViInputMethod", "showVietnameseMethodDialog", "shouldOfferViMethodPicker", "shouldOfferKoLayoutPicker", "showKoreanLayoutDialog", "describeKoKeyboardLayout")),
     ("com/bramsgboard/mod/GBramsDonateUi.java", ("BANK_SHORT", "ACCOUNT_HOLDER", "ACCOUNT_NUMBER", "VIETQR_PAYLOAD", "isQrDarkModule", "resolveQrColors", "populateDonatePage", "copyAccountNumber", "saveQrCardToGallery")),
     ("com/bramsgboard/mod/GBramsGboardPatchesUi.java", ("populateGboardPatchesTab", "shouldAllowGboardKeyEffects", "onStockKeyMotionTouchDown", "cleanupKeyEffectsTree", "readFooterOrder", "invalidateFooterOrderRuntime")),
     ("com/bramsgboard/mod/GBramsBackupManager.java", ("exportToJson", "restoreFromJson", "encodeStoresToJson", "decodeJsonToStores")),
-    ("defpackage/BramsLatinBridge.java", ("onKeyEvent", "onPostKeyCommitted", "onUnhandledKeyFallback", "onRequestCandidates", "onSelectCandidate", "onKeyboardDeactivated", "shouldDeferTextShortcutsToSmartEngine", "shouldSuppressSpaceWave", "shouldSuppressSpaceWaveGesture")),
+    ("defpackage/BramsLatinBridge.java", ("onRootImeEventObserved", "onKeyEvent", "onPostKeyCommitted", "onUnhandledKeyFallback", "onRequestCandidates", "onSelectCandidate", "onKeyboardDeactivated", "shouldDeferTextShortcutsToSmartEngine", "shouldSuppressSpaceWave", "shouldSuppressSpaceWaveGesture")),
     ("defpackage/GBramsDefaultBridge.java", ("getBoolean", "putBoolean", "getStringInt", "putStringInt")),
 ]:
     p_src = f"{CLEAN}/verify_jadx/sources/{rel_src}"
@@ -417,6 +422,7 @@ for dex_f, single_cls, expected_sym, strict_zero in [
     (f"{CLEAN}/verify_dex/classes.dex", "lyp", "scheduleBlockedTrainingJob", False),
     (f"{CLEAN}/verify_dex/classes.dex", "lwo", "scheduleBlockedTrainingJob", True),
     (f"{CLEAN}/verify_dex/classes.dex", "ddg", "public final void run() {\n    }", True),
+    (f"{CLEAN}/verify_dex/classes.dex", "uou", "this.i = true;", True),
     (f"{CLEAN}/verify_dex/classes2.dex", "com.google.android.gms.learning.internal.training.InAppJobService", "return false", True),
 ]:
     out_java = f"{CLEAN}/verify_jadx/{single_cls.replace('.', '_')}.java"

@@ -309,15 +309,23 @@ public final class GBramsSearch {
         list.add(new SearchItem(
                 "legend_scale", AppleHigUi.IOS_ORANGE, AppleHigUi.ICON_FONT,
                 "Cỡ chữ trên phím",
-                "Giao diện › Khung & Ký tự",
-                "font size co chu phong to thu nho chu cai legend scale",
+                "Giao diện & Bàn phím › Cỡ chữ trên phím (75%–130%)",
+                "font size co chu phong to thu nho chu cai legend scale gboard liquid brams",
                 null,
                 new ValueProvider() {
                     @Override public String currentValue(Context c) {
                         return c != null ? (BramsThemes.getLegendScalePct(c) + "%") : "";
                     }
                 },
-                toFrameTypo));
+                new NavAction() {
+                    @Override public void open(BramsSettingsActivity act) {
+                        if (BramsThemes.isLiquidEngine(act) || BramsThemes.isGboardEngine(act)) {
+                            act.exitSearchAndSwitchTab(0);
+                        } else {
+                            act.exitSearchAndOpenFrameTypography();
+                        }
+                    }
+                }));
 
         list.add(new SearchItem(
                 "system_font", AppleHigUi.IOS_INDIGO, AppleHigUi.ICON_FONT,

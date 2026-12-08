@@ -131,6 +131,26 @@ public class BramsSettingsActivity extends Activity {
     private final AppleHigUi.VectorGlyphView[] tabIcons = new AppleHigUi.VectorGlyphView[TAB_COUNT];
     private final TextView[] tabLabels = new TextView[TAB_COUNT];
 
+    private static final class SubPageSnapshot {
+        final String backTitle;
+        final String title;
+        final SubPageBuilder builder;
+        final int scrollY;
+
+        SubPageSnapshot(String backTitle, String title, SubPageBuilder builder, int scrollY) {
+            this.backTitle = backTitle;
+            this.title = title;
+            this.builder = builder;
+            this.scrollY = scrollY;
+        }
+    }
+
+    private final java.util.ArrayDeque<SubPageSnapshot> subPageStack =
+            new java.util.ArrayDeque<SubPageSnapshot>(4);
+    private String currentSubBackTitle;
+    private String currentSubTitle;
+    private SubPageBuilder currentSubBuilder;
+
     private int currentTab = 0;
     private boolean inSubPage = false;
     private int savedMainScrollY = 0;
@@ -753,6 +773,9 @@ public class BramsSettingsActivity extends Activity {
         backRow.addView(chev, clp);
 
         subBackLabel = AppleHigUi.label(this, "Giao diện", 16f, hig.blue, 0);
+        subBackLabel.setSingleLine(true);
+        subBackLabel.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        subBackLabel.setMaxWidth(px(108));
         backRow.addView(subBackLabel);
         backRow.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -765,9 +788,10 @@ public class BramsSettingsActivity extends Activity {
 
         subPageTitle = AppleHigUi.label(this, "", 16.5f, hig.label, 1);
         subPageTitle.setSingleLine(true);
+        subPageTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
         FrameLayout.LayoutParams tlp = new FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER);
-        tlp.leftMargin = px(96);
-        tlp.rightMargin = px(64);
+        tlp.leftMargin = px(116);
+        tlp.rightMargin = px(116);
         bar.addView(subPageTitle, tlp);
 
         outer.addView(bar, new LinearLayout.LayoutParams(MATCH, WRAP));
@@ -822,6 +846,30 @@ public class BramsSettingsActivity extends Activity {
         setTestDrawerOpen(true);
     }
 
+    public void refreshLiveTestImeIfOpen() {
+        if (!testBarOpen || testEdit == null) return;
+        try {
+            final InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (imm != null) {
+                imm.hideSoftInputFromWindow(testEdit.getWindowToken(), 0);
+            }
+            testEdit.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    GBramsEnginePrefs.requestResetInputView();
+                }
+            }, 90L);
+            testEdit.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    if (testBarOpen && testEdit != null) {
+                        setTestDrawerOpen(true);
+                    }
+                }
+            }, 220L);
+        } catch (Throwable ignore) {}
+    }
+
     private void setTestDrawerOpen(boolean open) {
         testBarOpen = open;
         if (open) {
@@ -843,12 +891,57 @@ public class BramsSettingsActivity extends Activity {
         }
         syncBackCallbackRegistration();
         try {
-            InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+            final InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
             if (open) {
-                testEdit.requestFocus();
-                if (imm != null) imm.showSoftInput(testEdit, InputMethodManager.SHOW_IMPLICIT);
+                testEdit.clearFocus();
+                testEdit.setFocusable(true);
+                testEdit.setFocusableInTouchMode(true);
+                final Runnable showImeTask = new Runnable() {
+                    @Override
+                    public void run() {
+                        if (!testBarOpen || testEdit == null) return;
+                        try {
+                            testEdit.requestFocus();
+                            long now = SystemClock.uptimeMillis();
+                            MotionEvent dn = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, 16f, 16f, 0);
+                            MotionEvent up = MotionEvent.obtain(now, now + 10L, MotionEvent.ACTION_UP, 16f, 16f, 0);
+                            try {
+                                testEdit.dispatchTouchEvent(dn);
+                                testEdit.dispatchTouchEvent(up);
+                            } finally {
+                                dn.recycle();
+                                up.recycle();
+                            }
+                            if (imm != null) {
+                                imm.showSoftInput(testEdit, InputMethodManager.SHOW_IMPLICIT);
+                                imm.showSoftInput(testEdit, 0);
+                            }
+                            if (Build.VERSION.SDK_INT >= 30) {
+                                android.view.WindowInsetsController wic = testEdit.getWindowInsetsController();
+                                if (wic != null) {
+                                    wic.show(android.view.WindowInsets.Type.ime());
+                                }
+                            }
+                        } catch (Throwable ignore) {}
+                    }
+                };
+                testEdit.postDelayed(showImeTask, 50L);
+                testEdit.postDelayed(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (testBarOpen && !imeVisible) {
+                            showImeTask.run();
+                        }
+                    }
+                }, 240L);
             } else {
                 testEdit.clearFocus();
+                if (Build.VERSION.SDK_INT >= 30) {
+                    try {
+                        android.view.WindowInsetsController wic = testEdit.getWindowInsetsController();
+                        if (wic != null) wic.hide(android.view.WindowInsets.Type.ime());
+                    } catch (Throwable ignore) {}
+                }
                 if (imm != null) imm.hideSoftInputFromWindow(testEdit.getWindowToken(), 0);
             }
         } catch (Throwable ignore) {}
@@ -1231,9 +1324,16 @@ public class BramsSettingsActivity extends Activity {
     public void openSubPage(String backTitle, String title, SubPageBuilder builder) {
         BramsThemes.deferThumbWorker(260L);
         if (!inSubPage) {
+            subPageStack.clear();
             savedMainScrollY = mainScroll != null ? mainScroll.getScrollY() : 0;
             tabScrollY[currentTab] = savedMainScrollY;
+        } else if (currentSubBuilder != null && currentSubBuilder != builder) {
+            int curSubY = mainScroll != null ? mainScroll.getScrollY() : 0;
+            subPageStack.push(new SubPageSnapshot(currentSubBackTitle, currentSubTitle, currentSubBuilder, curSubY));
         }
+        currentSubBackTitle = backTitle;
+        currentSubTitle = title;
+        currentSubBuilder = builder;
         hideKeyboardFromFocus();
         inSubPage = true;
         syncBackCallbackRegistration();
@@ -1281,10 +1381,62 @@ public class BramsSettingsActivity extends Activity {
         }
     }
 
+    public String getCurrentTabLabel() {
+        int idx = currentTab >= 0 && currentTab < AppleHigUi.TAB_LABELS.length ? currentTab : 0;
+        return AppleHigUi.TAB_LABELS[idx];
+    }
+
+    public boolean hasNestedSubPage() {
+        return inSubPage && !subPageStack.isEmpty();
+    }
+
     public void closeSubPage() {
         if (!inSubPage) return;
         BramsThemes.deferThumbWorker(240L);
         hideKeyboardFromFocus();
+
+        if (!subPageStack.isEmpty()) {
+            final SubPageSnapshot parent = subPageStack.pop();
+            currentSubBackTitle = parent.backTitle;
+            currentSubTitle = parent.title;
+            currentSubBuilder = parent.builder;
+            subBackLabel.setText(parent.backTitle != null ? parent.backTitle : AppleHigUi.TAB_LABELS[currentTab]);
+            subPageTitle.setText(parent.title != null ? parent.title : "");
+            if (subPageStickyPanel != null) {
+                toggleCanvasInTree(subPageStickyPanel, false);
+                subPageStickyPanel.removeAllViews();
+                subPageStickyPanel.setVisibility(View.GONE);
+            }
+            subPageHost.removeAllViews();
+            subPageHost.setVisibility(View.VISIBLE);
+            activeStickyTarget = subPageStickyPanel;
+            try {
+                if (parent.builder != null) {
+                    parent.builder.populate(this, subPageHost);
+                }
+            } finally {
+                activeStickyTarget = null;
+            }
+            syncStickyVisibility();
+            if (mainScroll != null) {
+                mainScroll.scrollTo(0, parent.scrollY);
+                mainScroll.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (inSubPage && mainScroll != null) {
+                            mainScroll.scrollTo(0, parent.scrollY);
+                        }
+                    }
+                });
+                animateSurfaceIn(mainScroll, -px(26), 0.42f, 200L);
+            }
+            animateSurfaceIn(subNavHeader, -px(14), 0.5f, 180L);
+            return;
+        }
+
+        currentSubBackTitle = null;
+        currentSubTitle = null;
+        currentSubBuilder = null;
         inSubPage = false;
         syncBackCallbackRegistration();
 
@@ -1342,12 +1494,53 @@ public class BramsSettingsActivity extends Activity {
         return super.onKeyDown(keyCode, event);
     }
 
+    public void refreshActiveSubPageIfOpen() {
+        if (!inSubPage || currentSubBuilder == null || subPageHost == null) return;
+        final int curY = mainScroll != null ? mainScroll.getScrollY() : 0;
+        if (subPageStickyPanel != null) {
+            toggleCanvasInTree(subPageStickyPanel, false);
+            subPageStickyPanel.removeAllViews();
+            subPageStickyPanel.setVisibility(View.GONE);
+        }
+        subPageHost.removeAllViews();
+        activeStickyTarget = subPageStickyPanel;
+        try {
+            currentSubBuilder.populate(this, subPageHost);
+        } finally {
+            activeStickyTarget = null;
+        }
+        syncStickyVisibility();
+        if (mainScroll != null) {
+            mainScroll.scrollTo(0, curY);
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == 7101) {
+            refreshActiveSubPageIfOpen();
+            if (GBramsToolsUi.hasRecordAudioPermission(this)) {
+                android.widget.Toast.makeText(this, "Đã cấp quyền Micro — sẵn sàng nhập giọng nói trực tiếp", android.widget.Toast.LENGTH_SHORT).show();
+            }
+        }
+    }
+
     private void applyOpenRouteFromIntent(Intent intent) {
         if (intent == null) return;
         String route = intent.getStringExtra("gbrams_open_route");
+        boolean autoReqMic = intent.getBooleanExtra("gbrams_auto_request_mic", false);
+        if (autoReqMic) {
+            intent.removeExtra("gbrams_auto_request_mic");
+        }
         if (route != null && !route.trim().isEmpty()) {
             intent.removeExtra("gbrams_open_route");
             GBramsToolsUi.openUnifiedSubPageByRoute(this, route.trim());
+        }
+        if (autoReqMic && Build.VERSION.SDK_INT >= 23 && !GBramsToolsUi.hasRecordAudioPermission(this)) {
+            try {
+                requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, 7101);
+            } catch (Throwable ignore) {}
         }
     }
 

@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/hungnq131193-ux/GBrams/releases"><img src="https://img.shields.io/badge/Version-1.3.1-5856D6" alt="Version 1.3.1"></a>
+  <a href="https://github.com/hungnq131193-ux/GBrams/releases"><img src="https://img.shields.io/badge/Version-1.3.2-5856D6" alt="Version 1.3.2"></a>
   <img src="https://img.shields.io/badge/Android-10%2B%20(API%2029%E2%80%9336)-3DDC84?logo=android&logoColor=white" alt="Android 10+">
   <img src="https://img.shields.io/badge/Arch-arm64--v8a%20(16KB%20Aligned)-007AFF" alt="arm64-v8a 16KB Aligned">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT%20(Original%20Code)-34C759" alt="MIT License"></a>
@@ -28,24 +28,24 @@ Dự án phục vụ mục đích học tập, nghiên cứu kiến trúc `Input
 ### 1. Kiến trúc 3 chế độ giao diện độc lập (`Brams` · `Liquid` · `Gboard`) & `Phím trống`
 - **Bàn phím cơ 3D (`Brams Engine`)**: Mô phỏng vật lý phím cơ 3D với **236 chủ đề** (22 bộ sưu tập), **18 dáng nắp phím**, **83 mẫu nắp phím 3D tuỳ chỉnh** (gắn cho `Shift`, `?123`, `Enter`, `Xoá`), lò xo đàn hồi, hiệu ứng sập nắp phím khi mở và khung bàn phím xem trước trực tiếp 4–5 hàng ngay trong Cài đặt.
 - **Kính lỏng quang học (`LiquidGlass Engine`)**: Tích hợp lớp khúc xạ thấu kính lồi và làm mờ nền thời gian thực với 8 thanh trượt thông số quang học (hỗ trợ cả phần cứng **Honor MagicOS** lẫn **Universal Blur / `RenderEffect`** trên các thiết bị Android phổ thông) kèm ánh sáng LED RGB xuyên mặt kính.
-- **Giao diện nguyên bản (`Gboard Stock` + `GboardPatches` + LED RGB 3 lớp)**: Giữ trọn phong cách Material 3 / Silk tinh gọn (**Theo hệ thống**, **Sáng**, **Tối**, viền phím, màu linh hoạt Android 12+), tích hợp trọn bộ **GboardPatches** (9 kiểu hiệu ứng nhấn phím, 6 chế độ màu phím, 5 kiểu chuyển động phím + chuyển động trên thanh gợi ý, bảng màu tùy chỉnh 4 ô, sắp xếp thứ tự tab `Emoji · GIF · Nhãn dán · Emoticon · Ký hiệu mở rộng`) đồng thời tương thích song song 100% với **13 chế độ đèn LED RGB** căn khít toạ độ mặt phím thực tế và bán kính viên thuốc `50%` cho phím `?123` / `Enter (✓)`.
+- **Giao diện nguyên bản (`Gboard Stock` + `GboardPatches` + LED RGB 3 lớp)**: Giữ trọn phong cách Material 3 / Silk tinh gọn (**Theo hệ thống**, **Sáng**, **Tối**, **Viền phím** chuẩn không vệt sáng giả, **Cỡ chữ trên phím `75%–130%`**, màu linh hoạt Android 12+), tích hợp trọn bộ **GboardPatches** (9 kiểu hiệu ứng nhấn phím, 6 chế độ màu phím, 5 kiểu chuyển động phím + chuyển động trên thanh gợi ý, bảng màu tùy chỉnh 4 ô, sắp xếp thứ tự tab `Emoji · GIF · Nhãn dán · Emoticon · Ký hiệu mở rộng`) đồng thời tương thích song song 100% với **13 chế độ đèn LED RGB** căn khít toạ độ mặt phím thực tế và bán kính viên thuốc `50%` cho phím `?123` / `Enter (✓)`.
 - **Đổi màu phím nhấn thông minh & Phím trống (`Blank Keys`)**: Hỗ trợ lấy màu nhấn trực tiếp từ biểu tượng **ứng dụng đang mở** (`Theo chủ đề` · `Ứng dụng` · `Tự chọn`) và công tắc **Phím trống** ẩn sạch 100% ký tự/biểu tượng trên cả 3 giao diện (vẫn giữ nguyên thanh gợi ý từ, thanh công cụ và bảng Emoji / Bảng nhớ tạm).
 
-### 2. Nhân gõ Tiếng Việt C++, Bàn phím Tiếng Nhật & Tiếng Hàn chuẩn Gboard (`v1.3.1`)
+### 2. Nhân gõ Tiếng Việt C++, Bàn phím Tiếng Nhật & Tiếng Hàn chuẩn Gboard (`v1.3.2`)
 - **Đầy đủ kiểu gõ Tiếng Việt, 5 bố cục Tiếng Nhật & 3 bố cục Tiếng Hàn chuẩn Gboard**: Hỗ trợ dùng cố định **1 ngôn ngữ** hoặc xoay vòng **nhiều ngôn ngữ** (44+ ngôn ngữ tích hợp & thêm mã quốc tế), chuyển nhanh Tiếng Việt `Telex` · `Telex đơn giản` · `VNI` (tự bật hàng phím số khi chọn `VNI`), bỏ dấu tự do, đặt dấu kiểu mới (`oà, uý`), bật/tắt nhanh **Telex tốc ký phụ âm kép (`cc=ch, kk=kh`)** ngay tại tab **Bàn phím** lẫn đầu trang **Ngôn ngữ & Kiểu gõ**, gõ nhanh phụ âm đầu/cuối; tích hợp trọn vẹn bàn phím **Tiếng Nhật (`ja-JP`)** chuẩn Gboard mặc định gõ **`QWERTY` (Romaji → Hiragana / Kanji)** kèm đủ 5 bố cục (`QWERTY` · `12 phím Kana Flick` · `Godan` · `50 âm` · `Viết tay`) và bàn phím **Tiếng Hàn (`ko-KR`)** đủ 3 bố cục chuẩn Gboard gốc (**`2-Bulsik 두벌식`** · **`Đơn âm 단모음`** · **`10 phím 천지인`**).
 - **Học thói quen thời gian thực & Tự sửa theo ngữ cảnh cá nhân**:
   - Ghi nhận từ vựng và cặp từ ngữ cảnh (`N-gram` + đường cong lãng quên `format 402`) vào `UserHistoryDictionary` **ngay tức thì khi nhấn `Space` hoặc chọn từ gợi ý** mà không cần chờ dấu chấm câu hay đóng bàn phím.
   - Tự động tách biệt mốc đầu câu (`BOS`) khi nhấn **Gửi** trong ứng dụng trò chuyện (Telegram, Messenger, SMS) để không ghép nhầm cặp từ giữa hai tin nhắn khác nhau.
-  - Kết hợp trực tiếp điểm từ điển thói quen cá nhân kèm đối sánh phím lân cận (`ProximityInfo`) vào quyết định tự động sửa khi bấm `Space`, tự nâng dấu trọn cụm từ ghép Tiếng Việt theo ngữ cảnh (`cam on` → `cảm ơn`), bảo vệ cụm từ tiếng Anh song ngữ (`go on`, `market`, `wifi`), và nhấn `Backspace` 1 lần để hoàn tác tức thì + dạy máy nhớ ngay từ gốc.
+  - Kết hợp trực tiếp điểm từ điển thói quen cá nhân kèm đối sánh phím lân cận (`ProximityInfo`) vào quyết định tự động sửa khi bấm `Space`, tự học cặp lỗi xoá-gõ-lại (`onCommittedBackspace`, VD `đag → xoá → đang`), tự nâng dấu trọn cụm từ ghép Tiếng Việt theo ngữ cảnh (`cam on` → `cảm ơn`), bảo vệ cụm từ tiếng Anh song ngữ (`go on`, `market`, `wifi`), và nhấn `Backspace` 1 lần để hoàn tác tức thì + dạy máy nhớ ngay từ gốc.
 - **Chạm sửa dấu từ cũ, Tự tách từ dính & Gõ tắt**: Hỗ trợ chạm hoặc xoá dấu cách để sửa tiếp thanh điệu âm tiết vừa gõ (`VietIme.pass` Re-Composing không gạch chân), khử lặp 3 phím (`deeepseek` → `deepseek`, `cofffee` → `coffee`), giữ từ viết tắt phụ âm đầu (`Qtrọng`, `bthường`), tự tách từ dính dấu cách (`Viterbi`: `xinchao` → `xin chào`) và bộ **Gõ tắt** 3 chế độ tương thích hoàn toàn Telex/VNI.
 
 ### 3. Nhập liệu giọng nói `AI Rambler`, Âm thanh cơ học `0ms` & Cử chỉ phím cách
-- **Nhập giọng nói `AI Rambler` (3 chế độ: `Tiêu chuẩn` · `Nâng cao` · `AI Rambler`)**: Kích hoạt sẵn **AI Rambler** với thanh công cụ AI nổi ngay tại vị trí con trỏ, đọc liên tục tự nhiên, tự lọc từ thừa, hỗ trợ ra lệnh giọng nói, tự nhận diện & chuyển ngôn ngữ Việt – Anh khi nói, nhập giọng nói liền mạch, tắt tiếng bíp Micro và đồng bộ thu âm qua **Micro Bluetooth**.
+- **Nhập giọng nói Gboard gốc (3 chế độ: `Tiêu chuẩn` · `Nâng cao` · `AI Rambler`)**: Mặc định kích hoạt **`Nâng cao`** (`NewS3` / `libdictation_jni.so`) giúp chữ chạy ra trực tiếp theo thời gian thực ngay trong lúc đang nói mà không cần bấm OK, đồng thời giữ trọn chế độ **`AI Rambler`** (thanh công cụ AI nổi, lọc từ thừa, ra lệnh giọng nói), tự chuyển ngôn ngữ Việt – Anh khi nói, tắt tiếng bíp Micro và đồng bộ thu âm qua **Micro Bluetooth**.
 - **Âm thanh 14 dòng switch cơ học (`0ms`) & Động cơ rung Brams**: Xử lý qua `SoundPool` FastMixer tách biệt nhịp nhấn xuống và nhả phím (**231 mẫu âm WAV** căn lề 4-byte không nén), kết hợp đường cong tần số – biên độ rung đặc trưng theo từng dòng switch.
 - **Điều khiển con trỏ & bàn di chuột 2 chiều trên phím cách**: Vuốt ngang nhanh để đổi ngôn ngữ hoặc trượt thước con trỏ theo từng ký tự (không gợn vệt sóng dư sau khi bấm cách), nhấn giữ `350ms` mở bàn di chuột 2 chiều toàn bàn phím.
 
 ### 4. Trung tâm Apple HIG thống nhất & Tiết kiệm pin tuyệt đối (`Zero-Background`)
-- **Một giao diện Apple HIG duy nhất**: Toàn bộ 4 phân mục chính (**Giao diện** · **Cảm giác gõ** · **Ánh sáng** · **Bàn phím**), thanh **Tìm kiếm nhanh không dấu Tiếng Việt** cho hơn 45 chức năng, **Thống kê thói quen đã học** bảo mật quyền riêng tư và trình **Sao lưu & Khôi phục (`.json`)** trọn vẹn cài đặt + dữ liệu học từ cá nhân.
+- **Một giao diện Apple HIG duy nhất**: Toàn bộ 4 phân mục chính (**Giao diện** · **Cảm giác gõ** · **Ánh sáng** · **Bàn phím**), thanh **Tìm kiếm nhanh không dấu Tiếng Việt** cho hơn 45 chức năng, **Máy tính thanh gợi ý** & **Tự đề xuất Dịch khi sao chép ngoại ngữ** đồng bộ 100% bảng màu chủ đề, **Thói quen đã học** (chạm xem chi tiết & xoá lẻ từng mục) bảo mật quyền riêng tư và trình **Sao lưu & Khôi phục (`.json`)** trọn vẹn cài đặt + dữ liệu học từ cá nhân.
 - **0% chạy ngầm khi đóng bàn phím**: Vô hiệu hoá triệt để mọi dịch vụ huấn luyện ngầm (`:train`), thu thập số liệu (`:primes_lifeboat`, `Phenotype`, `DailyPing`) và tác vụ `JobScheduler` / `WorkManager` định kỳ. Ngay khi ẩn bàn phím (`onWindowHidden`), mọi cảm biến màu, bộ đếm khung hình `Choreographer` và luồng âm thanh chờ về mức **0% CPU / 0 FPS**, giữ nguyên phản hồi mở bàn phím tức thì `0ms`.
 
 ---
@@ -55,7 +55,7 @@ Dự án phục vụ mục đích học tập, nghiên cứu kiến trúc `Input
 - **Hệ điều hành**: Android 10 trở lên (`API 29–36`, tương thích đầy đủ Android 14 / 15 / 16 và chuẩn trang bộ nhớ **16KB**).
 - **Kiến trúc CPU**: `arm64-v8a` (64-bit).
 - **Hướng dẫn cài đặt**:
-  1. Tải gói `GBrams-1.3.1-vi.apk` (hoặc bản mới nhất) tại mục [GitHub Releases](https://github.com/hungnq131193-ux/GBrams/releases/latest).
+  1. Tải gói `GBrams-1.3.2-vi.apk` (hoặc bản mới nhất) tại mục [GitHub Releases](https://github.com/hungnq131193-ux/GBrams/releases/latest).
   2. Cài đặt APK, mở ứng dụng **GBrams**, cấp quyền trong **Cài đặt hệ thống → Bàn phím trên màn hình** và chọn **GBrams** làm bàn phím mặc định.
   3. Các bản phát hành tiếp theo có thể kiểm tra, xác thực **SHA-256** và cập nhật OTA trực tiếp ngay trong mục **Bàn phím → Kiểm tra cập nhật** (tự động bảo toàn 100% từ điển thói quen cá nhân).
 

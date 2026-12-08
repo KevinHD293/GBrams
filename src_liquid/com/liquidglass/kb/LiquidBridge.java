@@ -679,6 +679,41 @@ public final class LiquidBridge {
                 (pressColorOn && pressMix > 0.02f) ? (pressMix * 224f) : (105f * inten))));
     }
 
+    /**
+     * Determines whether a Stock Gboard key should draw an explicit keycap border rim/cushion in post-draw lighting.
+     * When "Viền phím" (keyBorderEnabled) is OFF, borderless letter/modifier keys have NO keycap outline and must NEVER
+     * have synthetic rectangular rims painted around them (only pill keys like space/enter keep real cap surfaces).
+     */
+    public static boolean shouldDrawStockGboardKeyBorderRim(
+            boolean keyBorderEnabled,
+            String keyKind,
+            boolean hasRealCapDrawable,
+            boolean rgbOn,
+            boolean pressColorOn,
+            float pressMix) {
+        if (keyBorderEnabled) {
+            return true;
+        }
+        return "space".equals(keyKind) || "enter".equals(keyKind) || hasRealCapDrawable;
+    }
+
+    /**
+     * When "Viền phím" is OFF on Stock Gboard and neither RGB nor an active custom key-press color is firing,
+     * static backlight / functional-key opacity settings must not paint synthetic boxes over borderless keys.
+     */
+    public static boolean shouldSkipBorderlessStockGboardStaticLighting(
+            boolean keyBorderEnabled,
+            String keyKind,
+            boolean hasRealCapDrawable,
+            boolean rgbOn,
+            boolean pressColorOn,
+            float pressMix) {
+        if (keyBorderEnabled || "space".equals(keyKind) || "enter".equals(keyKind) || hasRealCapDrawable) {
+            return false;
+        }
+        return !rgbOn && !(pressColorOn && pressMix > 0.02f);
+    }
+
     public static void drawStockGboardKeyLighting(
             Canvas canvas,
             RectF capRect,
@@ -695,12 +730,49 @@ public final class LiquidBridge {
             Paint cushionPaint,
             Paint rimPaint,
             RectF scratchRect) {
+        drawStockGboardKeyLighting(
+                canvas, capRect, rad, dp, dark, true, "key", true,
+                rgbOn, pressColorOn, keyCol, inten, pressMix,
+                fillPaint, glowPaint, cushionPaint, rimPaint, scratchRect);
+    }
+
+    public static void drawStockGboardKeyLighting(
+            Canvas canvas,
+            RectF capRect,
+            float rad,
+            float dp,
+            boolean dark,
+            boolean keyBorderEnabled,
+            String keyKind,
+            boolean hasRealCapDrawable,
+            boolean rgbOn,
+            boolean pressColorOn,
+            int keyCol,
+            float inten,
+            float pressMix,
+            Paint fillPaint,
+            Paint glowPaint,
+            Paint cushionPaint,
+            Paint rimPaint,
+            RectF scratchRect) {
+        if (shouldSkipBorderlessStockGboardStaticLighting(
+                keyBorderEnabled, keyKind, hasRealCapDrawable, rgbOn, pressColorOn, pressMix)) {
+            return;
+        }
+        boolean allowBorderRim = shouldDrawStockGboardKeyBorderRim(
+                keyBorderEnabled, keyKind, hasRealCapDrawable, rgbOn, pressColorOn, pressMix);
         int fillA = computeStockGboardFillAlpha(dark, rgbOn, pressColorOn, inten, pressMix);
+        if (!allowBorderRim) {
+            fillA = Math.round(fillA * (pressMix > 0.05f ? 0.85f : 0.48f));
+        }
         if (fillA > 2) {
             fillPaint.setColor(withAlpha(keyCol, fillA));
             canvas.drawRoundRect(capRect, rad, rad, fillPaint);
         }
         int haloA = computeStockGboardHaloAlpha(dark, rgbOn, pressColorOn, inten, pressMix);
+        if (!allowBorderRim) {
+            haloA = Math.round(haloA * 0.55f);
+        }
         if (haloA > 3) {
             scratchRect.set(capRect);
             float haloInset = 0.30f * dp;
@@ -709,6 +781,9 @@ public final class LiquidBridge {
             glowPaint.setColor(withAlpha(keyCol, haloA));
             float haloRad = Math.max(1f, rad - haloInset);
             canvas.drawRoundRect(scratchRect, haloRad, haloRad, glowPaint);
+        }
+        if (!allowBorderRim) {
+            return;
         }
         int cushionA = Math.min(155, Math.round(haloA * 1.38f));
         if (cushionA > 4 && capRect.width() > 6f * dp && capRect.height() > 6f * dp) {
@@ -1361,6 +1436,7 @@ public final class LiquidBridge {
                 ? Math.max(1f, bodyHolder.getHeight())
                 : Math.max(1f, boardH - bodyTop);
         float stdLetterW = isGboard ? estimateStandardLetterWidth(keys, boardW) : 0f;
+        boolean gboardKeyBorder = !isGboard || com.bramsgboard.mod.GBramsEnginePrefs.isGboardKeyBorderEnabled(ctx);
 
         sRimPaint.setStrokeWidth(Math.max(1f, 1.35f * dp));
         sLipPaint.setStrokeWidth(Math.max(1f, 2.2f * dp));
@@ -1420,8 +1496,11 @@ public final class LiquidBridge {
             if (inten > 0.02f) {
                 boolean rgbOn = rgbMode != null && !"off".equals(rgbMode);
                 if (isGboard) {
+                    boolean hasCapSurface = gboardKeyBorder || "space".equals(kind) || "enter".equals(kind);
                     drawStockGboardKeyLighting(
-                            canvas, sTmpCapRect, rad, dp, dark, rgbOn, pressColorOn,
+                            canvas, sTmpCapRect, rad, dp, dark,
+                            gboardKeyBorder, kind, hasCapSurface,
+                            rgbOn, pressColorOn,
                             keyCol, inten, pressMix,
                             sFillPaint, sGlowPaint, sLipPaint, sRimPaint, sTmpInnerRect);
                 } else {

@@ -265,11 +265,13 @@ public final class BramsHook {
             if (BramsThemes.isLiquidEngine(ctx)) {
                 BramsThemes.ensureDetachedForLiquid(inputView);
                 BramsThemes.syncBlankKeysOnInputViewIfNeeded(inputView);
+                BramsThemes.syncKeyFontScaleOnInputViewIfNeeded(inputView);
                 return;
             }
             if (BramsThemes.isGboardEngine(ctx)) {
                 BramsThemes.ensureDetachedForStockGboard(inputView);
                 BramsThemes.syncBlankKeysOnInputViewIfNeeded(inputView);
+                BramsThemes.syncKeyFontScaleOnInputViewIfNeeded(inputView);
                 return;
             }
             BramsThemes.ensureDetachedFromLiquid(inputView);
@@ -472,12 +474,14 @@ public final class BramsHook {
                     Glass.key(softKeyView);
                 }
                 BramsThemes.syncBlankStateOnBoundSoftKey(softKeyView);
+                BramsThemes.syncKeyFontScaleOnBoundSoftKey(softKeyView);
             } else if (BramsThemes.isGboardEngine(ctx)) {
                 BramsThemes.restoreViewIfBramsMutated(softKeyView);
                 if (LiquidBridge.isLiquidOwnedDrawable(softKeyView.getBackground())) {
                     softKeyView.setBackground(null);
                 }
                 BramsThemes.syncBlankStateOnBoundSoftKey(softKeyView);
+                BramsThemes.syncKeyFontScaleOnBoundSoftKey(softKeyView);
             }
             if (BramsPrefs.inHeader(softKeyView) || BramsPrefs.isCandidate(softKeyView)) {
                 BramsPrefs.syncSuggestionDividersInTree(
@@ -508,6 +512,7 @@ public final class BramsHook {
             if (BramsThemes.isLiquidEngine(ctx) || BramsThemes.isGboardEngine(ctx)) {
                 BramsThemes.restoreViewIfBramsMutated(softKeyView);
                 BramsThemes.syncBlankStateOnBoundSoftKey(softKeyView);
+                BramsThemes.syncKeyFontScaleOnBoundSoftKey(softKeyView);
             }
             if (BramsPrefs.inHeader(softKeyView) || BramsPrefs.isCandidate(softKeyView)) {
                 BramsPrefs.syncSuggestionDividersInTree(
@@ -528,12 +533,14 @@ public final class BramsHook {
                 BramsThemes.restoreViewIfBramsMutated(softKeyView);
                 LiquidBridge.onLiquidSoftKeyBound(softKeyView);
                 BramsThemes.syncBlankStateOnBoundSoftKey(softKeyView);
+                BramsThemes.syncKeyFontScaleOnBoundSoftKey(softKeyView);
             } else if (BramsThemes.isGboardEngine(ctx)) {
                 BramsThemes.restoreViewIfBramsMutated(softKeyView);
                 if (LiquidBridge.isLiquidOwnedDrawable(softKeyView.getBackground())) {
                     softKeyView.setBackground(null);
                 }
                 BramsThemes.syncBlankStateOnBoundSoftKey(softKeyView);
+                BramsThemes.syncKeyFontScaleOnBoundSoftKey(softKeyView);
             } else {
                 BramsThemes.onSoftKeyBind(softKeyView);
             }
@@ -576,6 +583,8 @@ public final class BramsHook {
             }
             GBramsPowerController.onImeContextCreated(ctx);
             GBramsEnginePrefs.putBool(ctx, GBramsEnginePrefs.KEY_SCRUB_MOVE, false);
+            GBramsEnginePrefs.ensureGboardKeyBorderSeeded(ctx);
+            GBramsSuggestionBar.ensureClipboardListener(ctx);
             GBramsSmartEngine.ensureInitializedAsync(ctx);
             GBramsSmartEngine.ensureGboardLanguagesSynced(ctx);
             if (BramsThemes.isLiquidEngine(ctx)) {
@@ -595,6 +604,7 @@ public final class BramsHook {
             }
             GBramsSmartEngine.ensureGboardLanguagesSynced(ctx);
             BramsThemes.onKeyboardStartInputView(ctx, ei, restarting);
+            GBramsSuggestionBar.onImeResumeCheckClipboard(ctx);
         } catch (Throwable ignore) {}
     }
 
@@ -610,6 +620,7 @@ public final class BramsHook {
             BramsSpacebarController.getSwipeMode(ctx);
             BramsSound.onKeyboardActivate(ctx);
             BramsThemes.onKeyboardWindowShown(ctx);
+            GBramsSuggestionBar.onImeResumeCheckClipboard(ctx);
         } catch (Throwable ignore) {}
     }
 
@@ -619,6 +630,7 @@ public final class BramsHook {
             sActivePointerCount = 0;
             sSpacePointerMask = 0;
             sSpaceTouchedInSession = false;
+            GBramsSuggestionBar.onCalculatorWindowHidden();
             BramsSpacebarController.cancelAll(null);
             BramsThemes.onKeyboardWindowHidden(ctx);
             BramsSound.onKeyboardDeactivate();
@@ -636,6 +648,32 @@ public final class BramsHook {
             } else {
                 BramsThemes.onSystemConfigChanged(ctx, cfg);
             }
+            GBramsSuggestionBar.onThemeOrConfigChanged();
+        } catch (Throwable ignore) {}
+    }
+
+    /** Unified theme-synced calculator & suggestion-bar hooks routed from phr.smali. */
+    public static void onCalculatorInputViewStarted(Object serviceObj) {
+        try {
+            GBramsSuggestionBar.onCalculatorInputViewStarted(serviceObj);
+        } catch (Throwable ignore) {}
+    }
+
+    public static void onCalculatorSelectionUpdated(Object serviceObj, View inputView, int newSelStart, int newSelEnd) {
+        try {
+            GBramsSuggestionBar.onCalculatorSelectionUpdated(serviceObj, inputView, newSelStart, newSelEnd);
+        } catch (Throwable ignore) {}
+    }
+
+    public static void onCalculatorWindowHidden() {
+        try {
+            GBramsSuggestionBar.onCalculatorWindowHidden();
+        } catch (Throwable ignore) {}
+    }
+
+    public static void onKeyboardHolderViewChanged(View holder, Object keyboardTypeObj, View newChild) {
+        try {
+            GBramsSuggestionBar.onKeyboardHolderViewChanged(holder, keyboardTypeObj, newChild);
         } catch (Throwable ignore) {}
     }
 

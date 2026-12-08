@@ -156,6 +156,7 @@ public final class BramsThemesUi {
         previewOuter.addView(previewCard, new LinearLayout.LayoutParams(MATCH, WRAP));
         sticky.addView(previewOuter, new LinearLayout.LayoutParams(MATCH, WRAP));
 
+        GBramsEnginePrefs.ensureGboardKeyBorderSeeded(act);
         final Runnable refreshPreview = new Runnable() {
             @Override
             public void run() {
@@ -168,10 +169,12 @@ public final class BramsThemesUi {
                 boolean numRow = GBramsEnginePrefs.getBool(act, GBramsEnginePrefs.KEY_NUMBER_ROW, false);
                 boolean sysFont = GBramsEnginePrefs.isSystemFontUnified(act);
                 boolean blank = BramsThemes.isBlankKeys(act);
-                stockPreview.updateState(dark, border, dyn, numRow, sysFont, blank);
+                int fontPct = BramsThemes.getLegendScalePct(act);
+                stockPreview.updateState(dark, border, dyn, numRow, sysFont, blank, fontPct);
                 metaTv.setText("Giao diện Gboard gốc  ·  " + mLabel
                         + (dark ? " (Tối)" : " (Sáng)")
                         + (border ? "  ·  Có viền phím" : "  ·  Không viền")
+                        + (fontPct != 100 ? ("  ·  Chữ " + fontPct + "%") : "")
                         + (blank ? "  ·  Phím trống" : ""));
             }
         };
@@ -190,6 +193,7 @@ public final class BramsThemesUi {
                     public void onSelect(int index) {
                         BramsThemes.setGboardThemeMode(act, BramsThemes.GBOARD_MODE_IDS[index]);
                         refreshPreview.run();
+                        act.refreshLiveTestImeIfOpen();
                     }
                 });
         segBox.addView(modeSeg, new LinearLayout.LayoutParams(MATCH, WRAP));
@@ -209,6 +213,7 @@ public final class BramsThemesUi {
                     public void onToggle(boolean checked) {
                         GBramsEnginePrefs.setGboardKeyBorderEnabled(act, checked);
                         refreshPreview.run();
+                        act.refreshLiveTestImeIfOpen();
                     }
                 });
 
@@ -223,9 +228,30 @@ public final class BramsThemesUi {
                         public void onToggle(boolean checked) {
                             BramsThemes.setGboardDynamicColor(act, checked);
                             refreshPreview.run();
+                            act.refreshLiveTestImeIfOpen();
                         }
                     });
         }
+
+        AppleHigUi.addSliderRow(
+                p, optCard, AppleHigUi.IOS_ORANGE, AppleHigUi.ICON_FONT,
+                "Cỡ chữ trên phím", "%", 75, 130, BramsThemes.getLegendScalePct(act), null,
+                new AppleHigUi.SliderListener() {
+                    @Override
+                    public void onProgress(int value, boolean fromUser) {
+                        if (fromUser) {
+                            BramsThemes.previewIntPref(BramsThemes.PREF_LEGEND_SCALE, value);
+                            refreshPreview.run();
+                        }
+                    }
+
+                    @Override
+                    public void onStop(int value) {
+                        BramsThemes.setLegendScalePct(act, value);
+                        act.onCrossTabAppearanceMutated();
+                        refreshPreview.run();
+                    }
+                });
 
         AppleHigUi.addSwitchRow(
                 p, optCard, AppleHigUi.IOS_INDIGO, AppleHigUi.ICON_FONT,
@@ -319,6 +345,7 @@ public final class BramsThemesUi {
         private boolean numberRow;
         private boolean systemFont;
         private boolean blankKeys;
+        private int legendScalePct = 100;
         private int pressedRow = -1;
         private int pressedCol = -1;
         private float tapX = -1f;
@@ -361,16 +388,20 @@ public final class BramsThemesUi {
             boolean num = GBramsEnginePrefs.getBool(ctx, GBramsEnginePrefs.KEY_NUMBER_ROW, false);
             boolean sf = GBramsEnginePrefs.isSystemFontUnified(ctx);
             boolean bk = BramsThemes.isBlankKeys(ctx);
-            updateState(d, b, dyn, num, sf, bk);
+            int pct = BramsThemes.getLegendScalePct(ctx);
+            updateState(d, b, dyn, num, sf, bk, pct);
         }
 
-        void updateState(boolean dark, boolean border, boolean dynamic, boolean numRow, boolean sysFont, boolean blank) {
+        void updateState(
+                boolean dark, boolean border, boolean dynamic,
+                boolean numRow, boolean sysFont, boolean blank, int fontScalePct) {
             this.dark = dark;
             this.keyBorder = border;
             this.dynamicColor = dynamic;
             this.numberRow = numRow;
             this.systemFont = sysFont;
             this.blankKeys = blank;
+            this.legendScalePct = Math.max(75, Math.min(130, fontScalePct));
             textPaint.setTypeface(BramsResContext.resolveKeyboardTypeface(getContext(), sysFont, 400));
             wakePreview();
         }
@@ -552,8 +583,12 @@ public final class BramsThemesUi {
 
                     boolean rgbOn = !"off".equals(rgbMode);
                     if (inten > 0.02f && (rgbOn || (pressColorOn && pressMix > 0.02f))) {
+                        String previewKind = isEnter ? "enter" : (isSpace ? "space" : (isFn ? "shift" : "key"));
+                        boolean hasCapSurface = keyBorder || isEnter || isSpace;
                         com.liquidglass.kb.LiquidBridge.drawStockGboardKeyLighting(
-                                canvas, tmp, keyRad, dp, dark, rgbOn, pressColorOn,
+                                canvas, tmp, keyRad, dp, dark,
+                                keyBorder, previewKind, hasCapSurface,
+                                rgbOn, pressColorOn,
                                 kRgb, inten, pressMix,
                                 paint, glowPaint, cushionPaint, rimPaint, inner);
                     }
@@ -561,7 +596,8 @@ public final class BramsThemesUi {
                     if (!blankKeys) {
                         String drawTxt = isSpace ? "Tiếng Việt" : lbl;
                         textPaint.setColor(isEnter ? enterTxtCol : labelCol);
-                        textPaint.setTextSize(dp * (isSpace ? 11.5f : (lbl.length() > 1 ? 10.8f : 14.5f)));
+                        float fontMul = legendScalePct / 100.0f;
+                        textPaint.setTextSize(dp * fontMul * (isSpace ? 11.5f : (lbl.length() > 1 ? 10.8f : 14.5f)));
                         Paint.FontMetrics fm = textPaint.getFontMetrics();
                         float baseline = tmp.centerY() - (fm.ascent + fm.descent) * 0.5f;
                         canvas.drawText(drawTxt, tmp.centerX(), baseline, textPaint);

@@ -476,6 +476,8 @@ def patch_manifest(data: bytes, target_version: str = "1.0.3") -> bytes:
     s_q_category = add_str("category")
     s_q_main = add_str("android.intent.action.MAIN")
     s_q_launcher = add_str("android.intent.category.LAUNCHER")
+    s_q_speech_svc = add_str("android.speech.RecognitionService")
+    s_q_recog_speech = add_str("android.speech.action.RECOGNIZE_SPEECH")
     launcher_query = [
         make_start_element(NO_NS, s_q_intent, []),
         make_start_element(NO_NS, s_q_action, [
@@ -486,6 +488,18 @@ def patch_manifest(data: bytes, target_version: str = "1.0.3") -> bytes:
             (ns_android, a_name, s_q_launcher, TYPE_STRING, s_q_launcher, 0x01010003),
         ]),
         make_end_element(NO_NS, s_q_category),
+        make_end_element(NO_NS, s_q_intent),
+        make_start_element(NO_NS, s_q_intent, []),
+        make_start_element(NO_NS, s_q_action, [
+            (ns_android, a_name, s_q_speech_svc, TYPE_STRING, s_q_speech_svc, 0x01010003),
+        ]),
+        make_end_element(NO_NS, s_q_action),
+        make_end_element(NO_NS, s_q_intent),
+        make_start_element(NO_NS, s_q_intent, []),
+        make_start_element(NO_NS, s_q_action, [
+            (ns_android, a_name, s_q_recog_speech, TYPE_STRING, s_q_recog_speech, 0x01010003),
+        ]),
+        make_end_element(NO_NS, s_q_action),
         make_end_element(NO_NS, s_q_intent),
     ]
     new_chunks = new_chunks[:queries_end] + launcher_query + new_chunks[queries_end:]

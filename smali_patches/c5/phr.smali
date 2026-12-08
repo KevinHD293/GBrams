@@ -1372,7 +1372,7 @@
 
     iget-object v0, p0, Lphr;->i:Lcom/google/android/libraries/inputmethod/inputview/InputView;
 
-    invoke-static {p0, v0, p1, p2}, Ldev/jason/gboardpatches/extension/calculator/GboardCalculatorLifecycleRuntime;->onSelectionUpdated(Ljava/lang/Object;Landroid/view/View;II)V
+    invoke-static {p0, v0, p1, p2}, Lcom/bramsgboard/mod/BramsHook;->onCalculatorSelectionUpdated(Ljava/lang/Object;Landroid/view/View;II)V
 
     return-void
 .end method
@@ -4153,6 +4153,8 @@
     return v0
 
     :cond_7
+    invoke-static/range {p1 .. p1}, LBramsLatinBridge;->onRootImeEventObserved(Ljava/lang/Object;)V
+
     nop
 
     move-object/from16 v1, p1
@@ -16725,7 +16727,7 @@
     :goto_259
     invoke-static {}, Landroid/os/Trace;->endSection()V
 
-    invoke-static/range {p0 .. p0}, Ldev/jason/gboardpatches/extension/calculator/GboardCalculatorLifecycleRuntime;->onInputViewStarted(Ljava/lang/Object;)V
+    invoke-static/range {p0 .. p0}, Lcom/bramsgboard/mod/BramsHook;->onCalculatorInputViewStarted(Ljava/lang/Object;)V
 
     invoke-static/range {p0 .. p0}, Ldev/jason/gboardpatches/extension/editingaccesspoints/GboardEditingAccessPointsRuntime;->start(Ljava/lang/Object;)V
 
@@ -17173,7 +17175,7 @@
 
     invoke-static {p0}, Ldev/jason/gboardpatches/extension/manualincognito/GboardManualIncognitoRuntime;->onInputWindowHidden(Ljava/lang/Object;)V
 
-    invoke-static {}, Ldev/jason/gboardpatches/extension/calculator/GboardCalculatorLifecycleRuntime;->onInputWindowHidden()V
+    invoke-static {}, Lcom/bramsgboard/mod/BramsHook;->onCalculatorWindowHidden()V
 
     invoke-static {p0}, Lcom/bramsgboard/mod/BramsHook;->onImeWindowHidden(Landroid/content/Context;)V
 

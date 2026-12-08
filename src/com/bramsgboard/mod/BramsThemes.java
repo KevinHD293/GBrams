@@ -155,8 +155,11 @@ public final class BramsThemes {
     private static final int TAG_BLANK_MUTATED = 0x62720315;
     private static final int TAG_BLANK_HIDDEN_CHILD = 0x62720316;
     private static final int TAG_BLANK_APPLIED_STATE = 0x62720317;
+    private static final int TAG_FONT_SCALE_STATE = 0x62720318;
+    private static final int TAG_FONT_SCALE_APPLIED_EPOCH = 0x62720319;
     private static final Object NULL_BG_SENTINEL = new Object();
     private static volatile int sBlankKeysEpoch = 1;
+    private static volatile int sLegendScaleEpoch = 1;
 
     private static volatile Field sKvhActiveViewField;
     private static volatile Field sKvhPreviewViewField;
@@ -433,11 +436,15 @@ public final class BramsThemes {
         sGen++;
         sCachedHdrStamp = 0;
         sCachedTopHdrStamp = 0;
+        GBramsSuggestionBar.onThemeOrConfigChanged();
         View liveIv = sActiveInputViewRef != null ? sActiveInputViewRef.get() : null;
         if (liveIv == null) {
             liveIv = BramsHook.getLastInputView();
         }
         if (!shouldRunBramsRenderer(sAppearanceEngine)) {
+            if (liveIv != null) {
+                syncKeyFontScaleOnInputViewIfNeeded(liveIv);
+            }
             LiquidBridge.onLightingPrefsChanged(liveIv);
             return;
         }
@@ -852,7 +859,11 @@ public final class BramsThemes {
         } else if (PREF_GAP_V.equals(key)) {
             sGapVDp = Math.max(3, Math.min(14, value));
         } else if (PREF_LEGEND_SCALE.equals(key)) {
-            sLegendScalePct = Math.max(75, Math.min(130, value));
+            int nextScale = Math.max(75, Math.min(130, value));
+            if (sLegendScalePct != nextScale) {
+                sLegendScalePct = nextScale;
+                sLegendScaleEpoch++;
+            }
         } else {
             return;
         }
@@ -912,6 +923,142 @@ public final class BramsThemes {
     public static int getGapHDp(Context ctx) { ensurePrefs(ctx); return sGapHDp; }
     public static int getGapVDp(Context ctx) { ensurePrefs(ctx); return sGapVDp; }
     public static int getLegendScalePct(Context ctx) { ensurePrefs(ctx); return sLegendScalePct; }
+
+    public static void setLegendScalePct(Context ctx, int pct) {
+        ensurePrefs(ctx);
+        int clamped = clamp(pct, 75, 130);
+        sLegendScalePct = clamped;
+        sLegendScaleEpoch++;
+        sCachedSyncGen = -1;
+        SharedPreferences sp = BramsPrefs.get(ctx);
+        if (sp != null) {
+            sp.edit().putInt(PREF_LEGEND_SCALE, clamped).apply();
+        }
+        View liveIv = sActiveInputViewRef != null ? sActiveInputViewRef.get() : BramsHook.getLastInputView();
+        if (liveIv != null && !shouldRunBramsRenderer(sAppearanceEngine)) {
+            syncKeyFontScaleOnInputViewIfNeeded(liveIv);
+            liveIv.invalidate();
+        }
+        onAppearancePrefsChanged();
+    }
+
+    /**
+     * Baseline-safe key TextView font scaler (75%–130%) immune to SoftKeyView fast-recycle compounding
+     * on Shift/Caps state changes AND composable with Gboard's internal SoftKeyboardView height-ratio resizes.
+     * @param savedState float[3] = {basePx, lastAppliedPx, lastAppliedScale}
+     */
+    public static float computeScaledKeyTextSizePx(
+            float currentPx, float[] savedState, int scalePct, boolean eligible) {
+        if (!eligible || currentPx <= 0f || savedState == null || savedState.length < 3) {
+            return currentPx;
+        }
+        float scale = clamp(scalePct, 75, 130) / 100.0f;
+        float basePx = savedState[0];
+        float lastAppliedPx = savedState[1];
+        float lastScale = savedState[2] > 0.01f ? savedState[2] : 1.0f;
+
+        if (basePx <= 0f) {
+            basePx = currentPx;
+        } else if (lastAppliedPx > 0f && Math.abs(currentPx - lastAppliedPx) > 0.45f) {
+            // SoftKeyboardView height-ratio or fresh layout style externally updated textSize in-place!
+            basePx = currentPx / lastScale;
+        }
+        float targetPx = basePx * scale;
+        savedState[0] = basePx;
+        savedState[1] = targetPx;
+        savedState[2] = scale;
+        return targetPx;
+    }
+
+    private static void applyKeyFontScaleRecursive(ViewGroup vg, int effPct, int depth) {
+        if (vg == null || depth > 6) return;
+        for (int i = 0, n = vg.getChildCount(); i < n; i++) {
+            View c = vg.getChildAt(i);
+            if (c == null) continue;
+            if (c instanceof TextView) {
+                TextView tv = (TextView) c;
+                CharSequence txt = tv.getText();
+                if (BramsPrefs.hasPrivateUseIconGlyph(txt)) continue;
+                Object tagObj = tv.getTag(TAG_FONT_SCALE_STATE);
+                if (effPct == 100 && !(tagObj instanceof float[])) {
+                    continue;
+                }
+                float[] st = (tagObj instanceof float[] && ((float[]) tagObj).length >= 3)
+                        ? (float[]) tagObj
+                        : new float[3];
+                float curPx = tv.getTextSize();
+                float targetPx = computeScaledKeyTextSizePx(curPx, st, effPct, true);
+                tv.setTag(TAG_FONT_SCALE_STATE, st);
+                if (Math.abs(curPx - targetPx) > 0.25f) {
+                    tv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, targetPx);
+                }
+                if (effPct == 100) {
+                    tv.setTag(TAG_FONT_SCALE_STATE, null);
+                }
+            } else if (c instanceof ViewGroup) {
+                applyKeyFontScaleRecursive((ViewGroup) c, effPct, depth + 1);
+            }
+        }
+    }
+
+    public static void syncKeyFontScaleOnBoundSoftKey(View skv) {
+        if (!(skv instanceof ViewGroup)) return;
+        Context ctx = skv.getContext();
+        ensurePrefs(ctx);
+        int pct = shouldRunBramsRenderer(sAppearanceEngine) ? 100 : sLegendScalePct;
+        boolean eligible = BramsPrefs.isSoftKeyView(skv)
+                && !BramsPrefs.inHeader(skv)
+                && !BramsPrefs.isCandidate(skv)
+                && !isInsideUtilityPanelAncestors(skv);
+        if (!eligible) return;
+        applyKeyFontScaleRecursive((ViewGroup) skv, pct, 0);
+    }
+
+    private static void syncKeyFontScaleInTree(ViewGroup vg, int effPct, int depth) {
+        if (vg == null || depth > 11) return;
+        for (int i = 0, n = vg.getChildCount(); i < n; i++) {
+            View c = vg.getChildAt(i);
+            if (c == null) continue;
+            if (BramsPrefs.isSoftKeyView(c)) {
+                if (c instanceof ViewGroup
+                        && !BramsPrefs.inHeader(c)
+                        && !BramsPrefs.isCandidate(c)) {
+                    applyKeyFontScaleRecursive((ViewGroup) c, effPct, 0);
+                }
+            } else if (c instanceof ViewGroup) {
+                syncKeyFontScaleInTree((ViewGroup) c, effPct, depth + 1);
+            }
+        }
+    }
+
+    public static View resolveActiveHolderView(View holder) {
+        return resolveActiveBodyKeyboardView(holder);
+    }
+
+    public static boolean isUtilityPanelViewTree(View root) {
+        return (root instanceof ViewGroup) && hasUtilityPanelViews((ViewGroup) root, 0);
+    }
+
+    public static void syncKeyFontScaleOnInputViewIfNeeded(View inputView) {
+        if (!(inputView instanceof ViewGroup)) return;
+        Context ctx = inputView.getContext();
+        ensurePrefs(ctx);
+        int effPct = shouldRunBramsRenderer(sAppearanceEngine) ? 100 : sLegendScalePct;
+        int stamp = (sLegendScaleEpoch << 8) ^ effPct;
+        View body = inputView.findViewById(ID_BODY_HOLDER);
+        if (!(body instanceof ViewGroup)) return;
+        View activeChild = resolveActiveBodyKeyboardView(body);
+        View scanRoot = activeChild != null ? activeChild : body;
+        Object applied = scanRoot.getTag(TAG_FONT_SCALE_APPLIED_EPOCH);
+        if (applied instanceof Integer && ((Integer) applied).intValue() == stamp) {
+            return;
+        }
+        boolean isUtility = (scanRoot instanceof ViewGroup) && hasUtilityPanelViews((ViewGroup) scanRoot, 0);
+        if (!isUtility && scanRoot instanceof ViewGroup) {
+            syncKeyFontScaleInTree((ViewGroup) scanRoot, effPct, 0);
+            scanRoot.setTag(TAG_FONT_SCALE_APPLIED_EPOCH, Integer.valueOf(stamp));
+        }
+    }
     public static boolean isLegendCaps(Context ctx) { ensurePrefs(ctx); return sLegendCaps; }
     public static boolean isDigitHints(Context ctx) { ensurePrefs(ctx); return sDigitHints; }
     public static boolean isSymbolHints(Context ctx) { ensurePrefs(ctx); return sSymbolHints; }
@@ -1514,6 +1661,7 @@ public final class BramsThemes {
             View body = inputView.findViewById(ID_BODY_HOLDER);
             if (body instanceof ViewGroup) {
                 syncBlankInBodyTree((ViewGroup) body, false, false, 0);
+                syncKeyFontScaleInTree((ViewGroup) body, 100, 0);
             }
         }
         sGen++;
@@ -4229,6 +4377,7 @@ public final class BramsThemes {
         for (int i = 0, n = cur.getChildCount(); i < n; i++) {
             View c = cur.getChildAt(i);
             if (c == null || BramsPrefs.isSoftKeyView(c)) continue;
+            if (GBramsSuggestionBar.isOwnedSuggestionBarView(c.getTag())) continue;
             if (c instanceof EditText
                     || isTranslateBoxView(c.getId(), c.getTag())
                     || isTranslateHeaderRoot(c.getId(), c.getTag())) {
@@ -4298,6 +4447,7 @@ public final class BramsThemes {
     private static void styleHeaderNode(
             View c, ViewGroup parentVg, q0 pal, float dp, boolean hideDividers, int depth) {
         if (c == null || depth > 12) return;
+        if (GBramsSuggestionBar.isOwnedSuggestionBarView(c.getTag())) return;
         boolean insideBox = parentVg != null && isTranslateBoxView(parentVg.getId(), parentVg.getTag());
         int boxFill = resolveTranslateBoxFillColor(pal);
         int boxTxt = resolveTranslateBoxTextColor(pal, boxFill);

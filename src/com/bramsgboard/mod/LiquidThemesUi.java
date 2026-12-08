@@ -207,6 +207,26 @@ public final class LiquidThemesUi {
                     });
         }
 
+        AppleHigUi.addSliderRow(
+                p, lookCard, AppleHigUi.IOS_ORANGE, AppleHigUi.ICON_FONT,
+                "Cỡ chữ trên phím", "%", 75, 130, BramsThemes.getLegendScalePct(ctx), null,
+                new AppleHigUi.SliderListener() {
+                    @Override
+                    public void onProgress(int value, boolean fromUser) {
+                        if (fromUser) {
+                            BramsThemes.previewIntPref(BramsThemes.PREF_LEGEND_SCALE, value);
+                            syncPreview.run();
+                        }
+                    }
+
+                    @Override
+                    public void onStop(int value) {
+                        BramsThemes.setLegendScalePct(ctx, value);
+                        act.onCrossTabAppearanceMutated();
+                        syncPreview.run();
+                    }
+                });
+
         AppleHigUi.addSwitchRow(
                 p, lookCard, AppleHigUi.IOS_INDIGO, AppleHigUi.ICON_FONT,
                 "Phông chữ hệ thống",
@@ -884,12 +904,14 @@ public final class LiquidThemesUi {
 
                     if (!BramsThemes.isBlankKeys(ctx)) {
                         txtP.setColor(dark ? 0xF2FFFFFF : 0xDE15161C);
+                        float fontMul = BramsThemes.getLegendScalePct(ctx) / 100.0f;
                         if ("GBrams".equals(lbl) || "?123".equals(lbl)) {
-                            txtP.setTextSize(9.5f * dp);
+                            txtP.setTextSize(9.5f * dp * fontMul);
                         } else {
-                            txtP.setTextSize(11f * dp);
+                            txtP.setTextSize(11f * dp * fontMul);
                         }
-                        canvas.drawText(lbl, cx, cy + 3.6f * dp, txtP);
+                        float baseline = cy - (txtP.descent() + txtP.ascent()) * 0.5f;
+                        canvas.drawText(lbl, cx, baseline, txtP);
                     }
                     curX += kw + gapX;
                 }

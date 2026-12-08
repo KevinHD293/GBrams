@@ -309,6 +309,14 @@ public final class BramsLatinBridge {
     public static boolean onSelectCandidate(LatinIme ime, owu cand, boolean commit) {
         try {
             if (cand == null || !(cand.n instanceof SmartCandTag)) {
+                if (commit && cand != null && cand.a != null && ime != null) {
+                    int fbLang = resolveSmartLang(ime);
+                    if (fbLang < 0) fbLang = sLastActiveLang;
+                    GBramsSmartEngine.feedCommittedTextForLearning(
+                            fbLang >= 0 ? fbLang : GBramsSmartEngine.LANG_VI,
+                            cand.a.toString() + " ",
+                            canLearn(ime));
+                }
                 return false;
             }
             if (!commit || ime == null || ime.E == null) {
@@ -377,6 +385,23 @@ public final class BramsLatinBridge {
     private static final int InputType_CLASS_TEXT = 0x00000001;
     private static final int InputType_VARIATION_MASK = 0x00000ff0;
 
+    /**
+     * Passive observer on GoogleInputMethodService root event dispatch (phr.aw):
+     * NEVER intercepts or modifies Gboard's native Voice / AccessPoints / Toolbar pipeline,
+     * only dismisses our floating InputView suggestion capsule when native Voice or Toolbar panels open.
+     */
+    public static void onRootImeEventObserved(Object evObj) {
+        try {
+            if (!(evObj instanceof ohe)) return;
+            ohe ev = (ohe) evObj;
+            if (ev.b == null || ev.b.length == 0 || ev.b[0] == null) return;
+            int code = ev.b[0].c;
+            if (code <= -10000) {
+                com.bramsgboard.mod.GBramsSuggestionBar.onNativeToolbarOrVoiceCodeObserved(code);
+            }
+        } catch (Throwable ignore) {}
+    }
+
     public static boolean onPreEvent(LatinIme ime, ohe ev) {
         try {
             if (ime == null || ev == null || ev.b == null || ev.b.length == 0 || ime.E == null) {
@@ -385,6 +410,9 @@ public final class BramsLatinBridge {
             qbc kd = ev.b[0];
             if (kd == null) return false;
             int code = kd.c;
+            if (code <= -10000) {
+                com.bramsgboard.mod.GBramsSuggestionBar.onNativeToolbarOrVoiceCodeObserved(code);
+            }
             boolean isGlideEv = (ev.t != null && ev.t.length > 0) || code == -10028 || code == -10029;
             if (!isGlideEv) {
                 if (code == KeyEvent.KEYCODE_SPACE
@@ -450,6 +478,9 @@ public final class BramsLatinBridge {
             qbc kd = ev.b[0];
             if (kd == null) return false;
             int code = kd.c;
+            if (code <= -10000) {
+                com.bramsgboard.mod.GBramsSuggestionBar.onNativeToolbarOrVoiceCodeObserved(code);
+            }
             boolean isGlideEv = (ev.t != null && ev.t.length > 0) || code == -10028 || code == -10029;
             if (!isGlideEv) {
                 if (code == KeyEvent.KEYCODE_SPACE
@@ -558,6 +589,9 @@ public final class BramsLatinBridge {
                         ime.E.i();
                         return true;
                     }
+                    // Notify SmartEngine that 1 committed character was deleted so N-gram buffer stays clean
+                    // and user backspace+retype self-corrections are learned accurately!
+                    GBramsSmartEngine.onCommittedBackspace(lang, before, canLearn(ime));
                     // Gate 1: synchronously arm syllable before deleted char at 0ms!
                     if (lang == GBramsSmartEngine.LANG_VI) {
                         GBramsSmartEngine.armRecomposeAfterBackspace(gc.b, gc.c, gc.d);

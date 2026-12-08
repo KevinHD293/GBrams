@@ -39,6 +39,7 @@ public final class GBramsToolsUi {
     public static final String PREF_FILE_AI_WRITING_TOOLS = "gboard_ai_writing_tools";
 
     public static final String PREF_VOICE_DICTATION_MODE = "brams_voice_dictation_mode";
+    public static final String PREF_VOICE_STREAMING_MIGRATED_132 = "brams_voice_streaming_v132";
     public static final String KEY_ADV_VOICE_ENABLED = "pref_advanced_voice_typing_enabled";
     public static final String KEY_ADV_VOICE_BACKEND = "pref_advanced_voice_backend";
     public static final String KEY_ADV_VOICE_DISABLE_BEEP = "pref_advanced_voice_disable_voice_beep";
@@ -327,7 +328,8 @@ public final class GBramsToolsUi {
 
     public static void openHabitStatsSubPage(final BramsSettingsActivity act) {
         if (act == null) return;
-        act.openSubPage("Bàn phím", "Thói quen đã học", new BramsSettingsActivity.SubPageBuilder() {
+        String backLbl = act.getCurrentTabLabel();
+        act.openSubPage(backLbl != null ? backLbl : "Bàn phím", "Thói quen đã học", new BramsSettingsActivity.SubPageBuilder() {
             @Override
             public void populate(BramsSettingsActivity a, LinearLayout host) {
                 populateHabitStatsPage(a, host);
@@ -387,32 +389,42 @@ public final class GBramsToolsUi {
 
         final GBramsSmartEngine.HabitStats stats = GBramsSmartEngine.getLearnedHabitStats(ctx);
         if (!GBramsSmartEngine.isReady()) {
+            GBramsSmartEngine.ensureInitializedAsync(ctx);
             host.postDelayed(new Runnable() {
                 @Override
                 public void run() {
-                    if (!act.isFinishing() && GBramsSmartEngine.isReady() && host.isShown()) {
+                    if (!act.isFinishing() && GBramsSmartEngine.isReady()
+                            && host.isShown() && !act.hasNestedSubPage()) {
                         populateHabitStatsPage(act, host);
                     }
                 }
             }, 220L);
         }
 
-        AppleHigUi.addSectionHeader(p, host, "Tổng quan dữ liệu học cá nhân");
+        AppleHigUi.addSectionHeader(p, host, "Tổng quan dữ liệu học cá nhân (chạm để xem chi tiết)");
         LinearLayout sumCard = AppleHigUi.createInsetCard(p);
         addStatMetricRow(p, sumCard, AppleHigUi.IOS_RED, AppleHigUi.ICON_BOOK,
-                "Từ vựng Tiếng Việt", stats.viWordCount + " từ");
+                "Từ vựng Tiếng Việt", stats.viWordCount + " từ",
+                openHabitDetailAction(act, GBramsSmartEngine.HABIT_CAT_VI_WORDS, "Từ vựng Tiếng Việt"));
         addStatMetricRow(p, sumCard, AppleHigUi.IOS_BLUE, AppleHigUi.ICON_GLOBE,
-                "Từ vựng Tiếng Anh", stats.enWordCount + " từ");
+                "Từ vựng Tiếng Anh", stats.enWordCount + " từ",
+                openHabitDetailAction(act, GBramsSmartEngine.HABIT_CAT_EN_WORDS, "Từ vựng Tiếng Anh"));
+        addStatMetricRow(p, sumCard, AppleHigUi.IOS_ORANGE, AppleHigUi.ICON_MAGIC,
+                "Cặp lỗi tự sửa đã ghi nhớ", stats.userCorrectionCount + " cặp",
+                openHabitDetailAction(act, GBramsSmartEngine.HABIT_CAT_USER_CORRECTIONS, "Cặp lỗi tự sửa đã học"));
         addStatMetricRow(p, sumCard, AppleHigUi.IOS_PURPLE, AppleHigUi.ICON_SPARKLE,
-                "Cụm từ ngữ cảnh (N-gram)", stats.contextPhraseCount + " cụm");
+                "Cụm từ ngữ cảnh (N-gram)", stats.contextPhraseCount + " cụm",
+                openHabitDetailAction(act, GBramsSmartEngine.HABIT_CAT_CONTEXT_PHRASES, "Cụm từ ngữ cảnh (N-gram)"));
         addStatMetricRow(p, sumCard, AppleHigUi.IOS_TEAL, AppleHigUi.ICON_CLIPBOARD,
-                "Email & định danh cá nhân", stats.emailCount + " mục");
+                "Email & định danh cá nhân", stats.emailCount + " mục",
+                openHabitDetailAction(act, GBramsSmartEngine.HABIT_CAT_EMAILS, "Email & định danh cá nhân"));
         addStatMetricRow(p, sumCard, AppleHigUi.IOS_GREEN, AppleHigUi.ICON_MAGIC,
-                "Số câu đã phân tích", stats.analyzedSentenceCount + " câu");
+                "Số câu đã phân tích", stats.analyzedSentenceCount + " câu",
+                openHabitDetailAction(act, GBramsSmartEngine.HABIT_CAT_SENTENCES, "Số câu đã phân tích"));
         AppleHigUi.mountInsetCard(p, host, sumCard);
         AppleHigUi.addSectionFooter(
                 p, host,
-                "Toàn bộ dữ liệu học thói quen được lưu cục bộ trên thiết bị, tự thích nghi theo tần suất sử dụng và không bao giờ gửi lên mạng.");
+                "Chạm vào bất kỳ dòng nào để xem chi tiết các từ vựng, cụm ngữ cảnh hoặc cặp lỗi tự sửa đã học (có thể tìm kiếm và xoá lẻ từng mục). Toàn bộ dữ liệu chỉ lưu cục bộ trên máy.");
 
         AppleHigUi.addSectionHeader(p, host, "Từ vựng đã ghi nhớ");
         LinearLayout wordsCard = AppleHigUi.createInsetCard(p);
@@ -423,12 +435,19 @@ public final class GBramsToolsUi {
         String[] vocabIcons = new String[]{
             AppleHigUi.ICON_BOOK, AppleHigUi.ICON_FONT, AppleHigUi.ICON_GLOBE, AppleHigUi.ICON_SPARKLE
         };
+        String[] vocabCats = new String[]{
+            GBramsSmartEngine.HABIT_CAT_ALL_WORDS,
+            GBramsSmartEngine.HABIT_CAT_ACCENTED_WORDS,
+            GBramsSmartEngine.HABIT_CAT_UNACCENTED_WORDS,
+            GBramsSmartEngine.HABIT_CAT_FREQUENT_WORDS
+        };
         for (int i = 0; i < vocabRows.length; i++) {
             addStatMetricRow(
                     p, wordsCard,
                     vocabCols[i % vocabCols.length],
                     vocabIcons[i % vocabIcons.length],
-                    vocabRows[i][0], vocabRows[i][1]);
+                    vocabRows[i][0], vocabRows[i][1],
+                    openHabitDetailAction(act, vocabCats[i % vocabCats.length], vocabRows[i][0]));
         }
         AppleHigUi.mountInsetCard(p, host, wordsCard);
 
@@ -441,17 +460,21 @@ public final class GBramsToolsUi {
         String[] phraseIcons = new String[]{
             AppleHigUi.ICON_SPARKLE, AppleHigUi.ICON_KEYBOARD, AppleHigUi.ICON_MAGIC, AppleHigUi.ICON_GAUGE
         };
+        String[] phraseCats = new String[]{
+            GBramsSmartEngine.HABIT_CAT_CONTEXT_PHRASES,
+            GBramsSmartEngine.HABIT_CAT_SENTENCE_STARTERS,
+            GBramsSmartEngine.HABIT_CAT_STRONG_CONTEXTS,
+            GBramsSmartEngine.HABIT_CAT_CONTEXT_PHRASES
+        };
         for (int i = 0; i < phraseRows.length; i++) {
             addStatMetricRow(
                     p, phraseCard,
                     phraseCols[i % phraseCols.length],
                     phraseIcons[i % phraseIcons.length],
-                    phraseRows[i][0], phraseRows[i][1]);
+                    phraseRows[i][0], phraseRows[i][1],
+                    openHabitDetailAction(act, phraseCats[i % phraseCats.length], phraseRows[i][0]));
         }
         AppleHigUi.mountInsetCard(p, host, phraseCard);
-        AppleHigUi.addSectionFooter(
-                p, host,
-                "Chỉ hiển thị số liệu thống kê tổng hợp; nội dung từ vựng và câu chữ cá nhân luôn được ẩn để bảo mật.");
 
         AppleHigUi.addSectionHeader(p, host, "Quản lý dữ liệu");
         LinearLayout actionCard = AppleHigUi.createInsetCard(p);
@@ -475,26 +498,195 @@ public final class GBramsToolsUi {
         AppleHigUi.mountInsetCard(p, host, actionCard);
     }
 
+    private static Runnable openHabitDetailAction(
+            final BramsSettingsActivity act, final String categoryKey, final String pageTitle) {
+        return new Runnable() {
+            @Override
+            public void run() {
+                act.openSubPage("Thói quen", pageTitle, new BramsSettingsActivity.SubPageBuilder() {
+                    @Override
+                    public void populate(BramsSettingsActivity a, LinearLayout subHost) {
+                        populateHabitDetailSubPage(a, subHost, categoryKey, pageTitle);
+                    }
+                });
+            }
+        };
+    }
+
+    public static void populateHabitDetailSubPage(
+            final BramsSettingsActivity act,
+            final LinearLayout host,
+            final String categoryKey,
+            final String pageTitle) {
+        final AppleHigUi.HigPalette p = act.hig;
+        host.removeAllViews();
+
+        final List<GBramsSmartEngine.LearnedDetailItem> allItems =
+                new ArrayList<GBramsSmartEngine.LearnedDetailItem>(
+                        GBramsSmartEngine.queryLearnedHabitDetails(act, categoryKey));
+
+        // Search input card
+        LinearLayout searchCard = AppleHigUi.createInsetCard(p);
+        final android.widget.EditText filterEt = new android.widget.EditText(act);
+        filterEt.setHint("Tìm trong " + (pageTitle != null ? pageTitle.toLowerCase(java.util.Locale.ROOT) : "mục đã học") + "…");
+        filterEt.setHintTextColor(p.tertiaryLabel);
+        filterEt.setTextColor(p.label);
+        filterEt.setTextSize(15f);
+        filterEt.setSingleLine(true);
+        filterEt.setBackground(null);
+        filterEt.setPadding(p.px(16f), p.px(12f), p.px(16f), p.px(12f));
+        searchCard.addView(filterEt, new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP));
+        AppleHigUi.mountInsetCard(p, host, searchCard);
+
+        final TextView countHeaderTv = AppleHigUi.label(act, "", 13f, p.secondaryLabel, 1);
+        countHeaderTv.setPadding(p.px(22f), p.px(10f), p.px(22f), p.px(6f));
+        host.addView(countHeaderTv, new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP));
+
+        final LinearLayout listContainer = new LinearLayout(act);
+        listContainer.setOrientation(LinearLayout.VERTICAL);
+        host.addView(listContainer, new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP));
+
+        final int[] maxVisible = new int[]{100};
+        final Runnable[] renderListRef = new Runnable[1];
+        renderListRef[0] = new Runnable() {
+            @Override
+            public void run() {
+                listContainer.removeAllViews();
+                String q = filterEt.getText() != null
+                        ? GBramsSearch.normalizeText(filterEt.getText().toString().trim())
+                        : "";
+                List<GBramsSmartEngine.LearnedDetailItem> filtered =
+                        new ArrayList<GBramsSmartEngine.LearnedDetailItem>();
+                for (int i = 0; i < allItems.size(); i++) {
+                    GBramsSmartEngine.LearnedDetailItem it = allItems.get(i);
+                    if (q.isEmpty()
+                            || GBramsSearch.normalizeText(it.primaryText).contains(q)
+                            || GBramsSearch.normalizeText(it.secondaryMeta).contains(q)) {
+                        filtered.add(it);
+                    }
+                }
+                countHeaderTv.setText("CHI TIẾT ĐÃ HỌC (" + filtered.size() + " MỤC)");
+                if (filtered.isEmpty()) {
+                    LinearLayout emptyCard = AppleHigUi.createInsetCard(p);
+                    TextView emptyTv = AppleHigUi.label(
+                            act,
+                            allItems.isEmpty()
+                                    ? "Chưa có dữ liệu ở mục này. Khi bạn gõ phím, chọn từ gợi ý hoặc sửa lại từ vừa gõ, hệ thống sẽ tự động học và hiển thị chi tiết tại đây."
+                                    : "Không tìm thấy mục nào khớp với từ khoá tìm kiếm.",
+                            14.2f, p.secondaryLabel, 0);
+                    emptyTv.setPadding(p.px(16f), p.px(16f), p.px(16f), p.px(16f));
+                    emptyCard.addView(emptyTv, new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP));
+                    AppleHigUi.mountInsetCard(p, listContainer, emptyCard);
+                    return;
+                }
+
+                LinearLayout itemsCard = AppleHigUi.createInsetCard(p);
+                int limit = Math.min(filtered.size(), maxVisible[0]);
+                for (int i = 0; i < limit; i++) {
+                    final GBramsSmartEngine.LearnedDetailItem item = filtered.get(i);
+                    AppleHigUi.addInsetSeparator(p, itemsCard, false);
+                    LinearLayout row = new LinearLayout(act);
+                    row.setOrientation(LinearLayout.HORIZONTAL);
+                    row.setGravity(Gravity.CENTER_VERTICAL);
+                    row.setPadding(p.px(16f), p.px(11f), p.px(14f), p.px(11f));
+
+                    LinearLayout textBox = new LinearLayout(act);
+                    textBox.setOrientation(LinearLayout.VERTICAL);
+                    TextView pTv = AppleHigUi.label(act, item.primaryText, 15.5f, p.label, 1);
+                    TextView sTv = AppleHigUi.label(act, item.secondaryMeta, 12.5f, p.secondaryLabel, 0);
+                    sTv.setPadding(0, p.px(2f), 0, 0);
+                    textBox.addView(pTv);
+                    textBox.addView(sTv);
+                    row.addView(textBox, new LinearLayout.LayoutParams(0, AppleHigUi.WRAP, 1f));
+
+                    if (item.deletable && item.rawKey != null && !item.rawKey.isEmpty()) {
+                        TextView delBtn = AppleHigUi.label(act, "Xoá", 13f, AppleHigUi.IOS_RED, 1);
+                        delBtn.setPadding(p.px(11f), p.px(6f), p.px(11f), p.px(6f));
+                        android.graphics.drawable.GradientDrawable delBg = new android.graphics.drawable.GradientDrawable();
+                        delBg.setCornerRadius(p.px(10f));
+                        delBg.setColor(p.dark ? 0x33FF453A : 0x1FFF3B30);
+                        delBtn.setBackground(delBg);
+                        delBtn.setOnClickListener(new View.OnClickListener() {
+                            @Override
+                            public void onClick(View v) {
+                                if (GBramsSmartEngine.removeLearnedHabitItem(act, categoryKey, item.lang, item.rawKey)) {
+                                    allItems.remove(item);
+                                    GBramsTypingUi.onActivityResume();
+                                    renderListRef[0].run();
+                                }
+                            }
+                        });
+                        row.addView(delBtn, new LinearLayout.LayoutParams(AppleHigUi.WRAP, AppleHigUi.WRAP));
+                    } else if (item.count > 0 && GBramsSmartEngine.HABIT_CAT_SENTENCES.equals(categoryKey)) {
+                        TextView cntBadge = AppleHigUi.label(act, item.count + "", 15f, p.blue, 1);
+                        row.addView(cntBadge, new LinearLayout.LayoutParams(AppleHigUi.WRAP, AppleHigUi.WRAP));
+                    }
+                    itemsCard.addView(row, new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP));
+                }
+                if (filtered.size() > limit) {
+                    AppleHigUi.addInsetSeparator(p, itemsCard, false);
+                    TextView moreTv = AppleHigUi.label(
+                            act, "Xem thêm " + (filtered.size() - limit) + " mục nữa…", 14.5f, p.blue, 1);
+                    moreTv.setGravity(Gravity.CENTER);
+                    moreTv.setPadding(p.px(16f), p.px(13f), p.px(16f), p.px(13f));
+                    moreTv.setOnClickListener(new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            maxVisible[0] += 100;
+                            renderListRef[0].run();
+                        }
+                    });
+                    itemsCard.addView(moreTv, new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP));
+                }
+                AppleHigUi.mountInsetCard(p, listContainer, itemsCard);
+            }
+        };
+
+        filterEt.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(android.text.Editable s) {
+                maxVisible[0] = 100;
+                renderListRef[0].run();
+            }
+        });
+        renderListRef[0].run();
+    }
+
     private static void addStatMetricRow(
-            AppleHigUi.HigPalette p, LinearLayout card, int badgeCol, String icon, String title, String val) {
-        AppleHigUi.addInsetSeparator(p, card, true);
-        LinearLayout row = new LinearLayout(p.ctx);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setMinimumHeight(p.px(46f));
-        row.setPadding(p.px(16f), p.px(10f), p.px(16f), p.px(10f));
+            AppleHigUi.HigPalette p,
+            LinearLayout card,
+            int badgeCol,
+            String icon,
+            String title,
+            String val,
+            final Runnable onClick) {
+        TextView valTv = AppleHigUi.addNavigationRow(p, card, badgeCol, icon, title, null, val, onClick);
+        if (valTv != null) {
+            valTv.setTextColor(p.blue);
+            valTv.setTypeface(AppleHigUi.cachedTypeface(1));
+        }
+    }
 
-        android.widget.FrameLayout badge = AppleHigUi.createSquircleBadge(p, badgeCol, icon);
-        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(p.px(29f), p.px(29f));
-        blp.rightMargin = p.px(12f);
-        row.addView(badge, blp);
+    public static boolean isSuggestionCalculatorEnabled(Context ctx) {
+        if (ctx == null) return true;
+        SharedPreferences ce = openCePrefs(ctx, PREF_FILE_PATCHES);
+        SharedPreferences de = openDevicePrefs(ctx, PREF_FILE_PATCHES);
+        if (de != null && de.contains(GBramsSuggestionBar.PREF_CALC_ENABLED)) {
+            return de.getBoolean(GBramsSuggestionBar.PREF_CALC_ENABLED, true);
+        }
+        if (ce != null && ce.contains(GBramsSuggestionBar.PREF_CALC_ENABLED)) {
+            return ce.getBoolean(GBramsSuggestionBar.PREF_CALC_ENABLED, true);
+        }
+        return readSyncedBool(ctx, PREF_FILE_PATCHES, GBramsSuggestionBar.PREF_QUICK_INSERT_ENABLED, true);
+    }
 
-        row.addView(AppleHigUi.label(p.ctx, title, 15.5f, p.label, 0),
-                new LinearLayout.LayoutParams(0, AppleHigUi.WRAP, 1f));
-        TextView vTv = AppleHigUi.label(p.ctx, val, 15f, p.blue, 1);
-        vTv.setSingleLine(true);
-        row.addView(vTv, new LinearLayout.LayoutParams(AppleHigUi.WRAP, AppleHigUi.WRAP));
-        card.addView(row, new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP));
+    public static void setSuggestionCalculatorEnabled(Context ctx, boolean enabled) {
+        putSyncedBool(ctx, PREF_FILE_PATCHES, GBramsSuggestionBar.PREF_QUICK_INSERT_ENABLED, enabled);
+        putSyncedBool(ctx, PREF_FILE_PATCHES, GBramsSuggestionBar.PREF_CALC_ENABLED, enabled);
+        if (!enabled) {
+            GBramsSuggestionBar.onCalculatorWindowHidden();
+        }
     }
 
     // =========================================================================
@@ -1308,10 +1500,10 @@ public final class GBramsToolsUi {
     public static String describeVoiceDictationMode(int mode) {
         int norm = clampVoiceDictationMode(mode);
         if (norm == VOICE_MODE_RAMBLER) {
-            return "AI Rambler: đọc liên tục tự nhiên, thanh công cụ AI nổi tại con trỏ, tự lọc từ thừa & ra lệnh giọng nói";
+            return "AI Rambler: đọc đoạn dài tự lọc từ thừa & ra lệnh AI chỉnh sửa (hiện chữ sau khi ngắt câu hoặc bấm ✓)";
         }
         if (norm == VOICE_MODE_ADVANCED) {
-            return "Nâng cao: nhận diện giọng nói phản hồi nhanh theo thời gian thực và tự gợi ý dấu câu";
+            return "Nâng cao (Khuyên dùng): chữ chạy ra trực tiếp ngay khi đang nói theo thời gian thực (không cần bấm OK) & tự điền dấu câu";
         }
         return "Tiêu chuẩn: nhập văn bản bằng giọng nói truyền thống cơ bản";
     }
@@ -1319,13 +1511,23 @@ public final class GBramsToolsUi {
     public static int getVoiceDictationMode(Context ctx) {
         Integer cached = sCachedVoiceMode;
         if (cached != null) return cached.intValue();
-        int resolved = VOICE_MODE_RAMBLER;
+        int resolved = VOICE_MODE_ADVANCED;
         if (ctx != null) {
             SharedPreferences bsp = BramsPrefs.get(ctx);
-            if (bsp != null && bsp.contains(PREF_VOICE_DICTATION_MODE)) {
-                resolved = clampVoiceDictationMode(bsp.getInt(PREF_VOICE_DICTATION_MODE, VOICE_MODE_RAMBLER));
-            } else if (GBramsEnginePrefs.getBool(ctx, GBramsEnginePrefs.KEY_ENABLE_JETSON, false)) {
-                resolved = VOICE_MODE_RAMBLER;
+            if (bsp != null) {
+                boolean migrated = bsp.getBoolean(PREF_VOICE_STREAMING_MIGRATED_132, false);
+                if (!migrated) {
+                    int prev = bsp.contains(PREF_VOICE_DICTATION_MODE)
+                            ? clampVoiceDictationMode(bsp.getInt(PREF_VOICE_DICTATION_MODE, VOICE_MODE_ADVANCED))
+                            : VOICE_MODE_ADVANCED;
+                    resolved = (prev == VOICE_MODE_RAMBLER) ? VOICE_MODE_ADVANCED : prev;
+                    bsp.edit()
+                            .putBoolean(PREF_VOICE_STREAMING_MIGRATED_132, true)
+                            .putInt(PREF_VOICE_DICTATION_MODE, resolved)
+                            .apply();
+                } else if (bsp.contains(PREF_VOICE_DICTATION_MODE)) {
+                    resolved = clampVoiceDictationMode(bsp.getInt(PREF_VOICE_DICTATION_MODE, VOICE_MODE_ADVANCED));
+                }
             }
         }
         sCachedVoiceMode = Integer.valueOf(resolved);
@@ -1338,7 +1540,10 @@ public final class GBramsToolsUi {
         if (ctx != null) {
             SharedPreferences bsp = BramsPrefs.get(ctx);
             if (bsp != null) {
-                bsp.edit().putInt(PREF_VOICE_DICTATION_MODE, clamped).apply();
+                bsp.edit()
+                        .putBoolean(PREF_VOICE_STREAMING_MIGRATED_132, true)
+                        .putInt(PREF_VOICE_DICTATION_MODE, clamped)
+                        .apply();
             }
             SharedPreferences liqSp = Prefs.get(ctx);
             if (liqSp != null) {
@@ -1424,7 +1629,7 @@ public final class GBramsToolsUi {
         AppleHigUi.addSwitchRow(
                 p, modeCard, AppleHigUi.IOS_RED, AppleHigUi.ICON_MIC,
                 "Bật nhập liệu bằng giọng nói",
-                "Hiển thị nút Micro trên thanh gợi ý để chuyển giọng nói thành văn bản",
+                "Chạm nút Micro để chữ chạy trực tiếp ngay khi đang nói (không cần bấm OK)",
                 GBramsEnginePrefs.getBool(ctx, GBramsEnginePrefs.KEY_VOICE_INPUT, true),
                 new AppleHigUi.ToggleListener() {
                     @Override
@@ -1658,12 +1863,12 @@ public final class GBramsToolsUi {
         AppleHigUi.addSwitchRow(
                 p, card, AppleHigUi.IOS_BLUE, AppleHigUi.ICON_TRANSLATE,
                 "Tự đề xuất Dịch khi sao chép ngoại ngữ",
-                "Hiển thị gợi ý dịch nhanh ngay trên thanh công cụ khi phát hiện văn bản ngoại ngữ",
-                GBramsEnginePrefs.getBool(ctx, GBramsEnginePrefs.KEY_AUTO_SHOW_TRANSLATE, false),
+                "Tự nhận diện văn bản ngoại ngữ vừa sao chép và hiện nút Dịch / Chèn nhanh trên thanh gợi ý",
+                GBramsSuggestionBar.isClipboardAutoTranslateEnabled(ctx),
                 new AppleHigUi.ToggleListener() {
                     @Override
                     public void onToggle(boolean checked) {
-                        GBramsEnginePrefs.putBool(ctx, GBramsEnginePrefs.KEY_AUTO_SHOW_TRANSLATE, checked);
+                        GBramsSuggestionBar.setClipboardAutoTranslateEnabled(ctx, checked);
                     }
                 });
 
@@ -1792,12 +1997,12 @@ public final class GBramsToolsUi {
         AppleHigUi.addSwitchRow(
                 p, extCard, AppleHigUi.IOS_PURPLE, AppleHigUi.ICON_PUZZLE,
                 "Chèn nhanh & Máy tính trên thanh gợi ý",
-                "Tự tính phép toán (VD: 125*8=) và chèn nhanh ngày giờ",
-                readSyncedBool(ctx, PREF_FILE_PATCHES, "pref_quick_insert_enabled", true),
+                "Tự tính phép toán đồng bộ giao diện (VD: 125*8=) và chèn nhanh ngày giờ",
+                isSuggestionCalculatorEnabled(ctx),
                 new AppleHigUi.ToggleListener() {
                     @Override
                     public void onToggle(boolean checked) {
-                        putSyncedBool(ctx, PREF_FILE_PATCHES, "pref_quick_insert_enabled", checked);
+                        setSuggestionCalculatorEnabled(ctx, checked);
                     }
                 });
 

@@ -199,6 +199,7 @@ public final class GBramsSmartEngine {
                 boolean useProximity, int dictSourceType, boolean boostExact,
                 int[] outFromType, boolean[] outIsApron, long deadlineMs);
         boolean addUnigram(long historyPtr, int[] wordCodes, int probability, int timestampSec);
+        default boolean removeUnigram(long historyPtr, int[] wordCodes) { return false; }
         int nextHistoryWord(long dictPtr, int token, int[] outCodePoints, boolean[] outIsBos);
         void getWordProperty(
                 long dictPtr, int[] wordCodes, boolean isBos,
@@ -267,6 +268,7 @@ public final class GBramsSmartEngine {
             SmartNativeBridge.querySuggestions(dp, mp, pp, sp, xc, yc, tm, pid, ic, isz, so, pw, bos, oc, ocp, osc, osi, ot, oac, owp, olm, lw, up, dst, be, oft, oia, dl);
         }
         @Override public boolean addUnigram(long hp, int[] wc, int pr, int ts) { return SmartNativeBridge.addUnigram(hp, wc, pr, ts); }
+        @Override public boolean removeUnigram(long hp, int[] wc) { return SmartNativeBridge.removeUnigram(hp, wc); }
         @Override public int nextHistoryWord(long dp, int tok, int[] ocp, boolean[] obos) {
             return SmartNativeBridge.nextHistoryWord(dp, tok, ocp, obos);
         }
@@ -372,6 +374,66 @@ public final class GBramsSmartEngine {
         }
     }
 
+    public static final String HABIT_CAT_VI_WORDS = "vi_words";
+    public static final String HABIT_CAT_EN_WORDS = "en_words";
+    public static final String HABIT_CAT_ALL_WORDS = "all_words";
+    public static final String HABIT_CAT_ACCENTED_WORDS = "accented_words";
+    public static final String HABIT_CAT_UNACCENTED_WORDS = "unaccented_words";
+    public static final String HABIT_CAT_FREQUENT_WORDS = "frequent_words";
+    public static final String HABIT_CAT_CONTEXT_PHRASES = "context_phrases";
+    public static final String HABIT_CAT_SENTENCE_STARTERS = "sentence_starters";
+    public static final String HABIT_CAT_STRONG_CONTEXTS = "strong_contexts";
+    public static final String HABIT_CAT_USER_CORRECTIONS = "user_corrections";
+    public static final String HABIT_CAT_EMAILS = "emails";
+    public static final String HABIT_CAT_SENTENCES = "sentences";
+    private static final String PREF_USER_SELF_CORRECTIONS = "smart_user_self_corrections_v1";
+
+    public static final class LearnedDetailItem {
+        public final String primaryText;
+        public final String secondaryMeta;
+        public final int lang;
+        public final String rawKey;
+        public final int score;
+        public final int count;
+        public final int lastUsedSec;
+        public final boolean deletable;
+
+        public LearnedDetailItem(
+                String primaryText,
+                String secondaryMeta,
+                int lang,
+                String rawKey,
+                int score,
+                int count,
+                int lastUsedSec,
+                boolean deletable) {
+            this.primaryText = primaryText;
+            this.secondaryMeta = secondaryMeta;
+            this.lang = lang;
+            this.rawKey = rawKey;
+            this.score = score;
+            this.count = count;
+            this.lastUsedSec = lastUsedSec;
+            this.deletable = deletable;
+        }
+    }
+
+    private static final class UserSelfCorrEntry {
+        final String typoLower;
+        String targetWord;
+        int lang;
+        int count;
+        int lastUsedSec;
+
+        UserSelfCorrEntry(String typoLower, String targetWord, int lang, int count, int lastUsedSec) {
+            this.typoLower = typoLower;
+            this.targetWord = targetWord;
+            this.lang = lang;
+            this.count = count;
+            this.lastUsedSec = lastUsedSec;
+        }
+    }
+
     public static final class HabitStats {
         public final int viWordCount;
         public final int enWordCount;
@@ -382,6 +444,7 @@ public final class GBramsSmartEngine {
         public final int strongContextCount;
         public final int emailCount;
         public final int analyzedSentenceCount;
+        public final int userCorrectionCount;
         public final List<String> topWords;
         public final List<String> topPhrases;
 
@@ -395,6 +458,22 @@ public final class GBramsSmartEngine {
                 int strongContextCount,
                 int emailCount,
                 int analyzedSentenceCount) {
+            this(viWordCount, enWordCount, accentedWordCount, frequentWordCount,
+                    contextPhraseCount, sentenceStarterCount, strongContextCount,
+                    emailCount, analyzedSentenceCount, 0);
+        }
+
+        public HabitStats(
+                int viWordCount,
+                int enWordCount,
+                int accentedWordCount,
+                int frequentWordCount,
+                int contextPhraseCount,
+                int sentenceStarterCount,
+                int strongContextCount,
+                int emailCount,
+                int analyzedSentenceCount,
+                int userCorrectionCount) {
             this.viWordCount = viWordCount;
             this.enWordCount = enWordCount;
             this.accentedWordCount = accentedWordCount;
@@ -404,6 +483,7 @@ public final class GBramsSmartEngine {
             this.strongContextCount = strongContextCount;
             this.emailCount = emailCount;
             this.analyzedSentenceCount = analyzedSentenceCount;
+            this.userCorrectionCount = userCorrectionCount;
             this.topWords = Collections.<String>emptyList();
             this.topPhrases = Collections.<String>emptyList();
         }
@@ -540,6 +620,12 @@ public final class GBramsSmartEngine {
     private static final StringBuilder sSentenceBuf = new StringBuilder(128);
     private static final ArrayList<String> sClauseTokens = new ArrayList<String>(16);
     private static final LinkedHashMap<String, Integer> sOovSightings = new LinkedHashMap<String, Integer>(32);
+    private static final LinkedHashMap<String, UserSelfCorrEntry> sUserSelfCorrections =
+            new LinkedHashMap<String, UserSelfCorrEntry>(32);
+    private static boolean sUserSelfCorrectionsLoaded;
+    private static String sPendingDeletedTypo;
+    private static int sPendingDeletedTypoLang = LANG_VI;
+    private static long sPendingDeletedTypoAtMs;
     private static int sRealtimeCoveredLen;
     private static PendingRevert sPendingRevert;
     private static PendingRecompose sPendingRecompose;
@@ -4217,6 +4303,14 @@ public final class GBramsSmartEngine {
             String lowerComp = comp.toLowerCase(Locale.ROOT);
             int[] lowerCompCps = stringToCodePoints(lowerComp);
             long histPtr = (lang == LANG_VI) ? sViHistoryPtr : sEnHistoryPtr;
+            long activeMainPtr = (lang == LANG_VI) ? sViMainPtr : sEnMainPtr;
+
+            // 0. Check user's personally learned backspace+retype self-correction rules first!
+            UserSelfCorrEntry userRule = lookupActiveUserSelfCorrectionLocked(lang, lowerComp, lowerCompCps, activeMainPtr);
+            if (userRule != null && !userRule.targetWord.equalsIgnoreCase(comp)) {
+                finalWord = applyInputCase(userRule.targetWord, comp);
+                autoCorrected = !finalWord.equals(defaultFallback);
+            } else {
 
             // 1. Never overwrite a word the user has personally learned in UserHistoryDictionary!
             boolean compInHistory = (histPtr != 0L && sBackend.getProbability(histPtr, lowerCompCps) > 0);
@@ -4461,6 +4555,7 @@ public final class GBramsSmartEngine {
                     }
                 }
             }
+            }
         }
 
         if (!autoCorrected && sHadKeyCorrection && !forceLiteral && mode != MODE_OFF
@@ -4538,7 +4633,9 @@ public final class GBramsSmartEngine {
             if (!asciiMatch) {
                 int[] candCps = stringToCodePoints(item.commitText.toLowerCase(Locale.ROOT));
                 float norm = sBackend.calcNormalizedScore(lowerCompCps, candCps, item.score);
-                if (norm < thresholdForMode(mode)) {
+                boolean closeTypoOfLearnedWord = item.score >= 175
+                        && isEditDistanceAtMost(comp.toLowerCase(Locale.ROOT), item.commitText.toLowerCase(Locale.ROOT), 1);
+                if (!closeTypoOfLearnedWord && norm < thresholdForMode(mode) * 0.80f) {
                     continue;
                 }
             }
@@ -4693,6 +4790,7 @@ public final class GBramsSmartEngine {
                 if (canLearn && isHabitLearningEnabled(sAppCtx) && sReady) {
                     deleteTrailingLocked(expectedSuffix.length());
                     sSentenceBuf.append(rev.restoreFullText);
+                    sRealtimeCoveredLen = sSentenceBuf.length();
                 }
                 return new RevertAction(expectedSuffix.length(), rev.restoreFullText);
             }
@@ -4703,6 +4801,13 @@ public final class GBramsSmartEngine {
             }
 
             if (canLearn && isHabitLearningEnabled(sAppCtx) && sReady) {
+                ensureUserSelfCorrectionsLoadedLocked(sAppCtx);
+                if (rev.originalInput != null) {
+                    String lowOrig = rev.originalInput.toLowerCase(Locale.ROOT);
+                    if (sUserSelfCorrections.remove(lowOrig) != null) {
+                        persistUserSelfCorrectionsLocked(sAppCtx);
+                    }
+                }
                 deleteTrailingLocked(expectedSuffix.length());
                 if (!sClauseTokens.isEmpty()) {
                     int committedParts = rev.committedWord.trim().isEmpty()
@@ -4714,6 +4819,7 @@ public final class GBramsSmartEngine {
                 }
                 boostWordIntoHistoryLocked(rev.lang, rev.originalInput);
                 sSentenceBuf.append(rev.restoreFullText);
+                sRealtimeCoveredLen = sSentenceBuf.length();
             }
 
             return new RevertAction(expectedSuffix.length(), rev.restoreFullText);
@@ -4753,6 +4859,7 @@ public final class GBramsSmartEngine {
             sSentenceBuf.setLength(0);
             sRealtimeCoveredLen = 0;
             sClauseTokens.clear();
+            sPendingDeletedTypo = null;
             needFlush = sReady && sHistoryDirty;
         }
         if (needFlush) {
@@ -4840,6 +4947,7 @@ public final class GBramsSmartEngine {
                             .putInt(PREF_WRONG_SPECIAL_COUNT, sWrongSpecialCount)
                             .putInt(PREF_NORMAL_SENTENCE_COUNT, sNormalSentenceCount)
                             .putInt(PREF_NON_ACCENT_SENTENCE_COUNT, sNonAccentSentenceCount)
+                            .putString(PREF_USER_SELF_CORRECTIONS, encodeUserSelfCorrectionsLocked())
                             .commit();
                 }
             }
@@ -5005,9 +5113,11 @@ public final class GBramsSmartEngine {
                     nonAccCnt = sp.getInt(PREF_NON_ACCENT_SENTENCE_COUNT, nonAccCnt);
                 }
             }
+            ensureUserSelfCorrectionsLoadedLocked(effCtx);
             out.put("wrong_special_count", Integer.valueOf(wrongCnt));
             out.put("normal_sentence_count", Integer.valueOf(normCnt));
             out.put("non_accent_sentence_count", Integer.valueOf(nonAccCnt));
+            out.put("user_self_corrections", encodeUserSelfCorrectionsLocked());
             return out;
         }
     }
@@ -5138,6 +5248,11 @@ public final class GBramsSmartEngine {
                 sNonAccentSentenceCount = Math.max(0, ((Number) habitMap.get("non_accent_sentence_count")).intValue());
                 applied = true;
             }
+            if (habitMap.get("user_self_corrections") instanceof String) {
+                decodeUserSelfCorrectionsLocked((String) habitMap.get("user_self_corrections"));
+                sUserSelfCorrectionsLoaded = true;
+                applied = true;
+            }
             if (effCtx != null) {
                 SharedPreferences sp = BramsPrefs.get(effCtx);
                 if (sp != null) {
@@ -5145,6 +5260,7 @@ public final class GBramsSmartEngine {
                             .putInt(PREF_WRONG_SPECIAL_COUNT, sWrongSpecialCount)
                             .putInt(PREF_NORMAL_SENTENCE_COUNT, sNormalSentenceCount)
                             .putInt(PREF_NON_ACCENT_SENTENCE_COUNT, sNonAccentSentenceCount)
+                            .putString(PREF_USER_SELF_CORRECTIONS, encodeUserSelfCorrectionsLocked())
                             .commit();
                 }
             }
@@ -5192,6 +5308,9 @@ public final class GBramsSmartEngine {
             sRealtimeCoveredLen = 0;
             sClauseTokens.clear();
             sOovSightings.clear();
+            sUserSelfCorrections.clear();
+            sUserSelfCorrectionsLoaded = true;
+            sPendingDeletedTypo = null;
             sWrongSpecialCount = 0;
             sNormalSentenceCount = 0;
             sNonAccentSentenceCount = 0;
@@ -5204,6 +5323,7 @@ public final class GBramsSmartEngine {
                             .putInt(PREF_WRONG_SPECIAL_COUNT, 0)
                             .putInt(PREF_NORMAL_SENTENCE_COUNT, 0)
                             .putInt(PREF_NON_ACCENT_SENTENCE_COUNT, 0)
+                            .remove(PREF_USER_SELF_CORRECTIONS)
                             .apply();
                 }
             }
@@ -5846,6 +5966,8 @@ public final class GBramsSmartEngine {
         synchronized (ENGINE_LOCK) {
             Context effCtx = ctx != null ? resolveStorageContext(ctx) : sAppCtx;
             int sentences = sNormalSentenceCount + sNonAccentSentenceCount;
+            ensureUserSelfCorrectionsLoadedLocked(effCtx);
+            int userCorrCount = sUserSelfCorrections.size();
             if (!sReady) {
                 if (effCtx != null) {
                     SharedPreferences sp = BramsPrefs.get(effCtx);
@@ -5854,7 +5976,7 @@ public final class GBramsSmartEngine {
                                 + sp.getInt(PREF_NON_ACCENT_SENTENCE_COUNT, 0);
                     }
                 }
-                return new HabitStats(0, 0, 0, 0, 0, 0, 0, 0, sentences);
+                return new HabitStats(0, 0, 0, 0, 0, 0, 0, 0, sentences, userCorrCount);
             }
             if (sSentenceBuf.length() > 0 && isHabitLearningEnabled(effCtx)) {
                 finalizeBufferedSentenceLocked(sComposingLang);
@@ -5875,8 +5997,458 @@ public final class GBramsSmartEngine {
                     counters[3],
                     counters[4],
                     counters[5],
-                    sentences);
+                    sentences,
+                    userCorrCount);
         }
+    }
+
+    // =========================================================================
+    // USER SELF-CORRECTION LEARNING (BACKSPACE + RETYPE) & HABIT DETAIL VIEWER
+    // =========================================================================
+
+    public static void clearUserSelfCorrectionsForTest() {
+        synchronized (ENGINE_LOCK) {
+            sUserSelfCorrections.clear();
+            sUserSelfCorrectionsLoaded = true;
+            sPendingDeletedTypo = null;
+        }
+    }
+
+    private static void ensureUserSelfCorrectionsLoadedLocked(Context ctx) {
+        if (sUserSelfCorrectionsLoaded) return;
+        sUserSelfCorrectionsLoaded = true;
+        Context eff = ctx != null ? resolveStorageContext(ctx) : sAppCtx;
+        if (eff == null) return;
+        try {
+            SharedPreferences sp = BramsPrefs.get(eff);
+            if (sp != null) {
+                decodeUserSelfCorrectionsLocked(sp.getString(PREF_USER_SELF_CORRECTIONS, ""));
+            }
+        } catch (Throwable ignore) {}
+    }
+
+    private static void persistUserSelfCorrectionsLocked(Context ctx) {
+        Context eff = ctx != null ? resolveStorageContext(ctx) : sAppCtx;
+        if (eff == null) return;
+        try {
+            SharedPreferences sp = BramsPrefs.get(eff);
+            if (sp != null) {
+                sp.edit().putString(PREF_USER_SELF_CORRECTIONS, encodeUserSelfCorrectionsLocked()).apply();
+            }
+        } catch (Throwable ignore) {}
+    }
+
+    private static String encodeUserSelfCorrectionsLocked() {
+        if (sUserSelfCorrections.isEmpty()) return "";
+        StringBuilder sb = new StringBuilder();
+        for (UserSelfCorrEntry e : sUserSelfCorrections.values()) {
+            if (e == null || e.typoLower == null || e.targetWord == null) continue;
+            if (sb.length() > 0) sb.append('\n');
+            sb.append(e.typoLower.replace('\t', ' ').replace('\n', ' '))
+                    .append('\t')
+                    .append(e.targetWord.replace('\t', ' ').replace('\n', ' '))
+                    .append('\t')
+                    .append(e.lang)
+                    .append('\t')
+                    .append(e.count)
+                    .append('\t')
+                    .append(e.lastUsedSec);
+        }
+        return sb.toString();
+    }
+
+    private static void decodeUserSelfCorrectionsLocked(String raw) {
+        sUserSelfCorrections.clear();
+        if (raw == null || raw.trim().isEmpty()) return;
+        String[] lines = raw.split("\\r?\\n");
+        for (int i = 0; i < lines.length; i++) {
+            String line = lines[i].trim();
+            if (line.isEmpty()) continue;
+            String[] parts = line.split("\\t");
+            if (parts.length < 2) continue;
+            String typo = parts[0].trim().toLowerCase(Locale.ROOT);
+            String target = parts[1].trim();
+            if (typo.length() < 2 || target.length() < 2 || typo.equalsIgnoreCase(target)) continue;
+            int lang = LANG_VI;
+            int cnt = 1;
+            int ts = 0;
+            try { if (parts.length >= 3) lang = Integer.parseInt(parts[2].trim()); } catch (NumberFormatException ignore) {}
+            try { if (parts.length >= 4) cnt = Math.max(1, Integer.parseInt(parts[3].trim())); } catch (NumberFormatException ignore) {}
+            try { if (parts.length >= 5) ts = Math.max(0, Integer.parseInt(parts[4].trim())); } catch (NumberFormatException ignore) {}
+            sUserSelfCorrections.put(typo, new UserSelfCorrEntry(typo, target, lang, cnt, ts));
+        }
+    }
+
+    public static boolean isEditDistanceAtMost(String a, String b, int maxDist) {
+        if (a == null || b == null) return false;
+        int la = a.length();
+        int lb = b.length();
+        if (Math.abs(la - lb) > maxDist) return false;
+        int[] prev = new int[lb + 1];
+        int[] cur = new int[lb + 1];
+        for (int j = 0; j <= lb; j++) prev[j] = j;
+        for (int i = 1; i <= la; i++) {
+            cur[0] = i;
+            int rowMin = cur[0];
+            char ca = a.charAt(i - 1);
+            for (int j = 1; j <= lb; j++) {
+                int cost = (ca == b.charAt(j - 1)) ? 0 : 1;
+                int v = Math.min(Math.min(cur[j - 1] + 1, prev[j] + 1), prev[j - 1] + cost);
+                cur[j] = v;
+                if (v < rowMin) rowMin = v;
+            }
+            if (rowMin > maxDist) return false;
+            int[] swap = prev;
+            prev = cur;
+            cur = swap;
+        }
+        return prev[lb] <= maxDist;
+    }
+
+    public static boolean isPlausibleUserSelfCorrection(String deletedTypo, String replacementWord) {
+        if (deletedTypo == null || replacementWord == null) return false;
+        String t = deletedTypo.trim().toLowerCase(Locale.ROOT);
+        String r = replacementWord.trim().toLowerCase(Locale.ROOT);
+        if (t.length() < 2 || r.length() < 2 || t.length() > 24 || r.length() > 24 || t.equals(r)) {
+            return false;
+        }
+        if (!isLearnableProseWord(t) || !isLearnableProseWord(r)) return false;
+        String tAscii = stripVietnameseAccents(t);
+        String rAscii = stripVietnameseAccents(r);
+        if (tAscii.equals(rAscii)) {
+            return true;
+        }
+        if (isEditDistanceAtMost(t, r, 2) || isEditDistanceAtMost(tAscii, rAscii, 2)) {
+            return baseAsciiForChar(t.charAt(0)) == baseAsciiForChar(r.charAt(0))
+                    || t.charAt(t.length() - 1) == r.charAt(r.length() - 1);
+        }
+        return false;
+    }
+
+    /**
+     * Notifies SmartEngine when the user manually presses Backspace on already-committed text:
+     * 1. Trims sSentenceBuf so sentence learning never retains deleted words.
+     * 2. Pops the deleted trailing token from sClauseTokens so bogus bigrams ("đag -> đang") never form.
+     * 3. Evicts freshly-committed 1-sighting OOV typos from UserHistoryDictionary and arms self-correction learning.
+     */
+    public static void onCommittedBackspace(int lang, CharSequence beforeCursorBeforeDelete, boolean canLearn) {
+        if (!canLearn || beforeCursorBeforeDelete == null || beforeCursorBeforeDelete.length() == 0) return;
+        synchronized (ENGINE_LOCK) {
+            if (!sReady || !isHabitLearningEnabled(sAppCtx)) return;
+            deleteTrailingLocked(1);
+            String before = beforeCursorBeforeDelete.toString();
+            char deletedCh = before.charAt(before.length() - 1);
+            if (!Character.isLetterOrDigit(deletedCh) || sClauseTokens.isEmpty()) {
+                return;
+            }
+            String lastTok = sClauseTokens.get(sClauseTokens.size() - 1);
+            if (lastTok == null || lastTok.isEmpty()) return;
+            if (before.toLowerCase(Locale.ROOT).endsWith(lastTok)) {
+                sClauseTokens.remove(sClauseTokens.size() - 1);
+                Integer seen = sOovSightings.get(lastTok);
+                if (seen != null) {
+                    if (seen.intValue() <= 1) sOovSightings.remove(lastTok);
+                    else sOovSightings.put(lastTok, Integer.valueOf(seen.intValue() - 1));
+                }
+                long histPtr = (lang == LANG_VI) ? sViHistoryPtr : sEnHistoryPtr;
+                long mainPtr = (lang == LANG_VI) ? sViMainPtr : sEnMainPtr;
+                int[] wc = stringToCodePoints(lastTok);
+                boolean inMain = (mainPtr != 0L && sBackend.getProbability(mainPtr, wc) > 0)
+                        || (lang == LANG_VI && sEnMainPtr != 0L && sBackend.getProbability(sEnMainPtr, wc) > 0);
+                if (!inMain && histPtr != 0L && wc.length > 0 && wc.length <= MAX_WORD_LEN) {
+                    int[] propCps = new int[MAX_WORD_LEN];
+                    boolean[] propFlags = new boolean[5];
+                    int[] propHist = new int[4];
+                    sBackend.getWordProperty(histPtr, wc, false, propCps, propFlags, propHist,
+                            new ArrayList<int[]>(), new ArrayList<int[]>(),
+                            new ArrayList<int[]>(), new ArrayList<Integer>());
+                    if (propHist[3] <= 1 && propHist[0] < UNIGRAM_BOOST_REVERT_OR_EMAIL) {
+                        sBackend.removeUnigram(histPtr, wc);
+                        sHistoryDirty = true;
+                    }
+                }
+                sPendingDeletedTypo = lastTok;
+                sPendingDeletedTypoLang = lang;
+                sPendingDeletedTypoAtMs = safeUptimeMillis();
+            }
+        }
+    }
+
+    private static void maybeLearnUserSelfCorrectionOnCommitLocked(int lang, String committedCased, String committedLower) {
+        String typo = sPendingDeletedTypo;
+        sPendingDeletedTypo = null;
+        if (typo == null || lang != sPendingDeletedTypoLang) return;
+        if (safeUptimeMillis() - sPendingDeletedTypoAtMs > 12_000L) return;
+        if (!isPlausibleUserSelfCorrection(typo, committedLower)) return;
+
+        long mainPtr = (lang == LANG_VI) ? sViMainPtr : sEnMainPtr;
+        int[] wc = stringToCodePoints(committedLower);
+        long histPtr = (lang == LANG_VI) ? sViHistoryPtr : sEnHistoryPtr;
+        boolean targetValid = hasAccentedLetter(committedLower)
+                || (mainPtr != 0L && sBackend.getProbability(mainPtr, wc) > 0)
+                || (histPtr != 0L && sBackend.getProbability(histPtr, wc) > 0);
+        if (!targetValid) return;
+
+        ensureUserSelfCorrectionsLoadedLocked(sAppCtx);
+        int nowSec = (int) Math.max(1L, System.currentTimeMillis() / 1000L);
+        UserSelfCorrEntry cur = sUserSelfCorrections.get(typo);
+        String cleanTarget = committedCased.toLowerCase(Locale.ROOT);
+        if (cur == null) {
+            if (sUserSelfCorrections.size() >= 128) {
+                String eldest = sUserSelfCorrections.keySet().iterator().next();
+                sUserSelfCorrections.remove(eldest);
+            }
+            sUserSelfCorrections.put(typo, new UserSelfCorrEntry(typo, cleanTarget, lang, 1, nowSec));
+        } else if (cur.targetWord.equalsIgnoreCase(cleanTarget)) {
+            cur.count = Math.min(999, cur.count + 1);
+            cur.lastUsedSec = nowSec;
+        } else {
+            cur.targetWord = cleanTarget;
+            cur.count = 1;
+            cur.lastUsedSec = nowSec;
+        }
+        persistUserSelfCorrectionsLocked(sAppCtx);
+    }
+
+    private static UserSelfCorrEntry lookupActiveUserSelfCorrectionLocked(
+            int lang, String lowerComp, int[] lowerCompCps, long mainPtr) {
+        if (!isHabitLearningEnabled(sAppCtx)) return null;
+        ensureUserSelfCorrectionsLoadedLocked(sAppCtx);
+        UserSelfCorrEntry e = sUserSelfCorrections.get(lowerComp);
+        if (e == null || e.lang != lang) return null;
+        boolean typoInMain = (mainPtr != 0L && sBackend.getProbability(mainPtr, lowerCompCps) > 0)
+                || (lang == LANG_VI && sEnMainPtr != 0L && sBackend.getProbability(sEnMainPtr, lowerCompCps) > 0);
+        if (typoInMain && e.count < 2) {
+            return null;
+        }
+        return e;
+    }
+
+    private static String formatRelativeRecencyVi(int lastUsedSec) {
+        if (lastUsedSec <= 0) return "";
+        long nowSec = System.currentTimeMillis() / 1000L;
+        long diff = nowSec - lastUsedSec;
+        if (diff < 0 || diff < 3600L) return " · Vừa dùng";
+        if (diff < 86400L) return " · Hôm nay";
+        long days = diff / 86400L;
+        if (days <= 30L) return " · " + days + " ngày trước";
+        return "";
+    }
+
+    private static void collectHistoryDetailsFromDictLocked(
+            long dictPtr, int dictLang, String cat, List<LearnedDetailItem> out) {
+        if (dictPtr == 0L) return;
+        String langLabel = (dictLang == LANG_VI) ? "Tiếng Việt" : "Tiếng Anh";
+        int[] outCps = new int[MAX_WORD_LEN];
+        boolean[] outBos = new boolean[1];
+        int[] propCps = new int[MAX_WORD_LEN];
+        boolean[] propFlags = new boolean[5];
+        int[] propHist = new int[4];
+        ArrayList<int[]> bgTargets = new ArrayList<int[]>();
+        ArrayList<int[]> bgAttrs = new ArrayList<int[]>();
+        ArrayList<int[]> scTargets = new ArrayList<int[]>();
+        ArrayList<Integer> scProbs = new ArrayList<Integer>();
+
+        int token = 0;
+        for (int guard = 0; guard < 4096; guard++) {
+            Arrays.fill(outCps, 0);
+            outBos[0] = false;
+            token = sBackend.nextHistoryWord(dictPtr, token, outCps, outBos);
+            boolean isBos = outBos[0];
+            String w = codePointsToString(outCps, MAX_WORD_LEN);
+            if (token == 0 && w.isEmpty() && !isBos) break;
+
+            int[] queryCps = isBos ? EMPTY_INT : stringToCodePoints(w);
+            Arrays.fill(propCps, 0);
+            Arrays.fill(propFlags, false);
+            Arrays.fill(propHist, 0);
+            bgTargets.clear();
+            bgAttrs.clear();
+            scTargets.clear();
+            scProbs.clear();
+            sBackend.getWordProperty(
+                    dictPtr, queryCps, isBos, propCps, propFlags, propHist,
+                    bgTargets, bgAttrs, scTargets, scProbs);
+
+            if (isBos) {
+                if (HABIT_CAT_SENTENCE_STARTERS.equals(cat) || HABIT_CAT_SENTENCES.equals(cat)) {
+                    for (int bi = 0; bi < bgTargets.size(); bi++) {
+                        int[] tgtCps = bgTargets.get(bi);
+                        String tgt = codePointsToString(tgtCps, tgtCps != null ? tgtCps.length : 0);
+                        if (isControlDictToken(tgt) || tgt.indexOf('@') >= 0) continue;
+                        int[] attr = bi < bgAttrs.size() ? bgAttrs.get(bi) : null;
+                        int sc = (attr != null && attr.length >= 1) ? attr[0] : 150;
+                        int ts = (attr != null && attr.length >= 2) ? attr[1] : 0;
+                        int cnt = (attr != null && attr.length >= 4) ? Math.max(1, attr[3]) : 1;
+                        out.add(new LearnedDetailItem(
+                                "Đầu câu \u2192 " + tgt,
+                                langLabel + " · Lặp lại " + cnt + " lần · Độ tin cậy " + sc + formatRelativeRecencyVi(ts),
+                                dictLang, tgt, sc, cnt, ts, false));
+                    }
+                }
+            } else if (!isControlDictToken(w)) {
+                boolean isEmail = w.indexOf('@') > 0;
+                int prob = propHist[0];
+                int ts = propHist[1];
+                int cnt = Math.max(1, propHist[3]);
+                boolean isFrequent = (propHist[3] >= 2 || prob >= 175);
+                boolean hasAcc = hasAccentedLetter(w);
+
+                if (isEmail) {
+                    if (HABIT_CAT_EMAILS.equals(cat)) {
+                        out.add(new LearnedDetailItem(
+                                w,
+                                "Định danh nhanh · Dùng " + cnt + " lần" + formatRelativeRecencyVi(ts),
+                                dictLang, w, prob, cnt, ts, true));
+                    }
+                } else {
+                    boolean matchWord = (HABIT_CAT_VI_WORDS.equals(cat) && dictLang == LANG_VI)
+                            || (HABIT_CAT_EN_WORDS.equals(cat) && dictLang == LANG_EN)
+                            || HABIT_CAT_ALL_WORDS.equals(cat)
+                            || (HABIT_CAT_ACCENTED_WORDS.equals(cat) && hasAcc)
+                            || (HABIT_CAT_UNACCENTED_WORDS.equals(cat) && !hasAcc)
+                            || (HABIT_CAT_FREQUENT_WORDS.equals(cat) && isFrequent);
+                    if (matchWord) {
+                        String tier = prob >= 195 ? " · Ưu tiên rất cao" : (isFrequent ? " · Thường dùng" : "");
+                        out.add(new LearnedDetailItem(
+                                w,
+                                langLabel + " · Ghi nhận " + cnt + " lần" + tier + formatRelativeRecencyVi(ts),
+                                dictLang, w, prob, cnt, ts, true));
+                    }
+
+                    if (HABIT_CAT_CONTEXT_PHRASES.equals(cat) || HABIT_CAT_STRONG_CONTEXTS.equals(cat)) {
+                        for (int bi = 0; bi < bgTargets.size(); bi++) {
+                            int[] tgtCps = bgTargets.get(bi);
+                            String tgt = codePointsToString(tgtCps, tgtCps != null ? tgtCps.length : 0);
+                            if (isControlDictToken(tgt) || tgt.indexOf('@') >= 0) continue;
+                            int[] attr = bi < bgAttrs.size() ? bgAttrs.get(bi) : null;
+                            int bProb = (attr != null && attr.length >= 1) ? attr[0] : 150;
+                            int bTs = (attr != null && attr.length >= 2) ? attr[1] : ts;
+                            int bCnt = (attr != null && attr.length >= 4) ? Math.max(1, attr[3]) : 1;
+                            boolean strong = (attr != null && attr.length >= 4 && (attr[3] >= 2 || attr[0] >= 175));
+                            if (HABIT_CAT_STRONG_CONTEXTS.equals(cat) && !strong) continue;
+                            out.add(new LearnedDetailItem(
+                                    w + " \u2192 " + tgt,
+                                    langLabel + " · Nối tiếp " + bCnt + " lần"
+                                            + (bProb > 0 ? (" · Điểm " + bProb) : "")
+                                            + formatRelativeRecencyVi(bTs),
+                                    dictLang, w, bProb, bCnt, bTs, false));
+                        }
+                    }
+                }
+            }
+            if (token == 0) break;
+        }
+    }
+
+    /**
+     * Queries detailed learned items for any tapped row in "Thói quen đã học", sorted by usage count & confidence.
+     */
+    public static List<LearnedDetailItem> queryLearnedHabitDetails(Context ctx, String categoryKey) {
+        String cat = categoryKey != null ? categoryKey : HABIT_CAT_ALL_WORDS;
+        if (!sReady && ctx != null) {
+            ensureInitializedReady(ctx, 1500L);
+        }
+        synchronized (ENGINE_LOCK) {
+            Context effCtx = ctx != null ? resolveStorageContext(ctx) : sAppCtx;
+            ensureUserSelfCorrectionsLoadedLocked(effCtx);
+            if (sReady && sSentenceBuf.length() > 0 && isHabitLearningEnabled(effCtx)) {
+                finalizeBufferedSentenceLocked(sComposingLang);
+                sSentenceBuf.setLength(0);
+                sRealtimeCoveredLen = 0;
+                sClauseTokens.clear();
+            }
+
+            ArrayList<LearnedDetailItem> list = new ArrayList<LearnedDetailItem>();
+            if (HABIT_CAT_USER_CORRECTIONS.equals(cat)) {
+                for (UserSelfCorrEntry e : sUserSelfCorrections.values()) {
+                    String langLabel = (e.lang == LANG_VI) ? "Tiếng Việt" : "Tiếng Anh";
+                    list.add(new LearnedDetailItem(
+                            e.typoLower + " \u2192 " + e.targetWord,
+                            langLabel + " · Tự sửa " + e.count + " lần" + formatRelativeRecencyVi(e.lastUsedSec),
+                            e.lang, e.typoLower, 200 + e.count, e.count, e.lastUsedSec, true));
+                }
+            } else {
+                if (HABIT_CAT_SENTENCES.equals(cat)) {
+                    int norm = sNormalSentenceCount;
+                    int nonAcc = sNonAccentSentenceCount;
+                    if (!sReady && effCtx != null) {
+                        SharedPreferences sp = BramsPrefs.get(effCtx);
+                        if (sp != null) {
+                            norm = sp.getInt(PREF_NORMAL_SENTENCE_COUNT, norm);
+                            nonAcc = sp.getInt(PREF_NON_ACCENT_SENTENCE_COUNT, nonAcc);
+                        }
+                    }
+                    if (norm > 0) {
+                        list.add(new LearnedDetailItem(
+                                "Câu có dấu Tiếng Việt",
+                                "Đã tách từ & huấn luyện N-gram cục bộ (không lưu nguyên văn đoạn chat)",
+                                LANG_VI, "", 300, norm, 0, false));
+                    }
+                    if (nonAcc > 0) {
+                        list.add(new LearnedDetailItem(
+                                "Câu không dấu & Tiếng Anh",
+                                "Đã phân tích cấu trúc từ nối tiếp cục bộ",
+                                LANG_EN, "", 290, nonAcc, 0, false));
+                    }
+                }
+                if (sReady) {
+                    if (!HABIT_CAT_EN_WORDS.equals(cat)) {
+                        collectHistoryDetailsFromDictLocked(sViHistoryPtr, LANG_VI, cat, list);
+                    }
+                    if (!HABIT_CAT_VI_WORDS.equals(cat) && !HABIT_CAT_ACCENTED_WORDS.equals(cat)) {
+                        collectHistoryDetailsFromDictLocked(sEnHistoryPtr, LANG_EN, cat, list);
+                    }
+                }
+            }
+
+            Collections.sort(list, new java.util.Comparator<LearnedDetailItem>() {
+                @Override
+                public int compare(LearnedDetailItem a, LearnedDetailItem b) {
+                    if (b.count != a.count) return b.count - a.count;
+                    if (b.score != a.score) return b.score - a.score;
+                    if (b.lastUsedSec != a.lastUsedSec) return b.lastUsedSec - a.lastUsedSec;
+                    return a.primaryText.compareToIgnoreCase(b.primaryText);
+                }
+            });
+            return list;
+        }
+    }
+
+    /** Deletes a single learned unigram, email, or user self-correction pair from personal history. */
+    public static boolean removeLearnedHabitItem(Context ctx, String categoryKey, int lang, String rawKey) {
+        if (rawKey == null || rawKey.isEmpty()) return false;
+        if (!sReady && ctx != null && !HABIT_CAT_USER_CORRECTIONS.equals(categoryKey)) {
+            ensureInitializedReady(ctx, 1500L);
+        }
+        boolean removed = false;
+        boolean needFlush = false;
+        synchronized (ENGINE_LOCK) {
+            Context effCtx = ctx != null ? resolveStorageContext(ctx) : sAppCtx;
+            ensureUserSelfCorrectionsLoadedLocked(effCtx);
+            String low = rawKey.toLowerCase(Locale.ROOT);
+            if (HABIT_CAT_USER_CORRECTIONS.equals(categoryKey)) {
+                if (sUserSelfCorrections.remove(low) != null) {
+                    persistUserSelfCorrectionsLocked(effCtx);
+                    removed = true;
+                }
+            } else if (sReady) {
+                long histPtr = (lang == LANG_EN) ? sEnHistoryPtr : sViHistoryPtr;
+                int[] wc = stringToCodePoints(low);
+                if (histPtr != 0L && wc.length > 0 && wc.length <= MAX_WORD_LEN) {
+                    removed = sBackend.removeUnigram(histPtr, wc);
+                    sOovSightings.remove(low);
+                    if (removed) {
+                        sHistoryDirty = true;
+                        needFlush = true;
+                    }
+                }
+            }
+        }
+        if (needFlush) {
+            scheduleHistoryFlushAsync();
+        }
+        return removed;
     }
 
     private static void deleteTrailingLocked(int count) {
@@ -5898,7 +6470,7 @@ public final class GBramsSmartEngine {
                 return;
             }
         }
-        if (lang == LANG_VI) {
+        if (lang == LANG_VI || lang == LANG_EN) {
             boolean hasAnyWord = false;
             boolean hasDiacritic = false;
             String[] rawParts = pending.trim().split("\\s+");
@@ -5965,6 +6537,8 @@ public final class GBramsSmartEngine {
                 String lower = tok.toLowerCase(Locale.ROOT);
                 int[] wc = stringToCodePoints(lower);
                 if (wc.length == 0 || wc.length > MAX_WORD_LEN) continue;
+
+                maybeLearnUserSelfCorrectionOnCommitLocked(lang, tok, lower);
 
                 boolean hasAccent = hasAccentedLetter(lower);
                 boolean inKnownDict = (mainPtr != 0L && sBackend.getProbability(mainPtr, wc) > 0)
@@ -6099,10 +6673,26 @@ public final class GBramsSmartEngine {
                 }
             }
             String lower = tok.toLowerCase(Locale.ROOT);
-            cleanTokens.add(lower);
-            if (lower.length() >= 2) {
-                int[] wc = stringToCodePoints(lower);
-                if (wc.length <= MAX_WORD_LEN) {
+            int[] wc = stringToCodePoints(lower);
+            if (wc.length == 0 || wc.length > MAX_WORD_LEN) continue;
+            boolean hasAccent = hasAccentedLetter(lower);
+            boolean inKnownDict = (mainPtr != 0L && sBackend.getProbability(mainPtr, wc) > 0)
+                    || (lang == LANG_VI && sEnMainPtr != 0L && sBackend.getProbability(sEnMainPtr, wc) > 0)
+                    || sBackend.getProbability(histPtr, wc) > 0;
+            boolean trusted = hasAccent || inKnownDict;
+            if (!trusted) {
+                Integer prevSeen = sOovSightings.get(lower);
+                int nextSeen = (prevSeen == null ? 0 : prevSeen.intValue()) + 1;
+                if (sOovSightings.size() >= 64 && !sOovSightings.containsKey(lower)) {
+                    String eldest = sOovSightings.keySet().iterator().next();
+                    sOovSightings.remove(eldest);
+                }
+                sOovSightings.put(lower, Integer.valueOf(nextSeen));
+                trusted = (nextSeen >= 2);
+            }
+            if (trusted) {
+                cleanTokens.add(lower);
+                if (lower.length() >= 2) {
                     sBackend.addUnigram(histPtr, wc, UNIGRAM_NORMAL_PROB, nowSec);
                 }
             }
@@ -6110,7 +6700,7 @@ public final class GBramsSmartEngine {
 
         if (cleanTokens.isEmpty()) return;
 
-        if (lang == LANG_VI) {
+        if (lang == LANG_VI || lang == LANG_EN) {
             if (hasDiacritic) {
                 sNormalSentenceCount++;
                 persistIntPref(PREF_NORMAL_SENTENCE_COUNT, sNormalSentenceCount);

@@ -1696,6 +1696,8 @@
     .line 21
     iput-object v0, v1, Lcom/google/android/libraries/inputmethod/keyboard/impl/KeyboardViewHolder;->b:Landroid/view/View;
 
+    invoke-static {v1, v2, v0}, Lcom/bramsgboard/mod/BramsHook;->onKeyboardHolderViewChanged(Landroid/view/View;Ljava/lang/Object;Landroid/view/View;)V
+
     .line 22
     .line 23
     move-object/from16 v9, p4

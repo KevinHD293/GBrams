@@ -248,6 +248,38 @@ public final class GBramsEnginePrefs {
         if (sp != null) sp.edit().putString(key, val).apply();
     }
 
+    public static InputConnection resolveActiveInputConnection(InputMethodService ims) {
+        if (ims == null) return null;
+        try {
+            Backend b = backend();
+            if (b != null) {
+                InputConnection ic = b.getActiveInputConnection(ims);
+                if (ic != null) return ic;
+            }
+        } catch (Throwable ignore) {}
+        try {
+            return ims.getCurrentInputConnection();
+        } catch (Throwable ignore) {
+            return null;
+        }
+    }
+
+    public static EditorInfo resolveActiveEditorInfo(InputMethodService ims) {
+        if (ims == null) return null;
+        try {
+            Backend b = backend();
+            if (b != null) {
+                EditorInfo ei = b.getActiveEditorInfo(ims);
+                if (ei != null) return ei;
+            }
+        } catch (Throwable ignore) {}
+        try {
+            return ims.getCurrentInputEditorInfo();
+        } catch (Throwable ignore) {
+            return null;
+        }
+    }
+
     public static void requestResetInputView() {
         try {
             Backend b = backend();
@@ -376,12 +408,31 @@ public final class GBramsEnginePrefs {
         }
     }
 
+    private static final String PREF_GBOARD_BORDER_SEEDED = "brams_gboard_key_border_seeded_v1";
+
     public static boolean isGboardKeyBorderEnabled(Context ctx) {
         return getBool(ctx, KEY_KEY_BORDER, true);
     }
 
+    public static void ensureGboardKeyBorderSeeded(Context ctx) {
+        if (ctx == null) return;
+        try {
+            SharedPreferences bsp = BramsPrefs.get(ctx);
+            if (bsp != null && !bsp.getBoolean(PREF_GBOARD_BORDER_SEEDED, false)) {
+                boolean cur = getBool(ctx, KEY_KEY_BORDER, true);
+                putBool(ctx, KEY_KEY_BORDER, cur);
+                bsp.edit().putBoolean(PREF_GBOARD_BORDER_SEEDED, true).apply();
+            }
+        } catch (Throwable ignore) {}
+    }
+
     public static void setGboardKeyBorderEnabled(Context ctx, boolean enabled) {
         putBool(ctx, KEY_KEY_BORDER, enabled);
+        if (ctx != null) {
+            SharedPreferences bsp = BramsPrefs.get(ctx);
+            if (bsp != null) bsp.edit().putBoolean(PREF_GBOARD_BORDER_SEEDED, true).apply();
+        }
+        BramsThemes.onAppearancePrefsChanged();
         requestResetInputView();
     }
 

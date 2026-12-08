@@ -70,7 +70,8 @@ public final class GBramsBackupManager {
         GBramsEnginePrefs.KEY_ENHANCED_VOICE_TYPING,
         GBramsEnginePrefs.KEY_VOICE_AUTO_LANG_SWITCH,
         GBramsEnginePrefs.KEY_VOICE_DIRECT_DICTATION,
-        GBramsEnginePrefs.KEY_USE_BLUETOOTH_MIC
+        GBramsEnginePrefs.KEY_USE_BLUETOOTH_MIC,
+        GBramsEnginePrefs.KEY_AUTO_SHOW_TRANSLATE
     };
 
     private static final boolean[] ENGINE_BOOL_DEFAULTS = {
@@ -102,7 +103,8 @@ public final class GBramsBackupManager {
         true,  // KEY_ENHANCED_VOICE_TYPING
         true,  // KEY_VOICE_AUTO_LANG_SWITCH
         false, // KEY_VOICE_DIRECT_DICTATION
-        false  // KEY_USE_BLUETOOTH_MIC
+        false, // KEY_USE_BLUETOOTH_MIC
+        false  // KEY_AUTO_SHOW_TRANSLATE
     };
 
     public static final class ParsedBackup {

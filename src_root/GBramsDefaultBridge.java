@@ -102,6 +102,16 @@ public final class GBramsDefaultBridge implements GBramsEnginePrefs.Backend {
                 try {
                     pjh.a();
                 } catch (Throwable ignore) {}
+                try {
+                    InputMethodService ims = com.bramsgboard.mod.BramsHook.resolveIms(null);
+                    if (ims instanceof phr) {
+                        phr gims = (phr) ims;
+                        gims.at(true);
+                        if (!gims.isInputViewShown()) {
+                            gims.as();
+                        }
+                    }
+                } catch (Throwable ignore) {}
             }
         };
         if (Looper.myLooper() == Looper.getMainLooper()) {

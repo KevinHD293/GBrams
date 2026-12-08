@@ -181,8 +181,8 @@ public final class TestCleanBrams {
                 + "and all v1.0.1 crash-fix & battery-saving invariants verified!");
 
         // 8. Verify v1.0.2 Apple HIG Design System, Unified 4-Tab Architecture & Zero-Overlap State Sync!
-        if (!"1.3.1".equals(AppleHigUi.GBRAMS_VERSION)) {
-            throw new AssertionError("Expected GBRAMS_VERSION 1.3.1, got " + AppleHigUi.GBRAMS_VERSION);
+        if (!"1.3.2".equals(AppleHigUi.GBRAMS_VERSION)) {
+            throw new AssertionError("Expected GBRAMS_VERSION 1.3.2, got " + AppleHigUi.GBRAMS_VERSION);
         }
         AppleHigUi.HigPalette lightHig = AppleHigUi.HigPalette.forColors(false, 1.0f);
         AppleHigUi.HigPalette darkHig = AppleHigUi.HigPalette.forColors(true, 1.0f);
@@ -759,8 +759,8 @@ public final class TestCleanBrams {
         System.out.println("PASS TestCleanBrams v1.0.4: Brams Bare-Switch Entrance Animation, Android 13-16 SubPage Back Navigation, Vietnamese Function Search, and Verbatim Brams Spacebar Swipe & 2D Hold-Trackpad verified!");
 
         // 20. Verify v1.0.5+ Release — Version 1.0.9, Liquid Anti-Flicker Guards & Large-Font Update Popup Layout:
-        if (!"1.3.1".equals(AppleHigUi.GBRAMS_VERSION)) {
-            throw new AssertionError("Expected AppleHigUi.GBRAMS_VERSION == '1.3.1', got '" + AppleHigUi.GBRAMS_VERSION + "'");
+        if (!"1.3.2".equals(AppleHigUi.GBRAMS_VERSION)) {
+            throw new AssertionError("Expected AppleHigUi.GBRAMS_VERSION == '1.3.2', got '" + AppleHigUi.GBRAMS_VERSION + "'");
         }
 
         // 20a. Liquid anti-flicker guards:
@@ -5226,15 +5226,16 @@ public final class TestCleanBrams {
                 }
             });
 
-            // Default startup sync must activate AI Rambler when unset!
+            // Default startup sync in v1.3.2+ activates Nâng cao (VOICE_MODE_ADVANCED: real-time streaming without OK gate)!
             GBramsToolsUi.resetVoiceTestState();
             GBramsToolsUi.syncVoiceRuntimeOnStartup(null);
-            if (GBramsToolsUi.getVoiceDictationMode(null) != GBramsToolsUi.VOICE_MODE_RAMBLER
-                    || !Boolean.TRUE.equals(mockGboardBools.get(GBramsEnginePrefs.KEY_ENABLE_JETSON))
-                    || !Boolean.TRUE.equals(lastRamblerRuntime[0])
-                    || !"rambler".equals(mockPatchesStore.get("pref_advanced_voice_backend"))
-                    || !Boolean.TRUE.equals(mockPatchesStore.get("pref_ai_writing_tools_enabled"))) {
-                throw new AssertionError("Startup voice sync failed to activate AI Rambler by default!");
+            if (GBramsToolsUi.getVoiceDictationMode(null) != GBramsToolsUi.VOICE_MODE_ADVANCED
+                    || !Boolean.FALSE.equals(mockGboardBools.get(GBramsEnginePrefs.KEY_ENABLE_JETSON))
+                    || !Boolean.FALSE.equals(lastRamblerRuntime[0])
+                    || !Boolean.TRUE.equals(mockGboardBools.get(GBramsEnginePrefs.KEY_ENHANCED_VOICE_TYPING))
+                    || !"advanced".equals(mockPatchesStore.get("pref_advanced_voice_backend"))
+                    || !Boolean.TRUE.equals(mockPatchesStore.get("pref_advanced_voice_typing_enabled"))) {
+                throw new AssertionError("Startup voice sync failed to activate real-time streaming Nâng cao (VOICE_MODE_ADVANCED) by default!");
             }
 
             // Switch to Nâng cao (1) -> disables Jetson/Rambler, keeps enhanced voice typing enabled:
@@ -5719,6 +5720,380 @@ public final class TestCleanBrams {
             }
         }
 
-        System.out.println("PASS TestCleanBrams v1.3.1: Brams Icon Stability, 3-Mode Voice Dictation & Korean 단모음 Layouts verified!");
+        // =========================================================================
+        // 57. Verify v1.3.2:
+        //   (1) Calculator suggestion-bar UI 100% synced with Light, Dark, AMOLED, all 236 Brams themes & Liquid Glass
+        //   (2) Real-time inline streaming Voice Dictation (partial composing words stream live without OK dialog)
+        //   (3) Personal Habits backspace/retype self-correction learning + Tap-to-View detailed learned items
+        //   (4) Universal Key Font Size scaling (75%–130%) across Stock Gboard, Liquid Glass & Brams without recycle drift
+        //   (5) Stock Gboard Key Borders ("Viền phím") respected by post-draw lighting & fresh-install pref sync
+        //   (6) Real Clipboard Foreign-Language Auto-Translate Suggestion (Android 10+ resume check + GTX translation)
+        // =========================================================================
+
+        // 57a. Calculator Suggestion-Bar Theme Sync & Math Evaluator:
+        {
+            // Stock Gboard Light vs Dark polarity (even if system UI were dark, light mode must resolve light surface!):
+            GBramsSuggestionBar.BarPalette gbLight = GBramsSuggestionBar.resolvePalettePure("gboard", null, "light", false);
+            GBramsSuggestionBar.BarPalette gbDark = GBramsSuggestionBar.resolvePalettePure("gboard", null, "dark", true);
+            if (gbLight.dark || BramsThemes.relativeLuminance(gbLight.pillFill) < 0.70f
+                    || BramsThemes.contrastRatio(gbLight.pillText, gbLight.pillFill) < 4.5f
+                    || BramsThemes.contrastRatio(gbLight.accentText, gbLight.accentFill) < 4.5f
+                    || gbLight.elevationDp != 0f || gbLight.strokeWidthDp <= 0f) {
+                throw new AssertionError("Stock Gboard Light calculator palette must be flat (0dp elevation), bordered, light & high-contrast!");
+            }
+            if (!gbDark.dark || BramsThemes.relativeLuminance(gbDark.pillFill) > 0.25f
+                    || BramsThemes.contrastRatio(gbDark.pillText, gbDark.pillFill) < 4.5f
+                    || gbDark.elevationDp != 0f) {
+                throw new AssertionError("Stock Gboard Dark calculator palette failed contrast/elevation check!");
+            }
+            // All 236 Brams themes in Light, Dark & AMOLED modes:
+            for (int ti = 0; ti < BramsThemeCatalog.COUNT; ti++) {
+                String tid = BramsThemeCatalog.IDS[ti];
+                for (String tMode : new String[]{"light", "dark", "amoled"}) {
+                    com.brams.orig.L1.q0 bPal = BramsThemes.resolvePalettePure(tid, tMode, !"light".equals(tMode));
+                    GBramsSuggestionBar.BarPalette bp = GBramsSuggestionBar.resolvePalettePure("brams", bPal, tMode, bPal != null && bPal.a);
+                    int expBarBg = BramsThemes.resolveHeaderBackdropColor(bPal, tMode);
+                    int expPillFill = BramsThemes.resolveTranslateBoxFillColor(bPal);
+                    if (bp.barBg != expBarBg || bp.pillFill != expPillFill || bp.elevationDp != 0f || bp.strokeWidthDp <= 0f) {
+                        throw new AssertionError("Brams calculator palette out of sync on theme=" + tid + " mode=" + tMode);
+                    }
+                    if (BramsThemes.contrastRatio(bp.pillText, bp.pillFill) < 4.5f
+                            || BramsThemes.contrastRatio(bp.accentText, bp.accentFill) < 4.5f) {
+                        throw new AssertionError("Brams calculator text contrast < 4.5 on theme=" + tid + " mode=" + tMode);
+                    }
+                }
+            }
+            // Liquid Glass Light & Dark:
+            GBramsSuggestionBar.BarPalette liqLight = GBramsSuggestionBar.resolvePalettePure("liquid", null, "light", false);
+            GBramsSuggestionBar.BarPalette liqDark = GBramsSuggestionBar.resolvePalettePure("liquid", null, "dark", true);
+            if (liqLight.dark || !liqDark.dark || liqLight.elevationDp != 0f || liqDark.elevationDp != 0f) {
+                throw new AssertionError("Liquid calculator palette polarity/elevation mismatch!");
+            }
+            // Math expression extraction & evaluation:
+            GBramsSuggestionBar.MathCandidate mc1 = GBramsSuggestionBar.evaluateMathCandidate("Tổng cộng 125+75=");
+            if (mc1 == null || !"125+75".equals(mc1.expression) || !"200".equals(mc1.result)
+                    || !"125+75=200".equals(mc1.getEquation()) || mc1.deleteBeforeCursorCount != 7) {
+                throw new AssertionError("evaluateMathCandidate failed on '125+75=': " + (mc1 == null ? "null" : mc1.getEquation() + " del=" + mc1.deleteBeforeCursorCount));
+            }
+            GBramsSuggestionBar.MathCandidate mc2 = GBramsSuggestionBar.evaluateMathCandidate("(12.5×4)÷2 ");
+            if (mc2 == null || !"25".equals(mc2.result) || mc2.deleteBeforeCursorCount != 11) {
+                throw new AssertionError("evaluateMathCandidate failed on '(12.5×4)÷2 '!");
+            }
+            GBramsSuggestionBar.MathCandidate mc3 = GBramsSuggestionBar.evaluateMathCandidate("2^10");
+            if (mc3 == null || !"1024".equals(mc3.result)) {
+                throw new AssertionError("evaluateMathCandidate failed on '2^10'!");
+            }
+            if (GBramsSuggestionBar.evaluateMathCandidate("0912345678") != null
+                    || GBramsSuggestionBar.evaluateMathCandidate("2026") != null
+                    || GBramsSuggestionBar.evaluateMathCandidate("10/0") != null) {
+                throw new AssertionError("evaluateMathCandidate must reject single numbers, phone numbers & division by zero!");
+            }
+        }
+
+        // 57b. Non-Destructive InputView Capsule Geometry & Native Real-Time Voice Streaming Default:
+        {
+            // Verify capsule placement on a 1080px-wide Android 14 header (44dp @ density 2.625 = 115px height, top=1515):
+            GBramsSuggestionBar.OverlayGeometry og =
+                    GBramsSuggestionBar.computeOverlayGeometryPure(0, 1515, 1080, 115, 2.625f);
+            int minSideClearance = Math.round(52f * 2.625f) - 2; // >= 52dp clear on left (toolbar) & right (Mic)
+            int rightClearance = 1080 - (og.leftMarginPx + og.widthPx);
+            if (og.leftMarginPx < minSideClearance
+                    || rightClearance < minSideClearance
+                    || og.topMarginPx < 1515
+                    || (og.topMarginPx + og.heightPx) > (1515 + 115)
+                    || og.widthPx < Math.round(200f * 2.625f)) {
+                throw new AssertionError("computeOverlayGeometryPure failed to keep >=52dp left/right toolbar+Mic clearance: left="
+                        + og.leftMarginPx + " right=" + rightClearance + " w=" + og.widthPx + " h=" + og.heightPx);
+            }
+            // Verify default voice dictation mode is VOICE_MODE_ADVANCED (native NewS3/OnDevice live word streaming without OK gate),
+            // while all 3 native Gboard modes (Tiêu chuẩn · Nâng cao · AI Rambler) remain independently selectable:
+            GBramsToolsUi.resetVoiceTestState();
+            if (GBramsToolsUi.getVoiceDictationMode(null) != GBramsToolsUi.VOICE_MODE_ADVANCED
+                    || !GBramsToolsUi.describeVoiceDictationMode(GBramsToolsUi.VOICE_MODE_ADVANCED).contains("ngay khi đang nói")
+                    || !GBramsToolsUi.describeVoiceDictationMode(GBramsToolsUi.VOICE_MODE_RAMBLER).contains("AI Rambler")) {
+                throw new AssertionError("Expected VOICE_MODE_ADVANCED real-time streaming default & accurate Vietnamese mode descriptions!");
+            }
+        }
+
+        // 57c. Personal Habits Backspace+Retype Self-Correction Learning & Tap-to-View Detail Extractor:
+        {
+            final java.util.Map<String, int[]> mockViWords = new java.util.LinkedHashMap<String, int[]>();
+            final java.util.Map<String, int[]> mockEnWords = new java.util.LinkedHashMap<String, int[]>();
+            final java.util.Map<String, java.util.Map<String, int[]>> mockViBigrams = new java.util.LinkedHashMap<String, java.util.Map<String, int[]>>();
+
+            GBramsSmartEngine.NativeBackend habitDetailMock = new GBramsSmartEngine.NativeBackend() {
+                private final StringBuilder rawBuf = new StringBuilder();
+                @Override public boolean ensureLoaded(int[] fb, int[] bl, int bc, String ubp, int[] fw, int[] wl, int wc) { return true; }
+                @Override public void configureVietEngine(int methodId, boolean markAnywhere, boolean modernStyle, boolean spellCheckOn, boolean autoRecover, boolean enhancedTelex, boolean quickPrefix, boolean quickSuffix) {}
+                @Override public void vietReset() { rawBuf.setLength(0); }
+                @Override public int vietProcess(int cp) {
+                    if (cp == 32) return 0;
+                    rawBuf.appendCodePoint(cp);
+                    return 0;
+                }
+                @Override public void vietPass(int cp) { rawBuf.appendCodePoint(cp); }
+                @Override public int vietBackspace() {
+                    if (rawBuf.length() == 0) return 0;
+                    rawBuf.setLength(rawBuf.length() - 1);
+                    return 1;
+                }
+                @Override public String vietGetProcessedString() { return rawBuf.toString(); }
+                @Override public boolean vietDidRestoreKeyStrokes() { return false; }
+                @Override public long openViMainDict(String p) { return 101L; }
+                @Override public long openSubDict(String p, long off, long size) { return off == 1146880L ? 102L : 301L; }
+                @Override public long openUpdatableDict(String p, long l) { return 0L; }
+                @Override public long createMemoryHistoryDict(String name, String loc, long now) { return "vi".equals(loc) ? 401L : 402L; }
+                @Override public int getFormatVersion(long d) { return 402; }
+                @Override public boolean isCorrupted(long d) { return false; }
+                @Override public boolean needsGc(long d, boolean m) { return false; }
+                @Override public boolean flushDict(long ptr, String path, boolean gc) { return true; }
+                @Override public void closeDict(long ptr) {}
+                @Override public long openSession(String loc, long d, long sz) { return d + 10L; }
+                @Override public void closeSession(long s) {}
+                @Override public long createProximity(String loc, int w, int h, int gw, int gh, int cw, int ch, int[] gc, int cnt, int[] x, int[] y, int[] kw, int[] kh, int[] kc) { return 301L; }
+                @Override public void releaseProximity(long p) {}
+                @Override public int correctKeyTouch(long p, int x, int y, int cp, int[] rc, int rl, long m) { return cp; }
+                @Override public int getProbability(long dictPtr, int[] wordCodes) {
+                    String w = GBramsSmartEngine.codePointsToString(wordCodes, wordCodes.length);
+                    if (dictPtr == 101L) return ("anh".equals(w) || "đang".equals(w) || "bận".equals(w)) ? 160 : -1;
+                    if (dictPtr == 102L) return ("hello".equals(w) || "world".equals(w)) ? 165 : -1;
+                    if (dictPtr == 401L) return mockViWords.containsKey(w) ? mockViWords.get(w)[0] : -1;
+                    if (dictPtr == 402L) return mockEnWords.containsKey(w) ? mockEnWords.get(w)[0] : -1;
+                    return -1;
+                }
+                @Override public float calcNormalizedScore(int[] b, int[] a, int s) { return s / 400.0f; }
+                @Override public void querySuggestions(long d, long m, long p, long s, int[] xc, int[] yc, int[] tm, int[] pid, int[] ic, int il, int[] so, int[][] pw, boolean[] bos, int[] ocnt, int[] ocps, int[] osc, int[] osi, int[] ot, int[] oac, int[] owip, int[] olms, float[] iow, boolean up, int st, boolean ufc, int[] oft, boolean[] oia, long nm) {
+                    ocnt[0] = 0;
+                }
+                @Override public boolean addUnigram(long historyPtr, int[] wordCodes, int probability, int timestampSec) {
+                    String w = GBramsSmartEngine.codePointsToString(wordCodes, wordCodes.length);
+                    java.util.Map<String, int[]> target = (historyPtr == 402L) ? mockEnWords : mockViWords;
+                    int[] cur = target.get(w);
+                    if (cur == null) {
+                        target.put(w, new int[]{probability, timestampSec, 1, 1});
+                    } else {
+                        cur[0] = Math.min(250, Math.max(cur[0], probability) + 12);
+                        cur[1] = timestampSec;
+                        cur[3] = cur[3] + 1;
+                    }
+                    return true;
+                }
+                @Override public boolean removeUnigram(long historyPtr, int[] wordCodes) {
+                    String w = GBramsSmartEngine.codePointsToString(wordCodes, wordCodes.length);
+                    ((historyPtr == 402L) ? mockEnWords : mockViWords).remove(w);
+                    if (historyPtr == 401L) mockViBigrams.remove(w);
+                    return true;
+                }
+                @Override public int nextHistoryWord(long dictPtr, int token, int[] outCps, boolean[] outBos) {
+                    java.util.List<String> keys = new java.util.ArrayList<String>();
+                    if (dictPtr == 401L) {
+                        if (mockViBigrams.containsKey("\u000f")) keys.add("\u000f");
+                        keys.addAll(mockViWords.keySet());
+                    } else if (dictPtr == 402L) {
+                        keys.addAll(mockEnWords.keySet());
+                    }
+                    if (token < 0 || token >= keys.size()) return 0;
+                    String k = keys.get(token);
+                    if ("\u000f".equals(k)) {
+                        outBos[0] = true;
+                    } else {
+                        outBos[0] = false;
+                        int[] cps = GBramsSmartEngine.stringToCodePoints(k);
+                        System.arraycopy(cps, 0, outCps, 0, Math.min(cps.length, outCps.length));
+                    }
+                    int next = token + 1;
+                    return next < keys.size() ? next : 0;
+                }
+                @Override public void getWordProperty(long dictPtr, int[] queryCps, boolean isBos, int[] propCps, boolean[] propFlags, int[] propHist, java.util.ArrayList<int[]> bgTargets, java.util.ArrayList<int[]> bgAttrs, java.util.ArrayList<int[]> scTargets, java.util.ArrayList<Integer> scProbs) {
+                    String k = isBos ? "\u000f" : GBramsSmartEngine.codePointsToString(queryCps, queryCps.length);
+                    java.util.Map<String, int[]> target = (dictPtr == 402L) ? mockEnWords : mockViWords;
+                    int[] h = target.get(k);
+                    if (h != null) System.arraycopy(h, 0, propHist, 0, 4);
+                    if (dictPtr == 401L && mockViBigrams.containsKey(k)) {
+                        for (java.util.Map.Entry<String, int[]> e : mockViBigrams.get(k).entrySet()) {
+                            bgTargets.add(GBramsSmartEngine.stringToCodePoints(e.getKey()));
+                            bgAttrs.add(e.getValue());
+                        }
+                    }
+                }
+                @Override public boolean addNgrams(long historyPtr, long sessionPtr, long[] mainDictPtrs, int[][] wordSeqCodes, int maxNgram, int timestampSec) {
+                    if (historyPtr == 401L && wordSeqCodes != null && wordSeqCodes.length >= 2) {
+                        for (int i = 0; i + 1 < wordSeqCodes.length; i++) {
+                            String p = GBramsSmartEngine.codePointsToString(wordSeqCodes[i], wordSeqCodes[i].length);
+                            String n = GBramsSmartEngine.codePointsToString(wordSeqCodes[i + 1], wordSeqCodes[i + 1].length);
+                            java.util.Map<String, int[]> bg = mockViBigrams.get(p);
+                            if (bg == null) {
+                                bg = new java.util.LinkedHashMap<String, int[]>();
+                                mockViBigrams.put(p, bg);
+                            }
+                            int[] cur = bg.get(n);
+                            if (cur == null) {
+                                bg.put(n, new int[]{165, timestampSec, 1, 1});
+                            } else {
+                                cur[0] = Math.min(250, cur[0] + 20);
+                                cur[1] = timestampSec;
+                                cur[3] = cur[3] + 1;
+                            }
+                        }
+                    }
+                    return true;
+                }
+                @Override public long createAutoCorr(long s, int[] x, int[] y, int[] t, int[] pid, int[] rc, int rl, int[] cc, int tm, int vm, int et, int ms, int vs, int qp, int qs, int[] so, int[][] pw, int[] oc, float[] lw) { return 701L; }
+                @Override public boolean startAppendableCorr(long a, long m, long p) { return true; }
+                @Override public void appendCorrInput(long a, long p, long m, int x, int y, int rc) {}
+                @Override public boolean wordExistsInAnyDict(long a, long m, long e, long h, long b, int[] cc, int cl) {
+                    String w = GBramsSmartEngine.codePointsToString(cc, cl);
+                    return "anh".equals(w) || "đang".equals(w) || "bận".equals(w) || mockViWords.containsKey(w);
+                }
+                @Override public boolean getAppendableCorrResult(long m, long a, int[] cc, int cl, int[] bh, boolean hbh, int[] oc, int[] os, float[] lw, int[] ocnt, int[] osp, boolean ds) {
+                    ocnt[0] = 0;
+                    return false;
+                }
+                @Override public void destroyAutoCorr(long a) {}
+                @Override public void addUserBlackWord(int[] c, int l) {}
+                @Override public void flushUserBlacklist(String p) {}
+                @Override public void reinitBlacklist(int[] fb, int[] bl, int bc, String p) {}
+            };
+
+            GBramsSmartEngine.installMockReadyEngineForTest(habitDetailMock);
+            try {
+                GBramsSmartEngine.clearUserSelfCorrectionsForTest();
+                GBramsSmartEngine.setHabitLearningEnabled(null, true);
+                GBramsSmartEngine.setAutoCorrectMode(null, GBramsSmartEngine.MODE_MODEST);
+                GBramsSmartEngine.onEditorContextReset(null, GBramsSmartEngine.LANG_VI, true);
+
+                // User types "anh ", then typo "đag ", then presses Backspace 4 times to delete "đag ", then types "đang "!
+                for (char c : "anh".toCharArray()) GBramsSmartEngine.processComposingKey(GBramsSmartEngine.LANG_VI, c, 100, 100, "");
+                GBramsSmartEngine.commitActiveComposingOnSeparator(" ", false, "", true);
+                for (char c : "đag".toCharArray()) GBramsSmartEngine.processComposingKey(GBramsSmartEngine.LANG_VI, c, 100, 100, "anh ");
+                GBramsSmartEngine.commitActiveComposingOnSeparator(" ", false, "anh ", true);
+
+                String curBuf = "anh đag ";
+                for (int bs = 0; bs < 4; bs++) {
+                    GBramsSmartEngine.onCommittedBackspace(GBramsSmartEngine.LANG_VI, curBuf, true);
+                    curBuf = curBuf.substring(0, curBuf.length() - 1);
+                }
+                for (char c : "đang".toCharArray()) GBramsSmartEngine.processComposingKey(GBramsSmartEngine.LANG_VI, c, 100, 100, "anh ");
+                GBramsSmartEngine.commitActiveComposingOnSeparator(" ", false, "anh ", true);
+
+                // 1) Bogus bigram "đag -> đang" MUST NOT exist, while clean "anh -> đang" MUST exist!
+                if (mockViBigrams.get("đag") != null && mockViBigrams.get("đag").containsKey("đang")) {
+                    throw new AssertionError("Manual backspace+retype polluted N-gram history with bogus 'đag -> đang'!");
+                }
+                if (mockViBigrams.get("anh") == null || !mockViBigrams.get("anh").containsKey("đang")) {
+                    throw new AssertionError("Manual backspace+retype failed to preserve clean 'anh -> đang' bigram!");
+                }
+                // 2) Typo "đag" must have been removed from history unigrams and learned as self-correction "đag -> đang"!
+                if (mockViWords.containsKey("đag")) {
+                    throw new AssertionError("Deleted typo 'đag' should have been evicted from UserHistoryDictionary!");
+                }
+                for (char c : "đag".toCharArray()) GBramsSmartEngine.processComposingKey(GBramsSmartEngine.LANG_VI, c, 100, 100, "anh ");
+                GBramsSmartEngine.CommitDecision autoFixed = GBramsSmartEngine.commitActiveComposingOnSeparator(" ", false, "anh ", true);
+                if (!"đang".equals(autoFixed.committedWord) || !autoFixed.wasAutoCorrected) {
+                    throw new AssertionError("Learned user self-correction 'đag -> đang' should auto-correct next time, got: " + autoFixed.committedWord);
+                }
+
+                // 3) Feed email & English sentence and verify detail queries across categories + single-item deletion:
+                GBramsSmartEngine.feedCommittedTextForLearning(GBramsSmartEngine.LANG_VI, "user@example.com ", true);
+                GBramsSmartEngine.onEditorContextReset(null, GBramsSmartEngine.LANG_EN, true);
+                GBramsSmartEngine.feedCommittedTextForLearning(GBramsSmartEngine.LANG_EN, "hello world.", true);
+
+                java.util.List<GBramsSmartEngine.LearnedDetailItem> viDetails =
+                        GBramsSmartEngine.queryLearnedHabitDetails(null, GBramsSmartEngine.HABIT_CAT_VI_WORDS);
+                java.util.List<GBramsSmartEngine.LearnedDetailItem> phraseDetails =
+                        GBramsSmartEngine.queryLearnedHabitDetails(null, GBramsSmartEngine.HABIT_CAT_CONTEXT_PHRASES);
+                java.util.List<GBramsSmartEngine.LearnedDetailItem> starterDetails =
+                        GBramsSmartEngine.queryLearnedHabitDetails(null, GBramsSmartEngine.HABIT_CAT_SENTENCE_STARTERS);
+                java.util.List<GBramsSmartEngine.LearnedDetailItem> corrDetails =
+                        GBramsSmartEngine.queryLearnedHabitDetails(null, GBramsSmartEngine.HABIT_CAT_USER_CORRECTIONS);
+                if (viDetails.isEmpty() || phraseDetails.isEmpty() || starterDetails.isEmpty() || corrDetails.isEmpty()) {
+                    throw new AssertionError("queryLearnedHabitDetails returned empty for learned categories: vi="
+                            + viDetails.size() + " phrases=" + phraseDetails.size()
+                            + " starters=" + starterDetails.size() + " corr=" + corrDetails.size());
+                }
+                if (!GBramsSmartEngine.removeLearnedHabitItem(null, GBramsSmartEngine.HABIT_CAT_USER_CORRECTIONS, GBramsSmartEngine.LANG_VI, "đag")
+                        || !GBramsSmartEngine.queryLearnedHabitDetails(null, GBramsSmartEngine.HABIT_CAT_USER_CORRECTIONS).isEmpty()) {
+                    throw new AssertionError("removeLearnedHabitItem failed to delete user self-correction rule!");
+                }
+            } finally {
+                GBramsSmartEngine.clearUserSelfCorrectionsForTest();
+                GBramsSmartEngine.resetBackendForTest();
+            }
+        }
+
+        // 57d. Universal Key Font Size Scaling (75%–130%) Without Recycle Compounding:
+        {
+            float[] tagState = new float[3]; // [basePx, lastAppliedPx, lastAppliedScale]
+            // 1) Initial inflate at 40px with 120% scale -> 48px:
+            float s1 = BramsThemes.computeScaledKeyTextSizePx(40f, tagState, 120, true);
+            if (Math.abs(s1 - 48f) > 0.05f || Math.abs(tagState[0] - 40f) > 0.05f) {
+                throw new AssertionError("Initial 120% key font scale failed: got " + s1);
+            }
+            // 2) Fast recycle on Shift/Caps press (TextView still has 48px!) -> MUST stay 48px, NOT 57.6px!
+            float s2 = BramsThemes.computeScaledKeyTextSizePx(s1, tagState, 120, true);
+            if (Math.abs(s2 - 48f) > 0.05f) {
+                throw new AssertionError("Shift/recycle compounded key font size exponentially: got " + s2);
+            }
+            // 3) External SoftKeyboardView height-ratio resize (48px externally scaled 0.9x -> 43.2px):
+            float s3 = BramsThemes.computeScaledKeyTextSizePx(43.2f, tagState, 120, true);
+            if (Math.abs(s3 - 43.2f) > 0.1f || Math.abs(tagState[0] - 36f) > 0.1f) {
+                throw new AssertionError("External height-ratio resize failed to preserve basePx=36: base=" + tagState[0] + " out=" + s3);
+            }
+            // 4) Reset back to 100% -> restores exact 36px base:
+            float s4 = BramsThemes.computeScaledKeyTextSizePx(s3, tagState, 100, true);
+            if (Math.abs(s4 - 36f) > 0.1f) {
+                throw new AssertionError("Resetting key font scale to 100% failed to restore base 36px: got " + s4);
+            }
+        }
+
+        // 57e. Stock Gboard Key Borders ("Viền phím") Respected by Post-Draw Lighting:
+        {
+            if (com.liquidglass.kb.LiquidBridge.shouldDrawStockGboardKeyBorderRim(false, "key", false, true, false, 0f)
+                    || com.liquidglass.kb.LiquidBridge.shouldDrawStockGboardKeyBorderRim(false, "shift", false, false, false, 0f)
+                    || !com.liquidglass.kb.LiquidBridge.shouldDrawStockGboardKeyBorderRim(true, "key", true, true, false, 0f)
+                    || !com.liquidglass.kb.LiquidBridge.shouldDrawStockGboardKeyBorderRim(false, "space", true, true, false, 0f)
+                    || !com.liquidglass.kb.LiquidBridge.shouldDrawStockGboardKeyBorderRim(false, "enter", true, true, false, 0f)) {
+                throw new AssertionError("shouldDrawStockGboardKeyBorderRim failed to suppress synthetic borders when Viền phím is OFF!");
+            }
+            if (!com.liquidglass.kb.LiquidBridge.shouldSkipBorderlessStockGboardStaticLighting(false, "key", false, false, false, 0f)
+                    || com.liquidglass.kb.LiquidBridge.shouldSkipBorderlessStockGboardStaticLighting(true, "key", true, false, false, 0f)
+                    || com.liquidglass.kb.LiquidBridge.shouldSkipBorderlessStockGboardStaticLighting(false, "space", true, false, false, 0f)) {
+                throw new AssertionError("shouldSkipBorderlessStockGboardStaticLighting failed!");
+            }
+        }
+
+        // 57f. Clipboard Foreign-Language Auto-Translate Detector & GTX Response Parser:
+        {
+            if (!"en".equals(GBramsSuggestionBar.detectForeignClipboardLanguage("Please send me the updated schedule before 5 PM", "vi-VN"))
+                    || !"zh".equals(GBramsSuggestionBar.detectForeignClipboardLanguage("今天下午三点在会议室开会", "vi-VN"))
+                    || !"ja".equals(GBramsSuggestionBar.detectForeignClipboardLanguage("明日の会議は何時からですか", "vi-VN"))
+                    || !"ko".equals(GBramsSuggestionBar.detectForeignClipboardLanguage("오늘 저녁에 시간 괜찮으세요?", "vi-VN"))
+                    || !"ru".equals(GBramsSuggestionBar.detectForeignClipboardLanguage("Добрый вечер, отправьте документ", "vi-VN"))) {
+                throw new AssertionError("detectForeignClipboardLanguage failed to detect EN/ZH/JA/KO/RU foreign text for vi-VN user!");
+            }
+            if (GBramsSuggestionBar.detectForeignClipboardLanguage("Chiều nay mấy giờ họp vậy anh ơi", "vi-VN") != null
+                    || GBramsSuggestionBar.detectForeignClipboardLanguage("chieu nay minh khong di duoc nhe ban oi", "vi-VN") != null
+                    || GBramsSuggestionBar.detectForeignClipboardLanguage("https://github.com/google/gson/releases", "vi-VN") != null
+                    || GBramsSuggestionBar.detectForeignClipboardLanguage("482910", "vi-VN") != null
+                    || GBramsSuggestionBar.detectForeignClipboardLanguage("125*8=1000", "vi-VN") != null
+                    || GBramsSuggestionBar.detectForeignClipboardLanguage("contact@openai.com", "vi-VN") != null) {
+                throw new AssertionError("detectForeignClipboardLanguage falsely triggered on Vietnamese, URL, OTP, math, or email!");
+            }
+            String sampleGtx = "[[[\"Xin chào thế giới. \",\"Hello world. \",null,null,10],[\"Hẹn gặp lại ngày mai!\",\"See you tomorrow!\",null,null,10]],null,\"en\"]";
+            String parsedTr = GBramsSuggestionBar.parseGtxTranslateResponse(sampleGtx);
+            if (!"Xin chào thế giới. Hẹn gặp lại ngày mai!".equals(parsedTr)) {
+                throw new AssertionError("parseGtxTranslateResponse failed: got '" + parsedTr + "'");
+            }
+            // Clearing a field to 0 or selecting text MUST NOT dismiss pending clipboard translate offer,
+            // whereas typing new text forward (newSelStart > initialSelStart after 350ms) MUST dismiss it:
+            if (GBramsSuggestionBar.shouldDismissTranslateOnSelectionChangePure(true, false, false, 42, 0, 0, 600L)
+                    || GBramsSuggestionBar.shouldDismissTranslateOnSelectionChangePure(true, false, false, 0, 12, 24, 600L)
+                    || GBramsSuggestionBar.shouldDismissTranslateOnSelectionChangePure(true, false, false, 0, 1, 1, 120L)
+                    || !GBramsSuggestionBar.shouldDismissTranslateOnSelectionChangePure(true, false, false, 0, 1, 1, 500L)) {
+                throw new AssertionError("shouldDismissTranslateOnSelectionChangePure regression!");
+            }
+        }
+
+        System.out.println("PASS TestCleanBrams v1.3.2: All 57 verification suites passed 100%!");
     }
 }
