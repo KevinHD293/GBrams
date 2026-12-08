@@ -17,7 +17,7 @@ import java.util.Locale;
 /**
  * Apple HIG Spotlight-style In-App Function Search for GBrams 1.0.4:
  * - Indexes 40+ settings, sub-pages, 14 mechanical switches, 13 RGB effects, 18 keycap shapes,
- *   83 custom keycaps studio, LiquidGboard settings, Telex language tools, and OTA updater.
+ *   83 custom keycaps studio, Telex language tools, and OTA updater.
  * - Full Vietnamese diacritic-insensitive multi-token search with relevance ranking.
  * - Supports both instant 1-tap inline UISwitch toggling AND direct deep-navigation into any tab/subpage.
  */
@@ -236,14 +236,13 @@ public final class GBramsSearch {
 
         list.add(new SearchItem(
                 "engine", AppleHigUi.IOS_BLUE, AppleHigUi.ICON_PALETTE,
-                "Chế độ giao diện Brams / Liquid / Gboard",
+                "Chế độ giao diện Brams / Gboard",
                 "Giao diện › Bộ dựng hình bàn phím",
-                "appearance engine brams 3d mechanical liquidgboard kinh long trong suot blur gboard goc stock",
+                "appearance engine brams 3d mechanical gboard goc stock",
                 null,
                 new ValueProvider() {
                     @Override public String currentValue(Context c) {
                         if (c == null) return "Brams";
-                        if (BramsThemes.isLiquidEngine(c)) return "Liquid";
                         if (BramsThemes.isGboardEngine(c)) return "Gboard";
                         return "Brams";
                     }
@@ -322,8 +321,8 @@ public final class GBramsSearch {
         list.add(new SearchItem(
                 "system_font", AppleHigUi.IOS_INDIGO, AppleHigUi.ICON_FONT,
                 "Phông chữ hệ thống",
-                "Giao diện › Khung & Ký tự / Liquid",
-                "font he thong system typeface chu mac dinh phong chu liquid",
+                "Giao diện › Khung & Ký tự",
+                "font he thong system typeface chu mac dinh phong chu",
                 new BoolBinding() {
                     @Override public boolean get(Context c) { return GBramsEnginePrefs.isSystemFontUnified(c); }
                     @Override public void set(Context c, boolean v) { GBramsEnginePrefs.setSystemFontUnified(c, v); }
@@ -331,7 +330,7 @@ public final class GBramsSearch {
                 null,
                 new NavAction() {
                     @Override public void open(BramsSettingsActivity act) {
-                        if (BramsThemes.isLiquidEngine(act) || BramsThemes.isGboardEngine(act)) {
+                        if (BramsThemes.isGboardEngine(act)) {
                             act.exitSearchAndSwitchTab(0);
                         } else {
                             act.exitSearchAndOpenFrameTypography();
@@ -362,28 +361,6 @@ public final class GBramsSearch {
                 "theme wave chuyen canh chu de",
                 bramsBool(BramsThemes.PREF_THEME_WAVE, true),
                 null, toFrameTypo));
-
-        list.add(new SearchItem(
-                "liquid_glass", AppleHigUi.IOS_CYAN, AppleHigUi.ICON_DROP,
-                "Tinh chỉnh kính lỏng LiquidGboard",
-                "Giao diện › Chế độ Liquid",
-                "liquid glass khuc xa do day do sau tan sac do mo suong mau nhuom do lun phim kinh vuot xuong de an",
-                null, null,
-                new NavAction() {
-                    @Override public void open(BramsSettingsActivity act) {
-                        if (!BramsThemes.isLiquidEngine(act)) {
-                            BramsThemes.setAppearanceEngine(act, "liquid");
-                        }
-                        act.exitSearchAndSwitchTab(0);
-                    }
-                }));
-
-        list.add(new SearchItem(
-                "liquid_rgb", AppleHigUi.IOS_GREEN, AppleHigUi.ICON_RAINBOW,
-                "Đèn LED RGB & Ánh sáng mặt kính Liquid",
-                "Ánh sáng › Chế độ đèn RGB & Mặt kính",
-                "liquid rgb led anh sang mat kinh den nen phim kinh gon song chu ky quang pho " + rgbKeywords,
-                null, null, toTab2));
 
         // --- TAB 2: CẢM GIÁC GÕ, ÂM THANH SWITCH & XÚC GIÁC ---
         list.add(new SearchItem(

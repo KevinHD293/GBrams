@@ -90,8 +90,8 @@ public final class BramsThemes {
     public static final String PREF_GBOARD_THEME_MODE = "gbrams_gboard_theme_mode"; // system | light | dark
     public static final String PREF_GBOARD_DYNAMIC_COLOR = "gbrams_gboard_dynamic_color";
 
-    public static final String[] ENGINE_IDS = {"brams", "liquid", "gboard"};
-    public static final String[] ENGINE_LABELS = {"Brams", "Liquid", "Gboard"};
+    public static final String[] ENGINE_IDS = {"brams", "gboard"};
+    public static final String[] ENGINE_LABELS = {"Brams", "Gboard"};
 
     public static final String[] MODE_IDS = {"system", "light", "dark", "amoled"};
     public static final String[] MODE_LABELS_VI = {"Tự động", "Sáng", "Tối", "OLED"};
@@ -969,15 +969,13 @@ public final class BramsThemes {
     public static String normalizeEngineId(String raw) {
         if (raw == null) return "brams";
         String low = raw.trim().toLowerCase(Locale.ROOT);
-        if ("liquid".equals(low)) return "liquid";
         if ("gboard".equals(low)) return "gboard";
         return "brams";
     }
 
     public static int engineIndexForId(String engineId) {
         String norm = normalizeEngineId(engineId);
-        if ("liquid".equals(norm)) return 1;
-        if ("gboard".equals(norm)) return 2;
+        if ("gboard".equals(norm)) return 1;
         return 0;
     }
 
@@ -1603,9 +1601,6 @@ public final class BramsThemes {
 
     public static int gboardThemeResForEngine(String engineId, boolean dark) {
         String norm = normalizeEngineId(engineId);
-        if ("liquid".equals(norm)) {
-            return dark ? GBOARD_SILK_DARK_RES : GBOARD_SILK_LIGHT_RES;
-        }
         if ("gboard".equals(norm)) {
             return gboardThemeResForStock(dark, Build.VERSION.SDK_INT, sGboardDynamicColor);
         }

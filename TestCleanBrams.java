@@ -296,22 +296,26 @@ public final class TestCleanBrams {
         if (!c11.isFile() || c11.length() < 280_000) {
             throw new AssertionError("Missing verbatim LiquidGboard 18.6.3 classes11.dex: " + c11);
         }
-        if (BramsThemes.ENGINE_IDS.length != 3
+        if (BramsThemes.ENGINE_IDS.length != 2
                 || !"brams".equals(BramsThemes.ENGINE_IDS[0])
-                || !"liquid".equals(BramsThemes.ENGINE_IDS[1])
-                || !"gboard".equals(BramsThemes.ENGINE_IDS[2])) {
-            throw new AssertionError("Expected 3 appearance engines: brams, liquid, and gboard!");
+                || !"gboard".equals(BramsThemes.ENGINE_IDS[1])) {
+            throw new AssertionError("Expected 2 appearance engines: brams and gboard!");
         }
         if (!"brams".equals(BramsThemes.normalizeEngineId(null))
-                || !"liquid".equals(BramsThemes.normalizeEngineId("liquid"))
+                || !"brams".equals(BramsThemes.normalizeEngineId("liquid"))
+                || !"gboard".equals(BramsThemes.normalizeEngineId("gboard"))
                 || !"brams".equals(BramsThemes.normalizeEngineId("invalid"))
                 || BramsThemes.engineIndexForId("brams") != 0
-                || BramsThemes.engineIndexForId("liquid") != 1) {
+                || BramsThemes.engineIndexForId("gboard") != 1
+                || BramsThemes.engineIndexForId("liquid") != 0) {
             throw new AssertionError("Engine ID normalization / index mapping failed!");
         }
-        if (!BramsThemes.shouldRunBramsRenderer("brams") || BramsThemes.shouldRunBramsRenderer("liquid")
-                || BramsThemes.shouldRunLiquidRenderer("brams") || !BramsThemes.shouldRunLiquidRenderer("liquid")) {
-            throw new AssertionError("Brams and Liquid renderers must be strictly mutually exclusive!");
+        if (!BramsThemes.shouldRunBramsRenderer("brams") || !BramsThemes.shouldRunBramsRenderer("liquid")
+                || BramsThemes.shouldRunBramsRenderer("gboard")
+                || BramsThemes.shouldRunLiquidRenderer("brams")
+                || BramsThemes.shouldRunLiquidRenderer("liquid")
+                || BramsThemes.shouldRunLiquidRenderer("gboard")) {
+            throw new AssertionError("Liquid engine must be disabled; Brams/Gboard routing must stay exclusive!");
         }
         String[] expectedSliders = {"refraction", "thickness", "depth", "dispersion", "frost", "tint", "edge", "jelly"};
         int[] expectedDefs = {70, 53, 15, 40, 45, 70, 60, 70};
@@ -344,9 +348,9 @@ public final class TestCleanBrams {
                 || !com.liquidglass.kb.LiquidBridge.shouldForceOpaqueInputView(false, false, true, 0.0f, 50L)) {
             throw new AssertionError("LiquidBridge.shouldForceOpaqueInputView failsafe logic broken!");
         }
-        // 11c. Engine-specific Gboard base theme spec (Silk Material3 for Liquid vs Bare Google Blue for Brams)
-        if (BramsThemes.gboardThemeResForEngine("liquid", true) != 0x7f1408d9
-                || BramsThemes.gboardThemeResForEngine("liquid", false) != 0x7f1408da
+        // 11c. Engine-specific Gboard base theme spec (Silk Material3 reserved; Brams/Liquid legacy share Bare Google Blue)
+        if (BramsThemes.gboardThemeResForEngine("liquid", true) != 0x7f1408db
+                || BramsThemes.gboardThemeResForEngine("liquid", false) != 0x7f1408dc
                 || BramsThemes.gboardThemeResForEngine("brams", true) != 0x7f1408db
                 || BramsThemes.gboardThemeResForEngine("brams", false) != 0x7f1408dc) {
             throw new AssertionError("Engine Gboard theme resource mapping failed!");
@@ -552,7 +556,7 @@ public final class TestCleanBrams {
                 || !BramsThemes.shouldRefreshForSystemUiMode("brams", "system", null, false)
                 || BramsThemes.shouldRefreshForSystemUiMode("brams", "system", Boolean.TRUE, true)
                 || BramsThemes.shouldRefreshForSystemUiMode("brams", "dark", Boolean.FALSE, true)
-                || BramsThemes.shouldRefreshForSystemUiMode("liquid", "system", Boolean.FALSE, true)) {
+                || !BramsThemes.shouldRefreshForSystemUiMode("liquid", "system", Boolean.FALSE, true)) {
             throw new AssertionError("BramsThemes.shouldRefreshForSystemUiMode failed!");
         }
 
@@ -605,11 +609,11 @@ public final class TestCleanBrams {
         if (!BramsEffects.peekEntrancePreview() || !BramsEffects.consumeEntrancePreview() || BramsEffects.peekEntrancePreview()) {
             throw new AssertionError("BramsEffects peek/consume entrance preview state machine failed!");
         }
-        // Window hidden -> shown gate: fires on genuine Brams open, skips Liquid, disabled pref, utility panel, Morph, or <220ms flicker
+        // Window hidden -> shown gate: fires on genuine Brams open, skips disabled pref, utility panel, Morph, or <220ms flicker
         if (!BramsThemes.shouldTriggerWindowEntrance(false, "brams", true, false, false, 5000L, 4000L)
                 || !BramsThemes.shouldTriggerWindowEntrance(false, "brams", true, false, false, 1000L, 0L)
                 || BramsThemes.shouldTriggerWindowEntrance(true, "brams", true, false, false, 5000L, 4000L)
-                || BramsThemes.shouldTriggerWindowEntrance(false, "liquid", true, false, false, 5000L, 4000L)
+                || !BramsThemes.shouldTriggerWindowEntrance(false, "liquid", true, false, false, 5000L, 4000L)
                 || BramsThemes.shouldTriggerWindowEntrance(false, "brams", false, false, false, 5000L, 4000L)
                 || BramsThemes.shouldTriggerWindowEntrance(false, "brams", true, true, false, 5000L, 4000L)
                 || BramsThemes.shouldTriggerWindowEntrance(false, "brams", true, false, true, 5000L, 4000L)
@@ -2988,10 +2992,13 @@ public final class TestCleanBrams {
             throw new AssertionError("LiquidThemesUi must not embed attachLiquidRgbLightingCard or mountLiquidPreviewStage!");
         }
         java.util.List<GBramsSearch.SearchItem> cat119 = GBramsSearch.buildCatalog(null);
-        java.util.List<GBramsSearch.SearchItem> liqRgbSearch = GBramsSearch.search(cat119, "anh sang mat kinh liquid");
-        if (liqRgbSearch.isEmpty() || !"Ánh sáng › Chế độ đèn RGB & Mặt kính".equals(liqRgbSearch.get(0).breadcrumb)) {
-            throw new AssertionError("Searching Liquid glass lighting must route to Tab 3 ('Ánh sáng › Chế độ đèn RGB & Mặt kính'), got: "
-                    + (liqRgbSearch.isEmpty() ? "empty" : liqRgbSearch.get(0).breadcrumb));
+        if (!GBramsSearch.search(cat119, "liquid glass").isEmpty()) {
+            throw new AssertionError("Liquid engine must not appear in GBrams search after retirement!");
+        }
+        java.util.List<GBramsSearch.SearchItem> rgbSearch = GBramsSearch.search(cat119, "anh sang rgb");
+        if (rgbSearch.isEmpty() || !"Ánh sáng › Chế độ đèn RGB".equals(rgbSearch.get(0).breadcrumb)) {
+            throw new AssertionError("Searching RGB lighting must route to Tab 3 ('Ánh sáng › Chế độ đèn RGB'), got: "
+                    + (rgbSearch.isEmpty() ? "empty" : rgbSearch.get(0).breadcrumb));
         }
         for (String modeId : BramsEffects.RGB_MODES) {
             int col = com.liquidglass.kb.LiquidBridge.computeLiquidKeyRgbColor(
@@ -4175,20 +4182,22 @@ public final class TestCleanBrams {
             throw new AssertionError("Missing smali_patches for AbstractGestureMotionEventHandler or GestureOverlayView!");
         }
 
-        // 48b. Item 2 — Stock Gboard Theme ("gboard") alongside "brams" & "liquid", System/Light/Dark, No RGB:
-        if (BramsThemes.ENGINE_IDS.length != 3
+        // 48b. Item 2 — Stock Gboard Theme ("gboard") alongside "brams" (Liquid retired), System/Light/Dark, No RGB:
+        if (BramsThemes.ENGINE_IDS.length != 2
                 || !"brams".equals(BramsThemes.ENGINE_IDS[0])
-                || !"liquid".equals(BramsThemes.ENGINE_IDS[1])
-                || !"gboard".equals(BramsThemes.ENGINE_IDS[2])
-                || BramsThemes.ENGINE_LABELS.length != 3
-                || !"Gboard".equals(BramsThemes.ENGINE_LABELS[2])) {
-            throw new AssertionError("BramsThemes must expose 3 engines: Brams, Liquid, Gboard!");
+                || !"gboard".equals(BramsThemes.ENGINE_IDS[1])
+                || BramsThemes.ENGINE_LABELS.length != 2
+                || !"Gboard".equals(BramsThemes.ENGINE_LABELS[1])) {
+            throw new AssertionError("BramsThemes must expose 2 engines: Brams and Gboard!");
         }
         if (!"gboard".equals(BramsThemes.normalizeEngineId("gboard"))
                 || !"gboard".equals(BramsThemes.normalizeEngineId("GBOARD"))
-                || BramsThemes.engineIndexForId("gboard") != 2
+                || !"brams".equals(BramsThemes.normalizeEngineId("liquid"))
+                || BramsThemes.engineIndexForId("gboard") != 1
+                || BramsThemes.engineIndexForId("liquid") != 0
                 || BramsThemes.shouldRunBramsRenderer("gboard")
                 || BramsThemes.shouldRunLiquidRenderer("gboard")
+                || BramsThemes.shouldRunLiquidRenderer("liquid")
                 || !BramsThemes.shouldRunGboardStockTheme("gboard")
                 || BramsThemes.shouldRunGboardStockTheme("brams")
                 || BramsThemes.shouldRunGboardStockTheme("liquid")) {
@@ -4215,7 +4224,7 @@ public final class TestCleanBrams {
         if (!BramsThemes.isRgbAllowedForEngine("brams")
                 || !BramsThemes.isRgbAllowedForEngine("liquid")
                 || BramsThemes.isRgbAllowedForEngine("gboard")) {
-            throw new AssertionError("Stock Gboard theme MUST disallow RGB while Brams and Liquid allow RGB!");
+            throw new AssertionError("Stock Gboard theme MUST disallow RGB while Brams allows RGB!");
         }
         if (BramsThemes.gboardThemeResForStock(false, 34, false) != 0x7f1408e0
                 || BramsThemes.gboardThemeResForStock(true, 34, false) != 0x7f1408df

@@ -64,7 +64,7 @@ public final class BramsLightsUi {
             AppleHigUi.addNavigationRow(
                     p, lockCard, AppleHigUi.IOS_GRAY, PATH_RAINBOW,
                     "Giao diện Gboard gốc không hỗ trợ RGB",
-                    "Chạm để chuyển sang giao diện Brams hoặc Liquid nếu muốn dùng đèn RGB",
+                    "Chạm để chuyển sang giao diện Brams nếu muốn dùng đèn RGB",
                     "Đổi",
                     new Runnable() {
                         @Override
@@ -89,46 +89,18 @@ public final class BramsLightsUi {
         }
         final RgbMiniBoardView[] miniBoards = new RgbMiniBoardView[BramsEffects.RGB_MODES.length];
 
-        // 0. Pinned Interactive Keyboard Live Preview at top of Tab 3 (3D Brams OR Liquid Glass RGB!)
+        // 0. Pinned Interactive Keyboard Live Preview at top of Tab 3 (3D Brams RGB!)
         final TextView[] previewMetaRef = new TextView[1];
-        final BramsCanvasView livePreview;
-        final LiquidThemesUi.LiquidGlassRgbPreviewView liquidPreview;
-        if (!BramsThemes.isLiquidEngine(act)) {
-            act.setLiquidBackdropActive(false);
-            LinearLayout sticky = act.prepareStickyTop();
-            livePreview = BramsThemesUi.createInteractivePreviewCard(
-                    p, sticky, BramsThemes.getThemeId(act), BramsThemes.getThemeMode(act), previewMetaRef, true);
-            liquidPreview = null;
-        } else {
-            act.setLiquidBackdropActive(false);
-            LinearLayout sticky = act.prepareStickyTop();
-            LinearLayout liqWrap = new LinearLayout(act);
-            liqWrap.setOrientation(LinearLayout.VERTICAL);
-            liqWrap.setPadding(p.px(16f), p.px(4f), p.px(16f), p.px(8f));
-            liquidPreview = new LiquidThemesUi.LiquidGlassRgbPreviewView(act, p.dark, p.dp);
-            int liqH = p.px(GBramsEnginePrefs.getBool(act, GBramsEnginePrefs.KEY_NUMBER_ROW, false) ? 190f : 168f);
-            liqWrap.addView(liquidPreview, new LinearLayout.LayoutParams(MATCH, liqH));
-            TextView meta = AppleHigUi.label(act, "", 12f, p.secondaryLabel, 0);
-            meta.setPadding(p.px(4f), p.px(5f), p.px(4f), 0);
-            previewMetaRef[0] = meta;
-            liqWrap.addView(meta, new LinearLayout.LayoutParams(MATCH, WRAP));
-            sticky.addView(liqWrap, new LinearLayout.LayoutParams(MATCH, WRAP));
-            livePreview = null;
-        }
+        act.setLiquidBackdropActive(false);
+        LinearLayout sticky = act.prepareStickyTop();
+        final BramsCanvasView livePreview = BramsThemesUi.createInteractivePreviewCard(
+                p, sticky, BramsThemes.getThemeId(act), BramsThemes.getThemeMode(act), previewMetaRef, true);
 
         final Runnable syncLivePreview = new Runnable() {
             @Override
             public void run() {
                 String rm = BramsEffects.getRgbMode(act);
                 String rmLabel = BramsEffects.RGB_LABELS_VI[BramsEffects.rgbModeIndex(rm)];
-                if (liquidPreview != null) {
-                    liquidPreview.wakePreview();
-                    if (previewMetaRef[0] != null) {
-                        previewMetaRef[0].setText("Xem trước mặt kính Liquid  ·  RGB: " + rmLabel + "  ·  Chạm phím để thử");
-                    }
-                    return;
-                }
-                if (livePreview == null) return;
                 livePreview.setLayout(BramsThemesUi.buildFullPreviewLayout(act));
                 BramsThemes.applySettingsToBramsView(
                         act, livePreview, BramsThemes.getThemeId(act), BramsThemes.getThemeMode(act), false);
