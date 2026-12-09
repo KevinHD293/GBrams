@@ -250,6 +250,8 @@ public final class BramsHook {
                 BramsThemes.ensureDetachedForLiquid(inputView);
             } else if (BramsThemes.isGboardEngine(ctx)) {
                 BramsThemes.ensureDetachedForStockGboard(inputView);
+            } else if (BramsThemes.isMineEngine(ctx)) {
+                BramsThemes.ensureDetachedForMine(inputView);
             }
         } catch (Throwable ignore) {}
     }
@@ -272,6 +274,13 @@ public final class BramsHook {
                 BramsThemes.ensureDetachedForStockGboard(inputView);
                 BramsThemes.syncBlankKeysOnInputViewIfNeeded(inputView);
                 BramsThemes.syncKeyFontScaleOnInputViewIfNeeded(inputView);
+                return;
+            }
+            if (BramsThemes.isMineEngine(ctx)) {
+                BramsThemes.ensureDetachedForMine(inputView);
+                inputView.setWillNotDraw(false);
+                BramsThemes.syncKeyFontScaleOnInputViewIfNeeded(inputView);
+                GBramsMineTheme.renderInputViewPre(inputView, canvas);
                 return;
             }
             BramsThemes.ensureDetachedFromLiquid(inputView);
@@ -310,6 +319,7 @@ public final class BramsHook {
             Context ctx = inputView.getContext();
             boolean liquid = BramsThemes.isLiquidEngine(ctx);
             boolean gboardStock = !liquid && BramsThemes.isGboardEngine(ctx);
+            boolean mine = !liquid && !gboardStock && BramsThemes.isMineEngine(ctx);
             if (BramsSpacebarController.isDispatchingDownstreamCancel()) {
                 if (liquid) {
                     Haptics.touchConsume(inputView, ev);
@@ -351,6 +361,8 @@ public final class BramsHook {
                         if (gboardStock) {
                             GBramsGboardPatchesUi.onStockKeyMotionTouchDown(ctx, key);
                         }
+                    } else if (mine) {
+                        GBramsMineTheme.onTouchDown(inputView, pid, key);
                     } else {
                         BramsThemes.onKeyTouchDown(inputView, pid, key);
                     }
@@ -406,6 +418,11 @@ public final class BramsHook {
                         int pid = ev.getPointerId(i);
                         LiquidBridge.onLiquidTouchMove(inputView, pid, ev.getX(i), ev.getY(i));
                     }
+                } else if (mine) {
+                    for (int i = 0; i < count; i++) {
+                        int pid = ev.getPointerId(i);
+                        GBramsMineTheme.onTouchMove(inputView, pid, ev.getX(i), ev.getY(i));
+                    }
                 } else {
                     for (int i = 0; i < count; i++) {
                         int pid = ev.getPointerId(i);
@@ -436,6 +453,8 @@ public final class BramsHook {
                 BramsSound.onPointerUp(pid);
                 if (liquid || gboardStock) {
                     LiquidBridge.onLiquidTouchUp(inputView, pid);
+                } else if (mine) {
+                    GBramsMineTheme.onTouchUp(inputView, pid);
                 } else {
                     BramsThemes.onKeyTouchUp(inputView, pid);
                 }
@@ -450,6 +469,8 @@ public final class BramsHook {
                 BramsSound.onAllPointersCancel();
                 if (liquid || gboardStock) {
                     LiquidBridge.onLiquidTouchCancelAll(inputView);
+                } else if (mine) {
+                    GBramsMineTheme.onTouchCancelAll(inputView);
                 } else {
                     BramsThemes.onKeyTouchCancelAll(inputView);
                 }
@@ -482,6 +503,12 @@ public final class BramsHook {
                 }
                 BramsThemes.syncBlankStateOnBoundSoftKey(softKeyView);
                 BramsThemes.syncKeyFontScaleOnBoundSoftKey(softKeyView);
+            } else if (BramsThemes.isMineEngine(ctx)) {
+                BramsThemes.restoreViewIfBramsMutated(softKeyView);
+                if (LiquidBridge.isLiquidOwnedDrawable(softKeyView.getBackground())) {
+                    softKeyView.setBackground(null);
+                }
+                GBramsMineTheme.onSoftKeyBound(softKeyView);
             }
             if (BramsPrefs.inHeader(softKeyView) || BramsPrefs.isCandidate(softKeyView)) {
                 BramsPrefs.syncSuggestionDividersInTree(
@@ -513,6 +540,9 @@ public final class BramsHook {
                 BramsThemes.restoreViewIfBramsMutated(softKeyView);
                 BramsThemes.syncBlankStateOnBoundSoftKey(softKeyView);
                 BramsThemes.syncKeyFontScaleOnBoundSoftKey(softKeyView);
+            } else if (BramsThemes.isMineEngine(ctx)) {
+                BramsThemes.restoreViewIfBramsMutated(softKeyView);
+                GBramsMineTheme.onSoftKeyBound(softKeyView);
             }
             if (BramsPrefs.inHeader(softKeyView) || BramsPrefs.isCandidate(softKeyView)) {
                 BramsPrefs.syncSuggestionDividersInTree(
@@ -541,6 +571,12 @@ public final class BramsHook {
                 }
                 BramsThemes.syncBlankStateOnBoundSoftKey(softKeyView);
                 BramsThemes.syncKeyFontScaleOnBoundSoftKey(softKeyView);
+            } else if (BramsThemes.isMineEngine(ctx)) {
+                BramsThemes.restoreViewIfBramsMutated(softKeyView);
+                if (LiquidBridge.isLiquidOwnedDrawable(softKeyView.getBackground())) {
+                    softKeyView.setBackground(null);
+                }
+                GBramsMineTheme.onSoftKeyBound(softKeyView);
             } else {
                 BramsThemes.onSoftKeyBind(softKeyView);
             }
@@ -584,6 +620,7 @@ public final class BramsHook {
             GBramsPowerController.onImeContextCreated(ctx);
             GBramsEnginePrefs.putBool(ctx, GBramsEnginePrefs.KEY_SCRUB_MOVE, false);
             GBramsEnginePrefs.ensureGboardKeyBorderSeeded(ctx);
+            GBramsToolsUi.ensureClipboardDefaultsMigrated(ctx);
             GBramsSuggestionBar.ensureClipboardListener(ctx);
             GBramsSmartEngine.ensureInitializedAsync(ctx);
             GBramsSmartEngine.ensureGboardLanguagesSynced(ctx);
@@ -798,6 +835,9 @@ public final class BramsHook {
         try {
             if (BramsThemes.isGboardEngine(ctx)) {
                 return BramsThemes.gboardThemeResForEngine("gboard", BramsThemes.isActiveBramsDark(ctx));
+            }
+            if (BramsThemes.isMineEngine(ctx)) {
+                return BramsThemes.gboardThemeResForEngine("mine", BramsThemes.isActiveBramsDark(ctx));
             }
         } catch (Throwable ignore) {}
         return 0;

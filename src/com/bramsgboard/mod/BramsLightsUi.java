@@ -63,8 +63,8 @@ public final class BramsLightsUi {
             LinearLayout lockCard = AppleHigUi.createInsetCard(p);
             AppleHigUi.addNavigationRow(
                     p, lockCard, AppleHigUi.IOS_GRAY, PATH_RAINBOW,
-                    "Giao diện Gboard gốc không hỗ trợ RGB",
-                    "Chạm để chuyển sang giao diện Brams hoặc Liquid nếu muốn dùng đèn RGB",
+                    "Chế độ Của tôi không dùng đèn LED RGB",
+                    "Chạm để chuyển sang giao diện Brams, Liquid hoặc Gboard nếu muốn dùng đèn RGB",
                     "Đổi",
                     new Runnable() {
                         @Override
@@ -75,7 +75,7 @@ public final class BramsLightsUi {
             AppleHigUi.mountInsetCard(p, host, lockCard);
             AppleHigUi.addSectionFooter(
                     p, host,
-                    "Theo thiết kế giao diện Gboard gốc từ Google, toàn bộ hiệu ứng đèn nền RGB được tắt hoàn toàn ở chế độ này.");
+                    "Ở chế độ bàn phím Của tôi, hiệu ứng đèn LED RGB được loại bỏ hoàn toàn để giữ trọn màu sắc ảnh nền cá nhân.");
             return null;
         }
         final RgbMiniBoardView[] miniBoards = new RgbMiniBoardView[BramsEffects.RGB_MODES.length];

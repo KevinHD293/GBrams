@@ -48,6 +48,7 @@ public class BramsSettingsActivity extends Activity {
     private static final int TAB_COUNT = AppleHigUi.TAB_LABELS.length;
     public static final int REQ_EXPORT_BACKUP = 9401;
     public static final int REQ_IMPORT_BACKUP = 9402;
+    public static final int REQ_PICK_MINE_PHOTO = 9403;
 
     private static TimeInterpolator sHigCurve;
     private static TimeInterpolator sIconPopCurve;
@@ -448,7 +449,16 @@ public class BramsSettingsActivity extends Activity {
 
                 int topSafe = AppleHigUi.computeHeaderTopInsetPx(
                         sysTop, cutoutTop, fallbackStatusBarPx, isActivityInMultiWindow(), dp);
-                boolean nowIme = AppleHigUi.isImeInsetOpen(imeBottom, navBottom, dp);
+                int effectiveImeBottom = imeBottom;
+                if (Build.VERSION.SDK_INT >= 30 && effectiveImeBottom == 0) {
+                    try {
+                        WindowInsets rootWi = v.getRootWindowInsets();
+                        if (rootWi != null) {
+                            effectiveImeBottom = rootWi.getInsets(WindowInsets.Type.ime()).bottom;
+                        }
+                    } catch (Throwable ignore) {}
+                }
+                boolean nowIme = AppleHigUi.isImeInsetOpen(effectiveImeBottom, navBottom, dp);
                 boolean keepBackdrop = AppleHigUi.shouldKeepBackdropBehindIme(
                         nowIme, liquidBackdrop != null && liquidBackdrop.getVisibility() == View.VISIBLE);
                 imeVisible = nowIme;
@@ -477,6 +487,47 @@ public class BramsSettingsActivity extends Activity {
 
                 syncStickyVisibility();
                 return insets;
+            }
+        });
+        root.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override
+            public void onLayoutChange(
+                    View v, int left, int top, int right, int bottom,
+                    int oldLeft, int oldTop, int oldRight, int oldBottom) {
+                int newH = bottom - top;
+                int oldH = oldBottom - oldTop;
+                if (newH <= 0 || newH == oldH) return;
+                boolean layoutIme = false;
+                if (Build.VERSION.SDK_INT >= 30) {
+                    try {
+                        WindowInsets rootWi = v.getRootWindowInsets();
+                        if (rootWi != null) {
+                            int rIme = rootWi.getInsets(WindowInsets.Type.ime()).bottom;
+                            int rNav = rootWi.getInsets(WindowInsets.Type.systemBars()).bottom;
+                            layoutIme = rootWi.isVisible(WindowInsets.Type.ime())
+                                    || AppleHigUi.isImeInsetOpen(rIme, rNav, dp);
+                        }
+                    } catch (Throwable ignore) {}
+                } else {
+                    int screenH = v.getResources() != null
+                            ? v.getResources().getDisplayMetrics().heightPixels
+                            : 0;
+                    layoutIme = !isActivityInMultiWindow()
+                            && screenH > 0
+                            && (screenH - newH) > Math.round(140f * dp);
+                }
+                if (layoutIme != imeVisible) {
+                    imeVisible = layoutIme;
+                    v.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (tabBarWrap != null) {
+                                tabBarWrap.setVisibility(imeVisible ? View.GONE : View.VISIBLE);
+                            }
+                            syncStickyVisibility();
+                        }
+                    });
+                }
             }
         });
     }
@@ -559,7 +610,7 @@ public class BramsSettingsActivity extends Activity {
     }
 
     private void invalidateOffscreenCachedTabs() {
-        boolean isBramsTab0 = !BramsThemes.isLiquidEngine(this) && !BramsThemes.isGboardEngine(this);
+        boolean isBramsTab0 = BramsThemes.shouldRunBramsRenderer(BramsThemes.getAppearanceEngine(this));
         for (int i = 0; i < TAB_COUNT; i++) {
             if (!shouldInvalidateCachedTabPanel(i, currentTab, inSubPage, searchActive, isBramsTab0)) {
                 continue;
@@ -759,23 +810,25 @@ public class BramsSettingsActivity extends Activity {
         outer.setOrientation(LinearLayout.VERTICAL);
         outer.setBackgroundColor(hig.bg);
 
-        FrameLayout bar = new FrameLayout(this);
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setMinimumHeight(px(46));
         bar.setPadding(px(8), px(4), px(12), px(6));
 
         LinearLayout backRow = new LinearLayout(this);
         backRow.setOrientation(LinearLayout.HORIZONTAL);
         backRow.setGravity(Gravity.CENTER_VERTICAL);
-        backRow.setPadding(px(4), px(6), px(12), px(6));
+        backRow.setPadding(px(4), px(6), px(8), px(6));
         AppleHigUi.VectorGlyphView chev = new AppleHigUi.VectorGlyphView(this, AppleHigUi.ICON_CHEVRON_LEFT, hig.blue);
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(px(18), px(18));
         clp.rightMargin = px(2);
         backRow.addView(chev, clp);
 
-        subBackLabel = AppleHigUi.label(this, "Giao diện", 16f, hig.blue, 0);
+        subBackLabel = AppleHigUi.label(this, "Giao diện", 15.5f, hig.blue, 0);
         subBackLabel.setSingleLine(true);
         subBackLabel.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        subBackLabel.setMaxWidth(px(108));
+        subBackLabel.setMaxWidth(px(102));
         backRow.addView(subBackLabel);
         backRow.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -784,15 +837,17 @@ public class BramsSettingsActivity extends Activity {
                 closeSubPage();
             }
         });
-        bar.addView(backRow, new FrameLayout.LayoutParams(WRAP, WRAP, Gravity.START | Gravity.CENTER_VERTICAL));
+        bar.addView(backRow, new LinearLayout.LayoutParams(WRAP, WRAP));
 
         subPageTitle = AppleHigUi.label(this, "", 16.5f, hig.label, 1);
         subPageTitle.setSingleLine(true);
         subPageTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        FrameLayout.LayoutParams tlp = new FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER);
-        tlp.leftMargin = px(116);
-        tlp.rightMargin = px(116);
-        bar.addView(subPageTitle, tlp);
+        subPageTitle.setGravity(Gravity.CENTER);
+        subPageTitle.setPadding(px(6), 0, px(6), 0);
+        bar.addView(subPageTitle, new LinearLayout.LayoutParams(0, WRAP, 1f));
+
+        View rightBalancer = new View(this);
+        bar.addView(rightBalancer, new LinearLayout.LayoutParams(px(56), px(1)));
 
         outer.addView(bar, new LinearLayout.LayoutParams(MATCH, WRAP));
 
@@ -1133,11 +1188,40 @@ public class BramsSettingsActivity extends Activity {
         }
     }
 
+    public void startMinePhotoPicker() {
+        if (Build.VERSION.SDK_INT >= 33) {
+            try {
+                Intent pick = new Intent("android.provider.action.PICK_IMAGES");
+                pick.setType("image/*");
+                startActivityForResult(pick, REQ_PICK_MINE_PHOTO);
+                return;
+            } catch (Throwable ignore) {}
+        }
+        try {
+            Intent openDoc = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            openDoc.addCategory(Intent.CATEGORY_OPENABLE);
+            openDoc.setType("image/*");
+            startActivityForResult(openDoc, REQ_PICK_MINE_PHOTO);
+            return;
+        } catch (Throwable ignore) {}
+        try {
+            Intent getCnt = new Intent(Intent.ACTION_GET_CONTENT);
+            getCnt.addCategory(Intent.CATEGORY_OPENABLE);
+            getCnt.setType("image/*");
+            startActivityForResult(getCnt, REQ_PICK_MINE_PHOTO);
+        } catch (Throwable err) {
+            android.widget.Toast.makeText(
+                    this, "Không thể mở thư viện ảnh trên thiết bị này", android.widget.Toast.LENGTH_SHORT).show();
+        }
+    }
+
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == REQ_EXPORT_BACKUP || requestCode == REQ_IMPORT_BACKUP) {
             GBramsTypingUi.handleBackupActivityResult(this, requestCode, resultCode, data);
+        } else if (requestCode == REQ_PICK_MINE_PHOTO) {
+            GBramsMineTheme.handlePhotoPickResult(this, resultCode, data);
         }
     }
 
@@ -1847,6 +1931,7 @@ public class BramsSettingsActivity extends Activity {
         super.onTrimMemory(level);
         if (level >= TRIM_MEMORY_UI_HIDDEN) {
             BramsThemes.trimUiThumbCache();
+            GBramsMineTheme.releaseTransientBitmaps();
         }
     }
 

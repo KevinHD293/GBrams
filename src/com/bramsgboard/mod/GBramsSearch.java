@@ -236,19 +236,40 @@ public final class GBramsSearch {
 
         list.add(new SearchItem(
                 "engine", AppleHigUi.IOS_BLUE, AppleHigUi.ICON_PALETTE,
-                "Chế độ giao diện Brams / Liquid / Gboard",
+                "Chế độ giao diện Brams / Liquid / Gboard / Của tôi",
                 "Giao diện › Bộ dựng hình bàn phím",
-                "appearance engine brams 3d mechanical liquidgboard kinh long trong suot blur gboard goc stock",
+                "appearance engine brams 3d mechanical liquidgboard kinh long trong suot blur gboard goc stock cua toi anh nen ca nhan",
                 null,
                 new ValueProvider() {
                     @Override public String currentValue(Context c) {
                         if (c == null) return "Brams";
                         if (BramsThemes.isLiquidEngine(c)) return "Liquid";
                         if (BramsThemes.isGboardEngine(c)) return "Gboard";
+                        if (BramsThemes.isMineEngine(c)) return "Của tôi";
                         return "Brams";
                     }
                 },
                 toTab0));
+
+        list.add(new SearchItem(
+                "mine_theme", AppleHigUi.IOS_PINK, AppleHigUi.ICON_PALETTE,
+                "Giao diện Của tôi (Ảnh nền cá nhân & Phím nổi / phẳng)",
+                "Giao diện › Chế độ Của tôi",
+                "cua toi mine anh nen hinh nen ca nhan thu vien anh phim noi 3d phim phang chong chim chu vien bong ky tu lam mo nen",
+                null,
+                new ValueProvider() {
+                    @Override public String currentValue(Context c) {
+                        return c != null ? GBramsMineTheme.summaryText(c) : "Ảnh cá nhân";
+                    }
+                },
+                new NavAction() {
+                    @Override public void open(BramsSettingsActivity act) {
+                        if (!BramsThemes.isMineEngine(act)) {
+                            BramsThemes.setAppearanceEngine(act, GBramsMineTheme.ENGINE_ID);
+                        }
+                        act.exitSearchAndSwitchTab(0);
+                    }
+                }));
 
         list.add(new SearchItem(
                 "gboard_stock_theme", AppleHigUi.IOS_GREEN, AppleHigUi.ICON_KEYBOARD,
@@ -319,7 +340,7 @@ public final class GBramsSearch {
                 },
                 new NavAction() {
                     @Override public void open(BramsSettingsActivity act) {
-                        if (BramsThemes.isLiquidEngine(act) || BramsThemes.isGboardEngine(act)) {
+                        if (BramsThemes.isLiquidEngine(act) || BramsThemes.isGboardEngine(act) || BramsThemes.isMineEngine(act)) {
                             act.exitSearchAndSwitchTab(0);
                         } else {
                             act.exitSearchAndOpenFrameTypography();
@@ -330,8 +351,8 @@ public final class GBramsSearch {
         list.add(new SearchItem(
                 "system_font", AppleHigUi.IOS_INDIGO, AppleHigUi.ICON_FONT,
                 "Phông chữ hệ thống",
-                "Giao diện › Khung & Ký tự / Liquid",
-                "font he thong system typeface chu mac dinh phong chu liquid",
+                "Giao diện › Khung & Ký tự / Liquid / Của tôi",
+                "font he thong system typeface chu mac dinh phong chu liquid cua toi",
                 new BoolBinding() {
                     @Override public boolean get(Context c) { return GBramsEnginePrefs.isSystemFontUnified(c); }
                     @Override public void set(Context c, boolean v) { GBramsEnginePrefs.setSystemFontUnified(c, v); }
@@ -339,7 +360,7 @@ public final class GBramsSearch {
                 null,
                 new NavAction() {
                     @Override public void open(BramsSettingsActivity act) {
-                        if (BramsThemes.isLiquidEngine(act) || BramsThemes.isGboardEngine(act)) {
+                        if (BramsThemes.isLiquidEngine(act) || BramsThemes.isGboardEngine(act) || BramsThemes.isMineEngine(act)) {
                             act.exitSearchAndSwitchTab(0);
                         } else {
                             act.exitSearchAndOpenFrameTypography();
@@ -358,8 +379,8 @@ public final class GBramsSearch {
         list.add(new SearchItem(
                 "blank_keys", AppleHigUi.IOS_GRAY, AppleHigUi.ICON_KEYBOARD,
                 "Phím trống (Ẩn toàn bộ hiển thị trên phím)",
-                "Giao diện & Bàn phím › Mọi chế độ (Brams · Liquid · Gboard)",
-                "phim trong phim tron blank keycaps an toan bo chu so ky hieu bieu tuong tren phim stealth",
+                "Giao diện & Bàn phím › Mọi chế độ (Brams · Liquid · Gboard · Của tôi)",
+                "phim trong phim tron blank keycaps an toan bo chu so ky hieu bieu tuong tren phim stealth cua toi",
                 new BoolBinding() {
                     @Override public boolean get(Context c) { return BramsThemes.isBlankKeys(c); }
                     @Override public void set(Context c, boolean v) { BramsThemes.setBlankKeys(c, v); }
@@ -367,7 +388,7 @@ public final class GBramsSearch {
                 null,
                 new NavAction() {
                     @Override public void open(BramsSettingsActivity act) {
-                        if (BramsThemes.isLiquidEngine(act) || BramsThemes.isGboardEngine(act)) {
+                        if (BramsThemes.isLiquidEngine(act) || BramsThemes.isGboardEngine(act) || BramsThemes.isMineEngine(act)) {
                             act.exitSearchAndSwitchTab(0);
                         } else {
                             act.exitSearchAndOpenFrameTypography();
@@ -980,10 +1001,20 @@ public final class GBramsSearch {
 
         list.add(new SearchItem(
                 "clipboard", AppleHigUi.IOS_ORANGE, AppleHigUi.ICON_CLIPBOARD,
-                "Bảng nhớ tạm",
+                "Bảng nhớ tạm & Mẫu câu ghim sẵn",
                 "Bàn phím › Công cụ & Tiện ích",
-                "clipboard sao chep copy paste dan lich su nho tam",
-                null, null, gboardHeaderNav(GBramsEnginePrefs.HEADER_CLIPBOARD)));
+                "clipboard sao chep copy paste dan lich su nho tam tat tu xoa 1 gio 10 muc gan nhat gioi han so luong ghim co dinh mau cau so cot",
+                null,
+                new ValueProvider() {
+                    @Override public String currentValue(Context c) {
+                        if (c == null) return "";
+                        int m = GBramsToolsUi.getClipboardRetentionMode(c);
+                        return m == GBramsToolsUi.CLIP_RETENTION_INFINITE
+                                ? (GBramsToolsUi.getClipboardMaxCountValue(c) + " mục gần nhất")
+                                : "Tự dọn";
+                    }
+                },
+                gboardHeaderNav(GBramsEnginePrefs.HEADER_CLIPBOARD)));
 
         list.add(new SearchItem(
                 "voice_typing", AppleHigUi.IOS_RED, AppleHigUi.ICON_MIC,

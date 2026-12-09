@@ -100,8 +100,9 @@ public final class BramsThemesUi {
         final LinearLayout sticky = act.prepareStickyTop();
         boolean isLiquid = BramsThemes.isLiquidEngine(act);
         boolean isGboard = !isLiquid && BramsThemes.isGboardEngine(act);
+        boolean isMine = !isLiquid && !isGboard && BramsThemes.isMineEngine(act);
 
-        // Pinned top 3-way Appearance Engine Switcher: Brams | Liquid | Gboard
+        // Pinned top 4-way Appearance Engine Switcher: Brams | Liquid | Gboard | Của tôi
         LinearLayout switcherWrap = new LinearLayout(act);
         switcherWrap.setOrientation(LinearLayout.VERTICAL);
         switcherWrap.setPadding(p.px(16), p.px(2), p.px(16), p.px(isLiquid ? 8 : 4));
@@ -128,6 +129,9 @@ public final class BramsThemesUi {
         } else if (isGboard) {
             act.setLiquidBackdropActive(false);
             return populateGboardStockTab(act, p, host, sticky);
+        } else if (isMine) {
+            act.setLiquidBackdropActive(false);
+            return GBramsMineTheme.populateMineTab(act, p, host, sticky);
         } else {
             act.setLiquidBackdropActive(false);
             return populateThemesHost(act, p, act.sp, host, sticky);

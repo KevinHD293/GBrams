@@ -180,6 +180,12 @@ public final class GBramsDonateUi {
                 }
                 return AppleHigUi.IOS_CYAN;
             }
+            if (BramsThemes.isMineEngine(ctx)) {
+                int mineAcc = GBramsMineTheme.resolveActiveStyle(ctx).accentRgb;
+                if ((mineAcc & 0x00FFFFFF) != 0) {
+                    return mineAcc | 0xFF000000;
+                }
+            }
             int[] pal = BramsThemes.resolveActivePalette(ctx);
             if (pal != null && pal.length >= 3) {
                 int candidate = pal[2] != 0 ? pal[2] : pal[0];

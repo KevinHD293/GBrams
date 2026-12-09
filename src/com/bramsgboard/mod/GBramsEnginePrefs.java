@@ -403,7 +403,10 @@ public final class GBramsEnginePrefs {
     public static void setSystemFontUnified(Context ctx, boolean useSysFont) {
         BramsThemes.setSystemFont(ctx, useSysFont);
         putBool(ctx, KEY_SYSTEM_FONT, useSysFont);
-        if (ctx != null && BramsThemes.isGboardEngine(ctx)) {
+        if (ctx != null && (BramsThemes.isGboardEngine(ctx) || BramsThemes.isMineEngine(ctx))) {
+            if (BramsThemes.isMineEngine(ctx)) {
+                GBramsMineTheme.notifyMineChanged();
+            }
             requestResetInputView();
         }
     }

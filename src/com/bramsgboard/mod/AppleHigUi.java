@@ -30,7 +30,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * hairline separators, 29dp squircle icon badges, animated UISwitch, UISegmentedControl, and UITabBar.
  */
 public final class AppleHigUi {
-    public static final String GBRAMS_VERSION = "1.3.2";
+    public static final String GBRAMS_VERSION = "1.3.3";
     public static final int MATCH = -1;
     public static final int WRAP = -2;
 
@@ -161,6 +161,11 @@ public final class AppleHigUi {
     /** Keeps LiquidBlobBackdrop full-screen behind translucent Liquid keyboard when IME opens in Settings. */
     public static boolean shouldKeepBackdropBehindIme(boolean imeOpen, boolean liquidBackdropVisible) {
         return imeOpen && liquidBackdropVisible;
+    }
+
+    /** High-contrast SeekBar thumb tint: pure white on dark cards, iOS accent blue on white light-mode cards. */
+    public static int resolveSliderThumbTintPure(boolean dark, int accentBlue) {
+        return dark ? 0xFFFFFFFF : accentBlue;
     }
 
     public static int resolveResourceStatusBarHeightPx(Context ctx) {
@@ -492,7 +497,7 @@ public final class AppleHigUi {
         sb.setProgress(Math.max(0, Math.min(maxVal - minVal, initialVal - minVal)));
         sb.setProgressTintList(ColorStateList.valueOf(p.blue));
         sb.setProgressBackgroundTintList(ColorStateList.valueOf(p.tertiary));
-        sb.setThumbTintList(ColorStateList.valueOf(0xFFFFFFFF));
+        sb.setThumbTintList(ColorStateList.valueOf(resolveSliderThumbTintPure(p.dark, p.blue)));
         sb.setPadding(p.px(hasIcon ? 41f : 4f), p.px(8f), p.px(4f), p.px(2f));
         sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override

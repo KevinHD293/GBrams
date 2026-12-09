@@ -223,7 +223,7 @@ public final class GBramsTypingUi {
         final AppleHigUi.HigSwitchView blankKeysSw = AppleHigUi.addSwitchRow(
                 p, layoutCard, AppleHigUi.IOS_GRAY, AppleHigUi.ICON_KEYBOARD,
                 "Phím trống",
-                "Ẩn toàn bộ chữ, số và biểu tượng trên phím ở cả 3 chế độ",
+                "Ẩn toàn bộ chữ, số và biểu tượng trên phím ở cả 4 chế độ",
                 BramsThemes.isBlankKeys(ctx),
                 new AppleHigUi.ToggleListener() {
                     @Override
@@ -573,7 +573,7 @@ public final class GBramsTypingUi {
         AppleHigUi.mountInsetCard(p, host, backupCard);
         AppleHigUi.addSectionFooter(
                 p, host,
-                "Tệp sao lưu chứa trọn vẹn cài đặt Brams 3D, kính lỏng Liquid, bộ switch, đèn RGB, kiểu gõ Tiếng Việt và bố cục phím.");
+                "Tệp sao lưu chứa trọn vẹn cài đặt Brams 3D, kính lỏng Liquid, giao diện Của tôi, mục ghim bảng nhớ tạm, bộ switch, đèn RGB, kiểu gõ Tiếng Việt và bố cục phím.");
 
         // 6. HỆ THỐNG & QUYỀN RIÊNG TƯ
         AppleHigUi.addSectionHeader(p, host, "Hệ thống & Quyền riêng tư");

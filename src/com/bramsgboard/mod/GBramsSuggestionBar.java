@@ -283,6 +283,29 @@ public final class GBramsSuggestionBar {
                         accFill, accText, 0xFFFFDFE2, 0xFF7D111C, 19f, 1.0f, 0f);
             }
         }
+        if ("mine".equals(eng)) {
+            if (dark) {
+                int barBg = 0xE8141824;
+                int pillFill = 0xF21F2534;
+                int pillStroke = 0x42FFFFFF;
+                int pillText = 0xFFF5F7FC;
+                int pillSub = 0xFFB0B8C8;
+                int accFill = 0xFF0A66C2;
+                int accText = pickHighContrastInk(accFill, 0xFFFFFFFF, true);
+                return new BarPalette(true, barBg, pillFill, pillStroke, pillText, pillSub,
+                        accFill, accText, 0xFF6E1D24, 0xFFFFECEE, 19f, 1.0f, 0f);
+            } else {
+                int barBg = 0xEEEDF2FA;
+                int pillFill = 0xF8FFFFFF;
+                int pillStroke = 0x33141820;
+                int pillText = 0xFF12161F;
+                int pillSub = 0xFF4F5766;
+                int accFill = 0xFFD6E8FF;
+                int accText = pickHighContrastInk(accFill, 0xFF003B82, false);
+                return new BarPalette(false, barBg, pillFill, pillStroke, pillText, pillSub,
+                        accFill, accText, 0xFFFFDFE2, 0xFF7D111C, 19f, 1.0f, 0f);
+            }
+        }
         if ("gboard".equals(eng)) {
             if (dark) {
                 int barBg = 0xFF1B1B1F;
@@ -352,6 +375,15 @@ public final class GBramsSuggestionBar {
                         accFill, accText, dark ? 0xFF691B22 : 0xFFFFDAD6,
                         dark ? 0xFFFFDAD6 : 0xFF7D121B, 19f, 1.0f, 0f);
             } catch (Throwable ignore) {}
+        }
+        if ("mine".equals(eng)) {
+            GBramsMineTheme.ResolvedMineStyle mst = GBramsMineTheme.resolveActiveStyle(ctx);
+            BarPalette base = resolvePalettePure("mine", null, "auto", mst.darkTone);
+            int accFill = blendRgb(mst.darkTone ? 0.78f : 0.25f, mst.darkTone ? 0xFF1E2432 : 0xFFFFFFFF, mst.accentRgb);
+            int accText = pickHighContrastInk(accFill, mst.darkTone ? 0xFFFFFFFF : 0xFF10131A, mst.darkTone);
+            return new BarPalette(mst.darkTone, base.barBg, base.pillFill, base.pillStroke,
+                    base.pillText, base.pillSubText, accFill, accText,
+                    base.dangerFill, base.dangerText, base.cornerRadiusDp, base.strokeWidthDp, base.elevationDp);
         }
         q0 pal = "brams".equals(eng) ? BramsThemes.getActiveBramsPalette(ctx) : null;
         String mode = "brams".equals(eng) ? BramsThemes.getThemeMode(ctx) : BramsThemes.getGboardThemeMode(ctx);

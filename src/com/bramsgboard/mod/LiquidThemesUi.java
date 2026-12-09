@@ -903,15 +903,27 @@ public final class LiquidThemesUi {
                     }
 
                     if (!BramsThemes.isBlankKeys(ctx)) {
-                        txtP.setColor(dark ? 0xF2FFFFFF : 0xDE15161C);
-                        float fontMul = BramsThemes.getLegendScalePct(ctx) / 100.0f;
-                        if ("GBrams".equals(lbl) || "?123".equals(lbl)) {
-                            txtP.setTextSize(9.5f * dp * fontMul);
+                        int glyphCol = dark ? 0xF2FFFFFF : 0xDE15161C;
+                        if ("\uD83C\uDF10".equals(lbl)) {
+                            float gr = Math.min(kw, rowH) * 0.24f;
+                            strokeP.setStyle(Paint.Style.STROKE);
+                            strokeP.setStrokeWidth(Math.max(1.0f, 1.15f * dp));
+                            strokeP.setColor(glyphCol);
+                            canvas.drawCircle(cx, cy, gr, strokeP);
+                            inner.set(cx - gr * 0.50f, cy - gr, cx + gr * 0.50f, cy + gr);
+                            canvas.drawOval(inner, strokeP);
+                            canvas.drawLine(cx - gr, cy, cx + gr, cy, strokeP);
                         } else {
-                            txtP.setTextSize(11f * dp * fontMul);
+                            txtP.setColor(glyphCol);
+                            float fontMul = BramsThemes.getLegendScalePct(ctx) / 100.0f;
+                            if ("GBrams".equals(lbl) || "?123".equals(lbl)) {
+                                txtP.setTextSize(9.5f * dp * fontMul);
+                            } else {
+                                txtP.setTextSize(11f * dp * fontMul);
+                            }
+                            float baseline = cy - (txtP.descent() + txtP.ascent()) * 0.5f;
+                            canvas.drawText(lbl, cx, baseline, txtP);
                         }
-                        float baseline = cy - (txtP.descent() + txtP.ascent()) * 0.5f;
-                        canvas.drawText(lbl, cx, baseline, txtP);
                     }
                     curX += kw + gapX;
                 }

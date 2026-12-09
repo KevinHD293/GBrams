@@ -395,4 +395,16 @@ public final class GBramsDefaultBridge implements GBramsEnginePrefs.Backend {
             return false;
         }
     }
+
+    /**
+     * Called directly from ClipboardContentProviderUtils.getUnpinnedItemTimeLimitInMilliSeconds (fqr.a)
+     * so unpinned clipboard items honor GBrams retention settings (including Never Auto-Delete / Infinite).
+     */
+    public static long resolveClipboardTtlMs(Context ctx) {
+        try {
+            return com.bramsgboard.mod.GBramsToolsUi.resolveEffectiveStockClipWindowMs(ctx);
+        } catch (Throwable ignore) {
+            return Math.max(3_600_000L, System.currentTimeMillis());
+        }
+    }
 }

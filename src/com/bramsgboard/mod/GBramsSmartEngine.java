@@ -131,6 +131,7 @@ public final class GBramsSmartEngine {
     public static final String PREF_WRONG_SPECIAL_COUNT = "brams_wrong_special_corr_count";
     public static final String PREF_NORMAL_SENTENCE_COUNT = "brams_normal_sentence_count";
     public static final String PREF_NON_ACCENT_SENTENCE_COUNT = "brams_non_accent_sentence_count";
+    public static final String PREF_LEARNED_IDENTITIES = "brams_smart_learned_identities";
 
     private static final int MAX_WORD_LEN = 48;
     private static final int MAX_RESULTS = 18;
@@ -620,13 +621,35 @@ public final class GBramsSmartEngine {
     private static final StringBuilder sSentenceBuf = new StringBuilder(128);
     private static final ArrayList<String> sClauseTokens = new ArrayList<String>(16);
     private static final LinkedHashMap<String, Integer> sOovSightings = new LinkedHashMap<String, Integer>(32);
+    private static final class LearnedIdentityEntry {
+        final String keyLower;
+        String displayValue;
+        String kind;
+        int count;
+        int lastUsedSec;
+
+        LearnedIdentityEntry(String keyLower, String displayValue, String kind, int count, int lastUsedSec) {
+            this.keyLower = keyLower;
+            this.displayValue = displayValue;
+            this.kind = kind != null ? kind : "email";
+            this.count = Math.max(1, count);
+            this.lastUsedSec = Math.max(0, lastUsedSec);
+        }
+    }
+
     private static final LinkedHashMap<String, UserSelfCorrEntry> sUserSelfCorrections =
             new LinkedHashMap<String, UserSelfCorrEntry>(32);
     private static boolean sUserSelfCorrectionsLoaded;
+    private static final LinkedHashMap<String, LearnedIdentityEntry> sLearnedIdentities =
+            new LinkedHashMap<String, LearnedIdentityEntry>(32);
+    private static boolean sLearnedIdentitiesLoaded;
     private static String sPendingDeletedTypo;
     private static int sPendingDeletedTypoLang = LANG_VI;
     private static long sPendingDeletedTypoAtMs;
     private static int sRealtimeCoveredLen;
+    private static int sIdentityScannedLen;
+    private static String sLastFlushedEmailStem = "";
+    private static String sCarryIdentityContextWord = "";
     private static PendingRevert sPendingRevert;
     private static PendingRecompose sPendingRecompose;
     private static boolean sRecomposedTrailingSpace;
@@ -661,8 +684,9 @@ public final class GBramsSmartEngine {
     public static int getAutoCorrectMode(Context ctx) {
         Integer cached = sCachedMode;
         if (cached != null) return cached.intValue();
-        if (ctx == null) return MODE_AGGRESSIVE;
-        SharedPreferences sp = BramsPrefs.get(ctx);
+        Context effCtx = ctx != null ? ctx : sAppCtx;
+        if (effCtx == null) return MODE_AGGRESSIVE;
+        SharedPreferences sp = BramsPrefs.get(effCtx);
         if (sp != null) {
             int m = clampMode(sp.getInt(PREF_SMART_AUTOCORRECT_MODE, MODE_AGGRESSIVE));
             if (!sp.contains(PREF_SMART_AUTOCORRECT_MODE)) {
@@ -687,7 +711,55 @@ public final class GBramsSmartEngine {
             }
             // Keep stock Gboard Delight5 auto-correction permanently off so only GBramsSmartEngine runs
             GBramsEnginePrefs.putBool(ctx, GBramsEnginePrefs.KEY_AUTO_CORRECTION, false);
+            GBramsEnginePrefs.putBool(ctx, "pref_key_pk_auto_correction", false);
         }
+    }
+
+    /**
+     * Synchronously warms sAppCtx & sCachedMode at 0ms on editor activation and disables stock Delight5
+     * auto-correction preferences so typed text never jumps to Delight5 candidates before async init finishes.
+     */
+    public static void syncOnEditorActivate(Context ctx) {
+        if (ctx == null) return;
+        Context storageCtx = resolveStorageContext(ctx);
+        if (storageCtx != null) {
+            sAppCtx = storageCtx;
+            getAutoCorrectMode(storageCtx);
+        } else {
+            getAutoCorrectMode(ctx);
+        }
+        GBramsEnginePrefs.putBool(ctx, GBramsEnginePrefs.KEY_AUTO_CORRECTION, false);
+        GBramsEnginePrefs.putBool(ctx, "pref_key_pk_auto_correction", false);
+    }
+
+    /**
+     * Pure gate for LatinIme.y(EditorInfo, ypu): blocks Gboard's native Delight5 auto-correction
+     * whenever GBramsSmartEngine owns VI/EN typing OR whenever the user has turned Auto-Correct OFF.
+     */
+    public static boolean isNativeAutoCorrectionBlockedPure(int resolvedSmartLang, int autoCorrectMode) {
+        return resolvedSmartLang >= 0 || autoCorrectMode == MODE_OFF;
+    }
+
+    /**
+     * Pure gate for Gboard's Candidate.isAutoCorrection (owr.g) and defaultCand:
+     * When Auto-Correct is MODE_OFF (and the candidate is not an active auto-expanding text shortcut),
+     * non-literal suggestions must NEVER be marked as defaultCand / auto-commit highlight.
+     */
+    public static boolean shouldHighlightDefaultCandidatePure(
+            int autoCorrectMode,
+            boolean isShortcutAutoExpand,
+            int replaceBeforeChars,
+            String commitText,
+            String composedText) {
+        if (isShortcutAutoExpand) {
+            return true;
+        }
+        String comp = composedText != null ? composedText : "";
+        boolean isLiteral = (replaceBeforeChars == 0) && comp.equals(commitText != null ? commitText : "");
+        if (autoCorrectMode == MODE_OFF) {
+            return false;
+        }
+        return isLiteral;
     }
 
     public static void invalidateTextShortcutsCache() {
@@ -773,10 +845,62 @@ public final class GBramsSmartEngine {
         return sShortcutsEnabled && !sShortcutsExact.isEmpty() && (sShortcutsMode == 1 || sShortcutsMode == 2);
     }
 
+    public static boolean isTextShortcutsSuggestActive(Context ctx) {
+        synchronized (ENGINE_LOCK) {
+            return isTextShortcutsSuggestActiveLocked(ctx);
+        }
+    }
+
     public static boolean isTextShortcutsAutoExpandActive(Context ctx) {
         synchronized (ENGINE_LOCK) {
             return isTextShortcutsAutoExpandActiveLocked(ctx);
         }
+    }
+
+    private static final class ShortcutMatch {
+        final String phrase;
+        final String matchedTrigger;
+        final int replaceBeforeChars;
+
+        ShortcutMatch(String phrase, String matchedTrigger, int replaceBeforeChars) {
+            this.phrase = phrase;
+            this.matchedTrigger = matchedTrigger;
+            this.replaceBeforeChars = Math.max(0, replaceBeforeChars);
+        }
+    }
+
+    private static boolean isLeadingShortcutWrapperPunct(char c) {
+        return c == '(' || c == '[' || c == '{' || c == '"' || c == '\''
+                || c == '\u201c' || c == '\u2018' || c == '<';
+    }
+
+    private static String stripLeadingShortcutWrapperPunct(String s) {
+        if (s == null || s.isEmpty()) return "";
+        int i = 0;
+        int n = s.length();
+        while (i < n && isLeadingShortcutWrapperPunct(s.charAt(i))) {
+            i++;
+        }
+        return i == 0 ? s : s.substring(i);
+    }
+
+    private static String extractContiguousNonWhitespaceTail(String beforeStr) {
+        if (beforeStr == null || beforeStr.isEmpty()) return "";
+        int end = beforeStr.length();
+        int start = end;
+        int minScan = Math.max(0, end - 96);
+        while (start > minScan && !Character.isWhitespace(beforeStr.charAt(start - 1))) {
+            start--;
+        }
+        return start < end ? beforeStr.substring(start, end) : "";
+    }
+
+    private static boolean containsLetterOrDigit(String s) {
+        if (s == null || s.isEmpty()) return false;
+        for (int i = 0, n = s.length(); i < n; i++) {
+            if (Character.isLetterOrDigit(s.charAt(i))) return true;
+        }
+        return false;
     }
 
     private static String matchSingleShortcutKeyLocked(String token) {
@@ -786,24 +910,111 @@ public final class GBramsSmartEngine {
         return sShortcutsLower.get(token.toLowerCase(Locale.ROOT));
     }
 
-    private static String resolveTextShortcutPhraseLocked(Context ctx, String composed, String raw, String[] outMatchedTrigger) {
+    /**
+     * Resolves 1-char, 2-char, and mixed digit/symbol + letter shortcuts across both committed prefix
+     * ("00" in committedBefore + "h" in composed -> "00h" with replaceBeforeChars=2) and active composing
+     * ("Oh", "o1" in VNI, "k"), while preventing suffix false-positives ("100k" never triggers "k").
+     */
+    private static ShortcutMatch resolveTextShortcutWithPrefixLocked(
+            Context ctx, String beforeStr, String composed, String raw) {
         ensureShortcutsLoadedLocked(ctx);
         if (!sShortcutsEnabled || sShortcutsExact.isEmpty()) return null;
-        if (composed != null && !composed.isEmpty()) {
-            String p = matchSingleShortcutKeyLocked(composed);
-            if (p != null) {
-                if (outMatchedTrigger != null && outMatchedTrigger.length > 0) outMatchedTrigger[0] = composed;
-                return p;
+        String comp = composed != null ? composed : "";
+        String rw = raw != null ? raw : "";
+        String tailBefore = extractContiguousNonWhitespaceTail(beforeStr);
+        String strippedBefore = stripLeadingShortcutWrapperPunct(tailBefore);
+
+        if (!comp.isEmpty()) {
+            // 1. Check full contiguous token: committed non-whitespace prefix + active composed/raw (e.g. "00" + "h", "@" + "gm")
+            if (!tailBefore.isEmpty()) {
+                String fullComp = tailBefore + comp;
+                String p = matchSingleShortcutKeyLocked(fullComp);
+                if (p != null && !p.equals(fullComp)) {
+                    return new ShortcutMatch(p, fullComp, tailBefore.length());
+                }
+                if (!rw.isEmpty() && !rw.equals(comp)) {
+                    String fullRaw = tailBefore + rw;
+                    p = matchSingleShortcutKeyLocked(fullRaw);
+                    if (p != null && !p.equals(fullComp)) {
+                        return new ShortcutMatch(p, fullRaw, tailBefore.length());
+                    }
+                }
+                if (!strippedBefore.isEmpty() && !strippedBefore.equals(tailBefore)) {
+                    String stripComp = strippedBefore + comp;
+                    p = matchSingleShortcutKeyLocked(stripComp);
+                    if (p != null && !p.equals(stripComp)) {
+                        return new ShortcutMatch(p, stripComp, strippedBefore.length());
+                    }
+                    if (!rw.isEmpty() && !rw.equals(comp)) {
+                        String stripRaw = strippedBefore + rw;
+                        p = matchSingleShortcutKeyLocked(stripRaw);
+                        if (p != null && !p.equals(stripComp)) {
+                            return new ShortcutMatch(p, stripRaw, strippedBefore.length());
+                        }
+                    }
+                }
+                // If preceding contiguous chars contain letters or digits (e.g. "100" before "k"),
+                // do NOT match the trailing composing suffix alone!
+                if (containsLetterOrDigit(strippedBefore)) {
+                    return null;
+                }
             }
+            // 2. Standalone composing word (or after opening wrapper punct like "(Oh", "\"k")
+            String p = matchSingleShortcutKeyLocked(comp);
+            if (p != null && !p.equals(comp)) {
+                return new ShortcutMatch(p, comp, 0);
+            }
+            if (!rw.isEmpty() && !rw.equals(comp)) {
+                p = matchSingleShortcutKeyLocked(rw);
+                if (p != null && !p.equals(comp)) {
+                    return new ShortcutMatch(p, rw, 0);
+                }
+            }
+            return null;
         }
-        if (raw != null && !raw.isEmpty() && !raw.equals(composed)) {
-            String p = matchSingleShortcutKeyLocked(raw);
-            if (p != null) {
-                if (outMatchedTrigger != null && outMatchedTrigger.length > 0) outMatchedTrigger[0] = raw;
-                return p;
+
+        // 3. Non-composing committed token immediately before cursor (e.g. "s1", "0", "00", "00h")
+        if (!tailBefore.isEmpty()) {
+            String p = matchSingleShortcutKeyLocked(tailBefore);
+            if (p != null && !p.equals(tailBefore)) {
+                return new ShortcutMatch(p, tailBefore, tailBefore.length());
+            }
+            if (!strippedBefore.isEmpty() && !strippedBefore.equals(tailBefore)) {
+                p = matchSingleShortcutKeyLocked(strippedBefore);
+                if (p != null && !p.equals(strippedBefore)) {
+                    return new ShortcutMatch(p, strippedBefore, strippedBefore.length());
+                }
             }
         }
         return null;
+    }
+
+    public static boolean hasCommittedShortcutMatch(Context ctx, CharSequence beforeCursor) {
+        if (beforeCursor == null || beforeCursor.length() == 0) return false;
+        synchronized (ENGINE_LOCK) {
+            if (!isTextShortcutsSuggestActiveLocked(ctx != null ? ctx : sAppCtx)) return false;
+            return resolveTextShortcutWithPrefixLocked(
+                    ctx != null ? ctx : sAppCtx, beforeCursor.toString(), "", "") != null;
+        }
+    }
+
+    /** Case-insensitive fallback used by GboardTextShortcutsRuntime when SmartEngine is deferred (e.g. non-Latin/email). */
+    public static String lookupTextShortcutFallback(Context ctx, String rawToken) {
+        if (rawToken == null || rawToken.isEmpty()) return null;
+        synchronized (ENGINE_LOCK) {
+            ensureShortcutsLoadedLocked(ctx != null ? ctx : sAppCtx);
+            if (!sShortcutsEnabled || sShortcutsExact.isEmpty()) return null;
+            String p = matchSingleShortcutKeyLocked(rawToken);
+            if (p != null && !p.equals(rawToken)) return p;
+            String stripped = stripLeadingShortcutWrapperPunct(rawToken);
+            if (!stripped.isEmpty() && !stripped.equals(rawToken)) {
+                p = matchSingleShortcutKeyLocked(stripped);
+                if (p != null && !p.equals(stripped)) {
+                    return rawToken.substring(0, rawToken.length() - stripped.length()) + p;
+                }
+            }
+            return null;
+        }
     }
 
     private static boolean isShortcutExpansionSeparator(String sep) {
@@ -814,7 +1025,7 @@ public final class GBramsSmartEngine {
 
     /**
      * Expands a non-composing shortcut token immediately before cursor on Space/punctuation
-     * (e.g. alphanumeric shortcuts like "s1", "@gm" or cursor placed after a shortcut).
+     * (e.g. alphanumeric shortcuts like "s1", "0", "00", "@gm" or cursor placed after a shortcut).
      */
     public static CommitDecision tryExpandCommittedShortcutOnSeparator(
             int lang, CharSequence beforeCursor, String separator) {
@@ -826,30 +1037,20 @@ public final class GBramsSmartEngine {
                 sSuppressedShortcutToken = null;
                 return null;
             }
-            String before = beforeCursor.toString();
-            int end = before.length();
-            int start = end;
-            while (start > 0 && !Character.isWhitespace(before.charAt(start - 1))) {
-                start--;
-            }
-            if (start >= end) {
+            ShortcutMatch match = resolveTextShortcutWithPrefixLocked(sAppCtx, beforeCursor.toString(), "", "");
+            if (match == null || match.replaceBeforeChars <= 0) {
                 sSuppressedShortcutToken = null;
                 return null;
             }
-            String token = before.substring(start, end);
-            if (sSuppressedShortcutToken != null && sSuppressedShortcutToken.equalsIgnoreCase(token)) {
+            if (sSuppressedShortcutToken != null && sSuppressedShortcutToken.equalsIgnoreCase(match.matchedTrigger)) {
                 sSuppressedShortcutToken = null;
                 return null;
             }
             sSuppressedShortcutToken = null;
-            String phrase = matchSingleShortcutKeyLocked(token);
-            if (phrase == null || phrase.equals(token)) {
-                return null;
-            }
             String sep = separator != null ? separator : "";
-            sPendingRevert = new PendingRevert(lang, token, token, phrase, sep, false, true);
+            sPendingRevert = new PendingRevert(lang, match.matchedTrigger, match.matchedTrigger, match.phrase, sep, false, true);
             resetComposingStateLocked();
-            return new CommitDecision(phrase, token.length(), true);
+            return new CommitDecision(match.phrase, match.replaceBeforeChars, true);
         }
     }
 
@@ -3495,6 +3696,13 @@ public final class GBramsSmartEngine {
                 resetComposingStateLocked();
             }
             sComposingLang = lang;
+            boolean inEmailOrUrlCtx = isInsideEmailOrUrlTokenBeforeCursor(committedBefore);
+            if (inEmailOrUrlCtx) {
+                sPendingRecompose = null;
+                if (sTelexEscapeLockPos < 0) {
+                    sTelexEscapeLockPos = Math.max(1, sRawBuf.length() + 1);
+                }
+            }
 
             if (sComposedBuf.length() == 0 && sPendingRecompose != null) {
                 PendingRecompose pending = sPendingRecompose;
@@ -3773,29 +3981,52 @@ public final class GBramsSmartEngine {
 
         synchronized (ENGINE_LOCK) {
             if (!sReady) {
-                return buildFallbackCandidates(comp, rw);
+                return buildFallbackCandidates(beforeStr, comp, rw, limit);
             }
 
             PrevContext prev = extractPrevContext(beforeStr, beforeStr.length(), "");
             boolean isEmptyInput = comp.isEmpty();
 
             if (isEmptyInput) {
-                if (!isHabitLearningEnabled(sAppCtx) || prev.prevWords[0].length == 0) {
+                ShortcutMatch committedSc = isTextShortcutsSuggestActiveLocked(sAppCtx)
+                        ? resolveTextShortcutWithPrefixLocked(sAppCtx, beforeStr, "", "")
+                        : null;
+                if (!isHabitLearningEnabled(sAppCtx) && committedSc == null) {
                     return Collections.emptyList();
                 }
                 LinkedHashMap<String, CandidateItem> nextMap = new LinkedHashMap<String, CandidateItem>(8);
+                if (committedSc != null) {
+                    nextMap.put(
+                            committedSc.replaceBeforeChars + ":" + committedSc.phrase.toLowerCase(Locale.ROOT),
+                            new CandidateItem(
+                                    committedSc.phrase,
+                                    committedSc.phrase,
+                                    committedSc.replaceBeforeChars,
+                                    Integer.MAX_VALUE,
+                                    false));
+                }
+                if (isHabitLearningEnabled(sAppCtx)) {
+                    collectIdentityContextCandidatesLocked(beforeStr, nextMap);
+                    collectIdentityPrefixCandidatesLocked(beforeStr, "", "", nextMap);
+                }
+                if (!isHabitLearningEnabled(sAppCtx)) {
+                    return new ArrayList<CandidateItem>(nextMap.values());
+                }
+                if (prev.prevWords[0].length == 0 && nextMap.isEmpty()) {
+                    return Collections.emptyList();
+                }
                 long histPtr = (lang == LANG_VI) ? sViHistoryPtr : sEnHistoryPtr;
                 long histSess = (lang == LANG_VI) ? sViHistSessionPtr : sEnHistSessionPtr;
                 long mainPtr = (lang == LANG_VI) ? sViMainPtr : sEnMainPtr;
                 long mainSess = (lang == LANG_VI) ? sViSessionPtr : sEnSessionPtr;
 
                 long effProx = effectiveProxPtrLocked();
-                if (histPtr != 0L && histSess != 0L && mainPtr != 0L && effProx != 0L) {
+                if (prev.prevWords[0].length > 0 && histPtr != 0L && histSess != 0L && mainPtr != 0L && effProx != 0L) {
                     collectSuggestionsLocked(
                             histPtr, mainPtr, effProx, histSess, "", beforeStr, prev,
                             false, DICT_SOURCE_HISTORY, false, 1.35f, nextMap);
                 }
-                if (nextMap.size() < 3 && mainPtr != 0L && mainSess != 0L && effProx != 0L) {
+                if (prev.prevWords[0].length > 0 && nextMap.size() < 3 && mainPtr != 0L && mainSess != 0L && effProx != 0L) {
                     collectSuggestionsLocked(
                             mainPtr, mainPtr, effProx, mainSess, "", beforeStr, prev,
                             false, DICT_SOURCE_MAIN, false, 1.0f, nextMap);
@@ -3808,6 +4039,9 @@ public final class GBramsSmartEngine {
             }
 
             LinkedHashMap<String, CandidateItem> merged = new LinkedHashMap<String, CandidateItem>(16);
+            if (isHabitLearningEnabled(sAppCtx)) {
+                collectIdentityPrefixCandidatesLocked(beforeStr, comp, rw, merged);
+            }
             long mainPtr = (lang == LANG_VI) ? sViMainPtr : sEnMainPtr;
             long mainSess = (lang == LANG_VI) ? sViSessionPtr : sEnSessionPtr;
             long histPtr = (lang == LANG_VI) ? sViHistoryPtr : sEnHistoryPtr;
@@ -3876,23 +4110,27 @@ public final class GBramsSmartEngine {
             });
 
             ArrayList<CandidateItem> out = new ArrayList<CandidateItem>(limit);
-            String shortcutPhrase = isTextShortcutsSuggestActiveLocked(sAppCtx)
-                    ? resolveTextShortcutPhraseLocked(sAppCtx, comp, rw, null)
+            ShortcutMatch scMatch = isTextShortcutsSuggestActiveLocked(sAppCtx)
+                    ? resolveTextShortcutWithPrefixLocked(sAppCtx, beforeStr, comp, rw)
                     : null;
-            boolean hasShortcutTop = (shortcutPhrase != null && !shortcutPhrase.equals(comp));
+            String shortcutPhrase = scMatch != null ? scMatch.phrase : null;
+            int shortcutReplaceBefore = scMatch != null ? scMatch.replaceBeforeChars : 0;
+            boolean hasShortcutTop = (shortcutPhrase != null && !(shortcutReplaceBefore == 0 && shortcutPhrase.equals(comp)));
+            boolean acOn = (getAutoCorrectMode(sAppCtx) != MODE_OFF);
             if (hasShortcutTop) {
                 boolean highlightSc = (sShortcutsMode == 2);
-                out.add(new CandidateItem(shortcutPhrase, shortcutPhrase, 0, Integer.MAX_VALUE, highlightSc));
+                out.add(new CandidateItem(shortcutPhrase, shortcutPhrase, shortcutReplaceBefore, Integer.MAX_VALUE, highlightSc));
                 if (out.size() < limit) {
-                    out.add(new CandidateItem(comp, comp, 0, Integer.MAX_VALUE - 1, !highlightSc));
+                    out.add(new CandidateItem(comp, comp, 0, Integer.MAX_VALUE - 1, !highlightSc && acOn));
                 }
             } else {
-                out.add(new CandidateItem(comp, comp, 0, Integer.MAX_VALUE, true));
+                out.add(new CandidateItem(comp, comp, 0, Integer.MAX_VALUE, acOn));
             }
             for (int i = 0; i < ranked.size() && out.size() < limit; i++) {
                 CandidateItem it = ranked.get(i);
-                if (it.replaceBeforeChars == 0
-                        && (it.commitText.equals(comp) || (hasShortcutTop && it.commitText.equals(shortcutPhrase)))) {
+                if ((it.replaceBeforeChars == 0 && it.commitText.equals(comp))
+                        || (hasShortcutTop && it.replaceBeforeChars == shortcutReplaceBefore
+                                && it.commitText.equals(shortcutPhrase))) {
                     continue;
                 }
                 out.add(it);
@@ -4025,14 +4263,66 @@ public final class GBramsSmartEngine {
         }
     }
 
-    private static List<CandidateItem> buildFallbackCandidates(String comp, String rw) {
-        if (comp.isEmpty()) return Collections.emptyList();
-        ArrayList<CandidateItem> list = new ArrayList<CandidateItem>(2);
-        list.add(new CandidateItem(comp, comp, 0, 100, true));
-        if (!rw.isEmpty() && !rw.equals(comp)) {
-            list.add(new CandidateItem(rw, rw, 0, 50, false));
+    private static List<CandidateItem> buildFallbackCandidates(String beforeStr, String comp, String rw, int limit) {
+        String c = comp != null ? comp : "";
+        boolean acOn = (getAutoCorrectMode(sAppCtx) != MODE_OFF);
+        LinkedHashMap<String, CandidateItem> outMap = new LinkedHashMap<String, CandidateItem>(8);
+        if (isTextShortcutsSuggestActiveLocked(sAppCtx)) {
+            ShortcutMatch sc = resolveTextShortcutWithPrefixLocked(sAppCtx, beforeStr, c, rw);
+            if (sc != null) {
+                outMap.put(
+                        sc.replaceBeforeChars + ":" + sc.phrase.toLowerCase(Locale.ROOT),
+                        new CandidateItem(sc.phrase, sc.phrase, sc.replaceBeforeChars, Integer.MAX_VALUE, false));
+            }
         }
-        return list;
+        if (isHabitLearningEnabled(sAppCtx)) {
+            if (c.isEmpty()) {
+                collectIdentityContextCandidatesLocked(beforeStr, outMap);
+            }
+            collectIdentityPrefixCandidatesLocked(beforeStr, c, rw, outMap);
+        }
+        if (!c.isEmpty()) {
+            outMap.put("0:" + c.toLowerCase(Locale.ROOT), new CandidateItem(c, c, 0, 100, acOn && outMap.isEmpty()));
+            if (rw != null && !rw.isEmpty() && !rw.equals(c)) {
+                String rk = "0:" + rw.toLowerCase(Locale.ROOT);
+                if (!outMap.containsKey(rk)) {
+                    outMap.put(rk, new CandidateItem(rw, rw, 0, 50, false));
+                }
+            }
+        }
+        if (outMap.isEmpty()) return Collections.emptyList();
+        ArrayList<CandidateItem> list = new ArrayList<CandidateItem>(outMap.values());
+        return list.size() > limit ? new ArrayList<CandidateItem>(list.subList(0, limit)) : list;
+    }
+
+    /**
+     * Queries learned personal identities (Emails, Phones, CCCD, MST, Bank STK) & text shortcuts
+     * for dedicated Email / Phone / Number editors where Vietnamese Telex composing is disabled.
+     */
+    public static List<CandidateItem> queryIdentityOnlyCandidates(CharSequence beforeCursor, int maxCount) {
+        String beforeStr = beforeCursor != null ? beforeCursor.toString() : "";
+        if (beforeStr.isEmpty()) return Collections.emptyList();
+        int limit = Math.max(2, Math.min(6, maxCount > 0 ? maxCount : 4));
+        synchronized (ENGINE_LOCK) {
+            LinkedHashMap<String, CandidateItem> outMap = new LinkedHashMap<String, CandidateItem>(8);
+            if (isTextShortcutsSuggestActiveLocked(sAppCtx)) {
+                ShortcutMatch sc = resolveTextShortcutWithPrefixLocked(sAppCtx, beforeStr, "", "");
+                if (sc != null && sc.replaceBeforeChars > 0) {
+                    outMap.put(
+                            sc.replaceBeforeChars + ":" + sc.phrase.toLowerCase(Locale.ROOT),
+                            new CandidateItem(sc.phrase, sc.phrase, sc.replaceBeforeChars, Integer.MAX_VALUE, false));
+                }
+            }
+            if (isHabitLearningEnabled(sAppCtx)) {
+                collectIdentityPrefixCandidatesLocked(beforeStr, "", "", outMap);
+                if (outMap.isEmpty()) {
+                    collectIdentityContextCandidatesLocked(beforeStr, outMap);
+                }
+            }
+            if (outMap.isEmpty()) return Collections.emptyList();
+            ArrayList<CandidateItem> list = new ArrayList<CandidateItem>(outMap.values());
+            return list.size() > limit ? new ArrayList<CandidateItem>(list.subList(0, limit)) : list;
+        }
     }
 
     private static void collectSuggestionsLocked(
@@ -4215,21 +4505,24 @@ public final class GBramsSmartEngine {
             String rawStr = sRawBuf.toString();
 
             if (!forceLiteral && isShortcutExpansionSeparator(separator) && isTextShortcutsAutoExpandActiveLocked(sAppCtx)) {
-                String[] triggerOut = new String[1];
-                String scPhrase = resolveTextShortcutPhraseLocked(sAppCtx, origComp, rawStr, triggerOut);
-                String trigger = triggerOut[0] != null ? triggerOut[0] : (!rawStr.isEmpty() ? rawStr : origComp);
-                if (scPhrase != null && !scPhrase.equals(origComp)) {
+                String beforeStrForSc = committedBefore != null ? committedBefore.toString() : "";
+                ShortcutMatch scMatch = resolveTextShortcutWithPrefixLocked(sAppCtx, beforeStrForSc, origComp, rawStr);
+                if (scMatch != null) {
+                    String trigger = scMatch.matchedTrigger;
                     if (sSuppressedShortcutToken != null && sSuppressedShortcutToken.equalsIgnoreCase(trigger)) {
                         sSuppressedShortcutToken = null;
                     } else {
                         sSuppressedShortcutToken = null;
                         String sep = separator != null ? separator : "";
                         resetComposingStateLocked();
-                        sPendingRevert = new PendingRevert(lang, trigger, trigger, scPhrase, sep, false, true);
+                        sPendingRevert = new PendingRevert(lang, trigger, trigger, scMatch.phrase, sep, false, true);
                         if (canLearn && isHabitLearningEnabled(sAppCtx)) {
-                            appendCommittedLocked(lang, scPhrase + sep);
+                            if (scMatch.replaceBeforeChars > 0) {
+                                deleteTrailingLocked(scMatch.replaceBeforeChars);
+                            }
+                            appendCommittedLocked(lang, scMatch.phrase + sep);
                         }
-                        return new CommitDecision(scPhrase, 0, true);
+                        return new CommitDecision(scMatch.phrase, scMatch.replaceBeforeChars, true);
                     }
                 }
             }
@@ -4832,7 +5125,7 @@ public final class GBramsSmartEngine {
         synchronized (ENGINE_LOCK) {
             sPendingRevert = null;
             resetComposingStateLocked();
-            if (canLearn && isHabitLearningEnabled(sAppCtx) && sReady) {
+            if (canLearn && isHabitLearningEnabled(sAppCtx)) {
                 learnCommittedRealtimeLocked(
                         lang, item.commitText, separator != null ? separator : "", item.replaceBeforeChars, true);
             }
@@ -4842,8 +5135,9 @@ public final class GBramsSmartEngine {
     public static void feedCommittedTextForLearning(int lang, String committedText, boolean canLearn) {
         if (!canLearn || committedText == null || committedText.isEmpty()) return;
         synchronized (ENGINE_LOCK) {
-            if (!sReady || !isHabitLearningEnabled(sAppCtx)) return;
+            if (!isHabitLearningEnabled(sAppCtx)) return;
             appendCommittedLocked(lang, committedText);
+            scanBufferedIdentitiesProgressivelyLocked(lang, false);
         }
     }
 
@@ -4853,11 +5147,14 @@ public final class GBramsSmartEngine {
             sPendingRevert = null;
             resetComposingStateLocked();
             Context effCtx = ctx != null ? ctx : sAppCtx;
-            if (canLearn && isHabitLearningEnabled(effCtx) && sReady && sSentenceBuf.length() > 0) {
+            if (canLearn && isHabitLearningEnabled(effCtx) && sSentenceBuf.length() > 0) {
                 finalizeBufferedSentenceLocked(activeLang >= 0 ? activeLang : sComposingLang);
             }
             sSentenceBuf.setLength(0);
             sRealtimeCoveredLen = 0;
+            sIdentityScannedLen = 0;
+            sLastFlushedEmailStem = "";
+            sCarryIdentityContextWord = "";
             sClauseTokens.clear();
             sPendingDeletedTypo = null;
             needFlush = sReady && sHistoryDirty;
@@ -4891,6 +5188,7 @@ public final class GBramsSmartEngine {
             }
             sSentenceBuf.setLength(0);
             sRealtimeCoveredLen = 0;
+            sIdentityScannedLen = 0;
             sClauseTokens.clear();
             needFlushNow = sReady && sHistoryDirty;
         }
@@ -5114,10 +5412,12 @@ public final class GBramsSmartEngine {
                 }
             }
             ensureUserSelfCorrectionsLoadedLocked(effCtx);
+            ensureLearnedIdentitiesLoadedLocked(effCtx);
             out.put("wrong_special_count", Integer.valueOf(wrongCnt));
             out.put("normal_sentence_count", Integer.valueOf(normCnt));
             out.put("non_accent_sentence_count", Integer.valueOf(nonAccCnt));
             out.put("user_self_corrections", encodeUserSelfCorrectionsLocked());
+            out.put("learned_identities", encodeLearnedIdentitiesLocked());
             return out;
         }
     }
@@ -5253,6 +5553,11 @@ public final class GBramsSmartEngine {
                 sUserSelfCorrectionsLoaded = true;
                 applied = true;
             }
+            if (habitMap.get("learned_identities") instanceof String) {
+                decodeLearnedIdentitiesLocked((String) habitMap.get("learned_identities"));
+                sLearnedIdentitiesLoaded = true;
+                applied = true;
+            }
             if (effCtx != null) {
                 SharedPreferences sp = BramsPrefs.get(effCtx);
                 if (sp != null) {
@@ -5261,6 +5566,7 @@ public final class GBramsSmartEngine {
                             .putInt(PREF_NORMAL_SENTENCE_COUNT, sNormalSentenceCount)
                             .putInt(PREF_NON_ACCENT_SENTENCE_COUNT, sNonAccentSentenceCount)
                             .putString(PREF_USER_SELF_CORRECTIONS, encodeUserSelfCorrectionsLocked())
+                            .putString(PREF_LEARNED_IDENTITIES, encodeLearnedIdentitiesLocked())
                             .commit();
                 }
             }
@@ -5306,10 +5612,15 @@ public final class GBramsSmartEngine {
             sPendingRevert = null;
             sSentenceBuf.setLength(0);
             sRealtimeCoveredLen = 0;
+            sIdentityScannedLen = 0;
+            sLastFlushedEmailStem = "";
+            sCarryIdentityContextWord = "";
             sClauseTokens.clear();
             sOovSightings.clear();
             sUserSelfCorrections.clear();
             sUserSelfCorrectionsLoaded = true;
+            sLearnedIdentities.clear();
+            sLearnedIdentitiesLoaded = true;
             sPendingDeletedTypo = null;
             sWrongSpecialCount = 0;
             sNormalSentenceCount = 0;
@@ -5324,6 +5635,7 @@ public final class GBramsSmartEngine {
                             .putInt(PREF_NORMAL_SENTENCE_COUNT, 0)
                             .putInt(PREF_NON_ACCENT_SENTENCE_COUNT, 0)
                             .remove(PREF_USER_SELF_CORRECTIONS)
+                            .remove(PREF_LEARNED_IDENTITIES)
                             .apply();
                 }
             }
@@ -5928,8 +6240,17 @@ public final class GBramsSmartEngine {
                     }
                 }
             } else if (!isControlDictToken(w)) {
-                if (w.indexOf('@') > 0) {
-                    counters[5]++;
+                String histIdKind = classifyPersonalIdentityPure(w, "");
+                if ("email".equals(histIdKind)) {
+                    ensureLearnedIdentitiesLoadedLocked(sAppCtx);
+                    String kLow = w.toLowerCase(Locale.ROOT);
+                    if (!sLearnedIdentities.containsKey(kLow)) {
+                        int ts = propHist[1];
+                        int cnt = Math.max(1, propHist[3]);
+                        sLearnedIdentities.put(kLow, new LearnedIdentityEntry(kLow, kLow, "email", cnt, ts));
+                    }
+                } else if (w.indexOf('@') > 0) {
+                    // Reject bogus '@' tokens (e.g. icon@2x.png, price@100k) from both email and prose counts
                 } else {
                     wordCount++;
                     if (hasAccentedLetter(w)) {
@@ -5986,8 +6307,10 @@ public final class GBramsSmartEngine {
                 sentences = sNormalSentenceCount + sNonAccentSentenceCount;
             }
             int[] counters = new int[6];
+            ensureLearnedIdentitiesLoadedLocked(effCtx);
             int viWords = scanHistoryDictLocked(sViHistoryPtr, counters);
             int enWords = scanHistoryDictLocked(sEnHistoryPtr, counters);
+            counters[5] = sLearnedIdentities.size();
             return new HabitStats(
                     viWords,
                     enWords,
@@ -6287,20 +6610,21 @@ public final class GBramsSmartEngine {
                     }
                 }
             } else if (!isControlDictToken(w)) {
-                boolean isEmail = w.indexOf('@') > 0;
+                String histIdKind = classifyPersonalIdentityPure(w, "");
                 int prob = propHist[0];
                 int ts = propHist[1];
                 int cnt = Math.max(1, propHist[3]);
                 boolean isFrequent = (propHist[3] >= 2 || prob >= 175);
                 boolean hasAcc = hasAccentedLetter(w);
 
-                if (isEmail) {
-                    if (HABIT_CAT_EMAILS.equals(cat)) {
-                        out.add(new LearnedDetailItem(
-                                w,
-                                "Định danh nhanh · Dùng " + cnt + " lần" + formatRelativeRecencyVi(ts),
-                                dictLang, w, prob, cnt, ts, true));
+                if ("email".equals(histIdKind)) {
+                    ensureLearnedIdentitiesLoadedLocked(sAppCtx);
+                    String kLow = w.toLowerCase(Locale.ROOT);
+                    if (!sLearnedIdentities.containsKey(kLow)) {
+                        sLearnedIdentities.put(kLow, new LearnedIdentityEntry(kLow, kLow, "email", cnt, ts));
                     }
+                } else if (w.indexOf('@') > 0) {
+                    // Ignore non-email '@' tokens
                 } else {
                     boolean matchWord = (HABIT_CAT_VI_WORDS.equals(cat) && dictLang == LANG_VI)
                             || (HABIT_CAT_EN_WORDS.equals(cat) && dictLang == LANG_EN)
@@ -6352,10 +6676,12 @@ public final class GBramsSmartEngine {
         synchronized (ENGINE_LOCK) {
             Context effCtx = ctx != null ? resolveStorageContext(ctx) : sAppCtx;
             ensureUserSelfCorrectionsLoadedLocked(effCtx);
-            if (sReady && sSentenceBuf.length() > 0 && isHabitLearningEnabled(effCtx)) {
+            ensureLearnedIdentitiesLoadedLocked(effCtx);
+            if (sSentenceBuf.length() > 0 && isHabitLearningEnabled(effCtx)) {
                 finalizeBufferedSentenceLocked(sComposingLang);
                 sSentenceBuf.setLength(0);
                 sRealtimeCoveredLen = 0;
+                sIdentityScannedLen = 0;
                 sClauseTokens.clear();
             }
 
@@ -6367,6 +6693,18 @@ public final class GBramsSmartEngine {
                             e.typoLower + " \u2192 " + e.targetWord,
                             langLabel + " · Tự sửa " + e.count + " lần" + formatRelativeRecencyVi(e.lastUsedSec),
                             e.lang, e.typoLower, 200 + e.count, e.count, e.lastUsedSec, true));
+                }
+            } else if (HABIT_CAT_EMAILS.equals(cat)) {
+                if (sReady) {
+                    collectHistoryDetailsFromDictLocked(sViHistoryPtr, LANG_VI, cat, list);
+                    collectHistoryDetailsFromDictLocked(sEnHistoryPtr, LANG_EN, cat, list);
+                    list.clear();
+                }
+                for (LearnedIdentityEntry idEnt : sLearnedIdentities.values()) {
+                    list.add(new LearnedDetailItem(
+                            idEnt.displayValue,
+                            describeIdentityKindVi(idEnt.kind) + " · Dùng " + idEnt.count + " lần" + formatRelativeRecencyVi(idEnt.lastUsedSec),
+                            LANG_VI, idEnt.keyLower, UNIGRAM_BOOST_REVERT_OR_EMAIL + idEnt.count, idEnt.count, idEnt.lastUsedSec, true));
                 }
             } else {
                 if (HABIT_CAT_SENTENCES.equals(cat)) {
@@ -6426,11 +6764,29 @@ public final class GBramsSmartEngine {
         synchronized (ENGINE_LOCK) {
             Context effCtx = ctx != null ? resolveStorageContext(ctx) : sAppCtx;
             ensureUserSelfCorrectionsLoadedLocked(effCtx);
+            ensureLearnedIdentitiesLoadedLocked(effCtx);
             String low = rawKey.toLowerCase(Locale.ROOT);
             if (HABIT_CAT_USER_CORRECTIONS.equals(categoryKey)) {
                 if (sUserSelfCorrections.remove(low) != null) {
                     persistUserSelfCorrectionsLocked(effCtx);
                     removed = true;
+                }
+            } else if (HABIT_CAT_EMAILS.equals(categoryKey)) {
+                if (sLearnedIdentities.remove(low) != null) {
+                    persistLearnedIdentitiesLocked(effCtx);
+                    removed = true;
+                }
+                if (sReady) {
+                    int[] wc = stringToCodePoints(low);
+                    if (wc.length > 0 && wc.length <= MAX_WORD_LEN) {
+                        boolean rVi = sViHistoryPtr != 0L && sBackend.removeUnigram(sViHistoryPtr, wc);
+                        boolean rEn = sEnHistoryPtr != 0L && sBackend.removeUnigram(sEnHistoryPtr, wc);
+                        if (rVi || rEn) {
+                            removed = true;
+                            sHistoryDirty = true;
+                            needFlush = true;
+                        }
+                    }
                 }
             } else if (sReady) {
                 long histPtr = (lang == LANG_EN) ? sEnHistoryPtr : sViHistoryPtr;
@@ -6451,6 +6807,586 @@ public final class GBramsSmartEngine {
         return removed;
     }
 
+    public static void clearLearnedIdentitiesForTest() {
+        synchronized (ENGINE_LOCK) {
+            sLearnedIdentities.clear();
+            sLearnedIdentitiesLoaded = true;
+            sSentenceBuf.setLength(0);
+            sRealtimeCoveredLen = 0;
+            sIdentityScannedLen = 0;
+            sLastFlushedEmailStem = "";
+            sCarryIdentityContextWord = "";
+            sClauseTokens.clear();
+        }
+    }
+
+    private static void ensureLearnedIdentitiesLoadedLocked(Context ctx) {
+        if (sLearnedIdentitiesLoaded) return;
+        sLearnedIdentitiesLoaded = true;
+        Context eff = ctx != null ? resolveStorageContext(ctx) : sAppCtx;
+        if (eff == null) return;
+        try {
+            SharedPreferences sp = BramsPrefs.get(eff);
+            if (sp != null) {
+                decodeLearnedIdentitiesLocked(sp.getString(PREF_LEARNED_IDENTITIES, ""));
+            }
+        } catch (Throwable ignore) {}
+    }
+
+    private static void persistLearnedIdentitiesLocked(Context ctx) {
+        Context eff = ctx != null ? resolveStorageContext(ctx) : sAppCtx;
+        if (eff == null) return;
+        try {
+            SharedPreferences sp = BramsPrefs.get(eff);
+            if (sp != null) {
+                sp.edit().putString(PREF_LEARNED_IDENTITIES, encodeLearnedIdentitiesLocked()).apply();
+            }
+        } catch (Throwable ignore) {}
+    }
+
+    private static String encodeLearnedIdentitiesLocked() {
+        if (sLearnedIdentities.isEmpty()) return "";
+        StringBuilder sb = new StringBuilder();
+        for (LearnedIdentityEntry e : sLearnedIdentities.values()) {
+            if (e == null || e.displayValue == null || e.displayValue.isEmpty()) continue;
+            if (sb.length() > 0) sb.append('\n');
+            sb.append(e.displayValue.replace('\t', ' ').replace('\n', ' '))
+                    .append('\t')
+                    .append(e.kind != null ? e.kind : "email")
+                    .append('\t')
+                    .append(e.count)
+                    .append('\t')
+                    .append(e.lastUsedSec);
+        }
+        return sb.toString();
+    }
+
+    private static void decodeLearnedIdentitiesLocked(String raw) {
+        sLearnedIdentities.clear();
+        if (raw == null || raw.trim().isEmpty()) return;
+        String[] lines = raw.split("\\r?\\n");
+        for (int i = 0; i < lines.length; i++) {
+            String line = lines[i].trim();
+            if (line.isEmpty()) continue;
+            String[] parts = line.split("\\t");
+            if (parts.length < 2) continue;
+            String disp = parts[0].trim();
+            String kind = parts[1].trim();
+            if (disp.isEmpty() || kind.isEmpty()) continue;
+            int cnt = 1;
+            int ts = 0;
+            try { if (parts.length >= 3) cnt = Math.max(1, Integer.parseInt(parts[2].trim())); } catch (NumberFormatException ignore) {}
+            try { if (parts.length >= 4) ts = Math.max(0, Integer.parseInt(parts[3].trim())); } catch (NumberFormatException ignore) {}
+            String kLow = disp.toLowerCase(Locale.ROOT);
+            sLearnedIdentities.put(kLow, new LearnedIdentityEntry(kLow, disp, kind, cnt, ts));
+        }
+    }
+
+    public static String describeIdentityKindVi(String kind) {
+        if ("phone".equals(kind)) return "Số điện thoại";
+        if ("cccd".equals(kind)) return "Căn cước (CCCD)";
+        if ("cmnd".equals(kind)) return "CMND";
+        if ("tax".equals(kind)) return "Mã số thuế";
+        if ("passport".equals(kind)) return "Hộ chiếu";
+        if ("bank".equals(kind)) return "Số tài khoản";
+        return "Email";
+    }
+
+    public static boolean isInsideEmailOrUrlTokenBeforeCursor(CharSequence committedBefore) {
+        if (committedBefore == null || committedBefore.length() == 0) return false;
+        int end = committedBefore.length();
+        if (Character.isWhitespace(committedBefore.charAt(end - 1))) return false;
+        int start = end;
+        int minScan = Math.max(0, end - 128);
+        while (start > minScan && !Character.isWhitespace(committedBefore.charAt(start - 1))) {
+            start--;
+        }
+        String tail = committedBefore.subSequence(start, end).toString();
+        if (tail.indexOf('@') >= 0 || tail.contains("://")) return true;
+        String low = tail.toLowerCase(Locale.ROOT);
+        return low.startsWith("www.") || low.startsWith("mailto:");
+    }
+
+    private static boolean isRejectedAssetOrCodeTld(String domainPart, String tldLower) {
+        if (tldLower == null || tldLower.isEmpty()) return true;
+        String[] badTlds = {
+            "js", "ts", "jsx", "tsx", "css", "scss", "map", "json", "xml", "yml", "yaml",
+            "tgz", "gz", "zip", "rar", "7z", "apk", "jar", "dex", "so", "dll", "exe",
+            "py", "java", "kt", "smali", "md", "txt", "log", "sql", "db"
+        };
+        for (int i = 0; i < badTlds.length; i++) {
+            if (badTlds[i].equals(tldLower)) return true;
+        }
+        String[] imgTlds = {"png", "jpg", "jpeg", "webp", "svg", "gif", "ico", "avif", "bmp"};
+        for (int i = 0; i < imgTlds.length; i++) {
+            if (imgTlds[i].equals(tldLower)) {
+                int dot = domainPart.indexOf('.');
+                if (dot > 0 && dot == domainPart.lastIndexOf('.')) {
+                    String firstLbl = domainPart.substring(0, dot).toLowerCase(Locale.ROOT);
+                    if (firstLbl.endsWith("x") && firstLbl.length() >= 2 && firstLbl.length() <= 4) {
+                        boolean digits = true;
+                        for (int k = 0; k < firstLbl.length() - 1; k++) {
+                            char ch = firstLbl.charAt(k);
+                            if (ch < '0' || ch > '9') { digits = false; break; }
+                        }
+                        if (digits) return true;
+                    }
+                }
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static boolean isStrictValidEmailPure(String s) {
+        if (s == null) return false;
+        int n = s.length();
+        if (n < 6 || n > 128) return false;
+        int at = s.indexOf('@');
+        if (at <= 0 || at > 64 || s.indexOf('@', at + 1) >= 0) return false;
+
+        if (s.charAt(0) == '.' || s.charAt(at - 1) == '.') return false;
+        boolean prevDot = false;
+        for (int i = 0; i < at; i++) {
+            char c = s.charAt(i);
+            if (c == '.') {
+                if (prevDot) return false;
+                prevDot = true;
+            } else {
+                prevDot = false;
+                boolean ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+                        || (c >= '0' && c <= '9') || c == '_' || c == '%' || c == '+' || c == '-';
+                if (!ok) return false;
+            }
+        }
+
+        String dom = s.substring(at + 1);
+        if (dom.length() < 4 || dom.length() > 120 || dom.indexOf('.') <= 0) return false;
+        String[] labels = dom.split("\\.", -1);
+        if (labels.length < 2) return false;
+        for (int i = 0; i < labels.length; i++) {
+            String lb = labels[i];
+            if (lb.isEmpty() || lb.length() > 63) return false;
+            if (lb.charAt(0) == '-' || lb.charAt(lb.length() - 1) == '-') return false;
+            for (int k = 0; k < lb.length(); k++) {
+                char c = lb.charAt(k);
+                boolean ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+                        || (c >= '0' && c <= '9') || c == '-';
+                if (!ok) return false;
+            }
+        }
+        String tld = labels[labels.length - 1];
+        if (tld.length() < 2 || tld.length() > 24) return false;
+        for (int k = 0; k < tld.length(); k++) {
+            char c = tld.charAt(k);
+            if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'))) return false;
+        }
+        return !isRejectedAssetOrCodeTld(dom, tld.toLowerCase(Locale.ROOT));
+    }
+
+    private static String stripOuterPunctForIdentity(String raw) {
+        if (raw == null || raw.isEmpty()) return "";
+        int start = 0;
+        int end = raw.length();
+        while (start < end) {
+            char c = raw.charAt(start);
+            if (Character.isLetterOrDigit(c) || c == '.') break;
+            if (c == '+' && start + 1 < end && Character.isDigit(raw.charAt(start + 1))) break;
+            start++;
+        }
+        while (end > start && !Character.isLetterOrDigit(raw.charAt(end - 1))) {
+            end--;
+        }
+        return start < end ? raw.substring(start, end) : "";
+    }
+
+    public static String normalizePersonalIdentityTokenPure(String rawToken, String kind) {
+        String s = stripOuterPunctForIdentity(rawToken);
+        if (s.isEmpty()) return "";
+        if ("email".equals(kind)) {
+            return s.toLowerCase(Locale.ROOT);
+        }
+        if ("phone".equals(kind)) {
+            StringBuilder sb = new StringBuilder(s.length());
+            for (int i = 0; i < s.length(); i++) {
+                char c = s.charAt(i);
+                if ((c >= '0' && c <= '9') || (c == '+' && i == 0)) sb.append(c);
+            }
+            return sb.toString();
+        }
+        if ("passport".equals(kind)) {
+            return s.toUpperCase(Locale.ROOT);
+        }
+        if ("bank".equals(kind) || "cccd".equals(kind) || "cmnd".equals(kind)) {
+            StringBuilder sb = new StringBuilder(s.length());
+            for (int i = 0; i < s.length(); i++) {
+                char c = s.charAt(i);
+                if (c >= '0' && c <= '9') sb.append(c);
+            }
+            return sb.toString();
+        }
+        return s;
+    }
+
+    private static String matchContextKeywordCategory(String prevWordLower) {
+        if (prevWordLower == null || prevWordLower.isEmpty()) return "";
+        String p = stripOuterPunctuation(prevWordLower).toLowerCase(Locale.ROOT);
+        if (p.isEmpty()) return "";
+        if ("email".equals(p) || "mail".equals(p) || "gmail".equals(p) || "mailto".equals(p)) return "email";
+        if ("sđt".equals(p) || "sdt".equals(p) || "phone".equals(p) || "tel".equals(p)
+                || "đt".equals(p) || "thoại".equals(p) || "mobile".equals(p) || "hotline".equals(p)) return "phone";
+        if ("cccd".equals(p) || "cước".equals(p)) return "cccd";
+        if ("cmnd".equals(p) || "cmt".equals(p) || "cmtnd".equals(p)) return "cmnd";
+        if ("mst".equals(p) || "thuế".equals(p) || "tax".equals(p)) return "tax";
+        if ("passport".equals(p) || "chiếu".equals(p) || "hc".equals(p)) return "passport";
+        if ("stk".equals(p) || "khoản".equals(p) || "tk".equals(p) || "bank".equals(p)
+                || "mbbank".equals(p) || "mb".equals(p) || "vcb".equals(p) || "vietcombank".equals(p)
+                || "techcombank".equals(p) || "tcb".equals(p) || "bidv".equals(p) || "vietinbank".equals(p)
+                || "acb".equals(p) || "vpbank".equals(p) || "tpbank".equals(p) || "agribank".equals(p)
+                || "sacombank".equals(p) || "hdbank".equals(p) || "vib".equals(p) || "shb".equals(p)
+                || "msb".equals(p) || "ocb".equals(p) || "lpbank".equals(p) || "seabank".equals(p)) return "bank";
+        return "";
+    }
+
+    public static String classifyPersonalIdentityPure(String rawToken, String prevWordLower) {
+        String s = stripOuterPunctForIdentity(rawToken);
+        if (s.isEmpty() || s.length() > 128) return null;
+        String ctxCat = matchContextKeywordCategory(prevWordLower);
+
+        if (s.indexOf('@') >= 0) {
+            return isStrictValidEmailPure(s) ? "email" : null;
+        }
+
+        // Check 13-digit MST format: dddddddddd-ddd (VN province 01..96, branch 001..999)
+        if (s.length() == 14 && s.charAt(10) == '-') {
+            boolean allDigits = true;
+            for (int i = 0; i < 14; i++) {
+                if (i == 10) continue;
+                char c = s.charAt(i);
+                if (c < '0' || c > '9') { allDigits = false; break; }
+            }
+            if (allDigits) {
+                int prov = (s.charAt(0) - '0') * 10 + (s.charAt(1) - '0');
+                int branch = (s.charAt(11) - '0') * 100 + (s.charAt(12) - '0') * 10 + (s.charAt(13) - '0');
+                if (prov >= 1 && prov <= 96 && branch >= 1 && branch <= 999) {
+                    return "tax";
+                }
+            }
+        }
+
+        // Check Passport (context-gated): [A-Z] + 7..8 digits
+        if ("passport".equals(ctxCat) && (s.length() == 8 || s.length() == 9)) {
+            char c0 = Character.toUpperCase(s.charAt(0));
+            if (c0 >= 'A' && c0 <= 'Z' && c0 != 'D' && c0 != 'F' && c0 != 'I' && c0 != 'O' && c0 != 'U' && c0 != 'W') {
+                boolean restDigits = true;
+                for (int i = 1; i < s.length(); i++) {
+                    char c = s.charAt(i);
+                    if (c < '0' || c > '9') { restDigits = false; break; }
+                }
+                if (restDigits) return "passport";
+            }
+        }
+
+        // Extract digits with optional leading '+' and optional internal '.' or '-'
+        boolean hasLeadingPlus = (s.charAt(0) == '+');
+        StringBuilder digitsSb = new StringBuilder(s.length());
+        for (int i = hasLeadingPlus ? 1 : 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c >= '0' && c <= '9') {
+                digitsSb.append(c);
+            } else if (c == '.' || c == '-') {
+                continue;
+            } else {
+                return null;
+            }
+        }
+        String d = digitsSb.toString();
+        int dLen = d.length();
+        if (dLen < 6 || dLen > 19) return null;
+
+        // Check non-zero tail
+        boolean anyNonZeroTail = false;
+        for (int i = Math.min(3, dLen - 1); i < dLen; i++) {
+            if (d.charAt(i) != '0') { anyNonZeroTail = true; break; }
+        }
+        if (!anyNonZeroTail) return null;
+
+        // Bank Account (context-gated first so 10/11/12-digit bank accounts preceded by "STK" are labeled "Số tài khoản"!)
+        if ("bank".equals(ctxCat) && !hasLeadingPlus && dLen >= 6 && dLen <= 19) {
+            return "bank";
+        }
+
+        // Vietnamese & International Phone Numbers
+        if (hasLeadingPlus) {
+            if (d.startsWith("84") && (dLen == 11 || dLen == 12)) {
+                String national = "0" + d.substring(2);
+                if (isValidVnPhoneDigits(national)) return "phone";
+            } else if (d.charAt(0) >= '1' && d.charAt(0) <= '9' && dLen >= 8 && dLen <= 14) {
+                return "phone";
+            }
+            return null;
+        }
+        if ("phone".equals(ctxCat) && d.startsWith("84") && (dLen == 11 || dLen == 12)) {
+            if (isValidVnPhoneDigits("0" + d.substring(2))) return "phone";
+        }
+        if (isValidVnPhoneDigits(d)) {
+            return "phone";
+        }
+
+        // Tax ID 10 digits (context-gated)
+        if ("tax".equals(ctxCat) && dLen == 10 && s.indexOf('.') < 0) {
+            int prov = (d.charAt(0) - '0') * 10 + (d.charAt(1) - '0');
+            if (prov >= 1 && prov <= 96) return "tax";
+        }
+
+        // CCCD 12 digits (VN province 001..096 + century/gender 0..3 standalone or 0..9 with context + non-zero 6-digit serial)
+        if (dLen == 12 && s.indexOf('.') < 0 && s.indexOf('-') < 0) {
+            int prov = (d.charAt(0) - '0') * 100 + (d.charAt(1) - '0') * 10 + (d.charAt(2) - '0');
+            int genderCentury = d.charAt(3) - '0';
+            int serial = Integer.parseInt(d.substring(6, 12));
+            boolean validGender = "cccd".equals(ctxCat) ? (genderCentury >= 0 && genderCentury <= 9) : (genderCentury >= 0 && genderCentury <= 3);
+            if (prov >= 1 && prov <= 96 && validGender && serial > 0) {
+                return "cccd";
+            }
+        }
+
+        // CMND 9 digits (context-gated)
+        if ("cmnd".equals(ctxCat) && dLen == 9 && s.indexOf('.') < 0) {
+            int prov = (d.charAt(0) - '0') * 10 + (d.charAt(1) - '0');
+            if (prov >= 1 && prov <= 38) return "cmnd";
+        }
+        return null;
+    }
+
+    private static boolean isValidVnPhoneDigits(String d) {
+        int n = d.length();
+        if (n == 10 && d.charAt(0) == '0') {
+            char c1 = d.charAt(1);
+            char c2 = d.charAt(2);
+            if (c1 == '3') return c2 >= '2' && c2 <= '9';
+            if (c1 == '5') return c2 == '2' || c2 == '5' || c2 == '6' || c2 == '8' || c2 == '9';
+            if (c1 == '7') return c2 == '0' || (c2 >= '6' && c2 <= '9');
+            if (c1 == '8') return c2 >= '1' && c2 <= '9';
+            if (c1 == '9') return c2 != '5';
+            return false;
+        }
+        if (n == 11 && d.charAt(0) == '0' && d.charAt(1) == '2') {
+            return d.charAt(2) >= '0' && d.charAt(2) <= '9';
+        }
+        return false;
+    }
+
+    private static void recordLearnedIdentityLocked(int lang, String rawToken, String kind, int nowSec) {
+        String norm = normalizePersonalIdentityTokenPure(rawToken, kind);
+        if (norm.isEmpty()) return;
+        ensureLearnedIdentitiesLoadedLocked(sAppCtx);
+        String kLow = norm.toLowerCase(Locale.ROOT);
+        LearnedIdentityEntry cur = sLearnedIdentities.get(kLow);
+        if (cur == null) {
+            if (sLearnedIdentities.size() >= 128) {
+                String eldest = sLearnedIdentities.keySet().iterator().next();
+                sLearnedIdentities.remove(eldest);
+            }
+            sLearnedIdentities.put(kLow, new LearnedIdentityEntry(kLow, norm, kind, 1, nowSec));
+        } else {
+            cur.count = Math.min(999, cur.count + 1);
+            cur.lastUsedSec = nowSec;
+            cur.kind = kind;
+            cur.displayValue = norm;
+        }
+        persistLearnedIdentitiesLocked(sAppCtx);
+
+        // Mirror emails <= 48 codepoints into active history dictionary for backward compatibility
+        if ("email".equals(kind)) {
+            long histPtr = (lang == LANG_VI) ? sViHistoryPtr : sEnHistoryPtr;
+            long histSess = (lang == LANG_VI) ? sViHistSessionPtr : sEnHistSessionPtr;
+            long mainPtr = (lang == LANG_VI) ? sViMainPtr : sEnMainPtr;
+            int[] emailCps = stringToCodePoints(kLow);
+            if (histPtr != 0L && emailCps.length > 0 && emailCps.length <= MAX_WORD_LEN) {
+                long[] mainPtrs = mainPtr != 0L ? new long[]{mainPtr} : new long[0];
+                sBackend.addUnigram(histPtr, emailCps, UNIGRAM_BOOST_REVERT_OR_EMAIL, nowSec);
+                int[][] emailSeq = new int[][]{stringToCodePoints("\u0010"), emailCps};
+                sBackend.addNgrams(histPtr, histSess, mainPtrs, emailSeq, 2, nowSec);
+                sBackend.addNgrams(histPtr, histSess, mainPtrs, emailSeq, 2, nowSec);
+                sHistoryDirty = true;
+            }
+        }
+    }
+
+    private static void scanIdentitiesInTextSliceLocked(int lang, String textSlice, String initialPrevWord) {
+        if (textSlice == null || textSlice.trim().isEmpty()) return;
+        int nowSec = (int) Math.max(1L, System.currentTimeMillis() / 1000L);
+        String prevWord = initialPrevWord != null ? initialPrevWord : "";
+        String[] wsTokens = textSlice.trim().split("\\s+");
+        for (int i = 0; i < wsTokens.length; i++) {
+            String rawWs = wsTokens[i];
+            if (rawWs.isEmpty()) continue;
+            // Split comma/semicolon lists (e.g. "a@b.com,c@d.com" or "0901234567;") while keeping URLs intact
+            String[] subTokens = (rawWs.contains("://")) ? new String[]{rawWs} : rawWs.split("[,;]+");
+            for (int sIdx = 0; sIdx < subTokens.length; sIdx++) {
+                String piece = subTokens[sIdx];
+                if (piece.isEmpty()) continue;
+                String candidate = piece;
+                int colon = piece.indexOf(':');
+                if (colon > 0 && colon < piece.length() - 1 && !piece.contains("://")) {
+                    String inlineLabel = stripOuterPunctuation(piece.substring(0, colon)).toLowerCase(Locale.ROOT);
+                    if (!inlineLabel.isEmpty()) {
+                        prevWord = inlineLabel;
+                    }
+                    candidate = piece.substring(colon + 1);
+                } else if (colon == piece.length() - 1 && colon > 0) {
+                    String lbl = stripOuterPunctuation(piece.substring(0, colon)).toLowerCase(Locale.ROOT);
+                    if (!lbl.isEmpty()) prevWord = lbl;
+                    continue;
+                }
+                String kind = classifyPersonalIdentityPure(candidate, prevWord);
+                if (kind != null) {
+                    recordLearnedIdentityLocked(lang, candidate, kind, nowSec);
+                    // Keep prevWord only if more items share the same comma list (e.g. "SĐT: 090..., 091..."), else clear
+                    if (sIdx == subTokens.length - 1) {
+                        prevWord = "";
+                    }
+                } else {
+                    String cleanWord = stripOuterPunctuation(candidate).toLowerCase(Locale.ROOT);
+                    if (!cleanWord.isEmpty()) {
+                        prevWord = cleanWord;
+                    }
+                }
+            }
+        }
+    }
+
+    private static void scanBufferedIdentitiesProgressivelyLocked(int lang, boolean flushAll) {
+        int len = sSentenceBuf.length();
+        if (len <= sIdentityScannedLen) return;
+        int scanEnd = flushAll ? len : -1;
+        if (!flushAll) {
+            for (int i = len - 1; i >= sIdentityScannedLen; i--) {
+                if (Character.isWhitespace(sSentenceBuf.charAt(i))) {
+                    scanEnd = i + 1;
+                    break;
+                }
+            }
+        }
+        if (scanEnd <= sIdentityScannedLen) return;
+
+        // Capture one preceding word before sIdentityScannedLen so context labels ("STK: " -> "89988889993 ") work across commits!
+        String prevCtxWord = "";
+        if (sIdentityScannedLen > 0) {
+            int p = sIdentityScannedLen;
+            while (p > 0 && Character.isWhitespace(sSentenceBuf.charAt(p - 1))) p--;
+            int wEnd = p;
+            while (p > 0 && !Character.isWhitespace(sSentenceBuf.charAt(p - 1))) p--;
+            if (wEnd > p) {
+                prevCtxWord = stripOuterPunctuation(sSentenceBuf.substring(p, wEnd)).toLowerCase(Locale.ROOT);
+            }
+        } else if (!sCarryIdentityContextWord.isEmpty()) {
+            prevCtxWord = sCarryIdentityContextWord;
+            sCarryIdentityContextWord = "";
+        }
+        String slice = sSentenceBuf.substring(sIdentityScannedLen, scanEnd);
+        scanIdentitiesInTextSliceLocked(lang, slice, prevCtxWord);
+        sIdentityScannedLen = scanEnd;
+    }
+
+    private static void collectIdentityContextCandidatesLocked(
+            String beforeStr, LinkedHashMap<String, CandidateItem> dest) {
+        if (beforeStr == null || beforeStr.isEmpty()) return;
+        ensureLearnedIdentitiesLoadedLocked(sAppCtx);
+        if (sReady && sLearnedIdentities.isEmpty()) {
+            int[] dummy = new int[6];
+            scanHistoryDictLocked(sViHistoryPtr, dummy);
+            scanHistoryDictLocked(sEnHistoryPtr, dummy);
+        }
+        if (sLearnedIdentities.isEmpty()) return;
+
+        int p = beforeStr.length();
+        while (p > 0 && (beforeStr.charAt(p - 1) == ' ' || beforeStr.charAt(p - 1) == '\t' || beforeStr.charAt(p - 1) == ':')) {
+            p--;
+        }
+        int wEnd = p;
+        while (p > 0 && !Character.isWhitespace(beforeStr.charAt(p - 1))) {
+            p--;
+        }
+        if (wEnd <= p) return;
+        String wantKind = matchContextKeywordCategory(beforeStr.substring(p, wEnd));
+        if (wantKind.isEmpty()) return;
+
+        ArrayList<LearnedIdentityEntry> matches = new ArrayList<LearnedIdentityEntry>();
+        for (LearnedIdentityEntry e : sLearnedIdentities.values()) {
+            if (wantKind.equals(e.kind)) matches.add(e);
+        }
+        Collections.sort(matches, new java.util.Comparator<LearnedIdentityEntry>() {
+            @Override
+            public int compare(LearnedIdentityEntry a, LearnedIdentityEntry b) {
+                if (b.count != a.count) return b.count - a.count;
+                return b.lastUsedSec - a.lastUsedSec;
+            }
+        });
+        for (int i = 0; i < matches.size() && i < 3; i++) {
+            LearnedIdentityEntry e = matches.get(i);
+            String key = "0:" + e.keyLower;
+            dest.put(key, new CandidateItem(e.displayValue, e.displayValue, 0, 2_000_000 - i * 1000 + e.count * 10, false));
+        }
+    }
+
+    private static void collectIdentityPrefixCandidatesLocked(
+            String beforeStr, String comp, String raw, LinkedHashMap<String, CandidateItem> dest) {
+        ensureLearnedIdentitiesLoadedLocked(sAppCtx);
+        if (sReady && sLearnedIdentities.isEmpty()) {
+            int[] dummy = new int[6];
+            scanHistoryDictLocked(sViHistoryPtr, dummy);
+            scanHistoryDictLocked(sEnHistoryPtr, dummy);
+        }
+        if (sLearnedIdentities.isEmpty()) return;
+
+        String tailBefore = "";
+        if (beforeStr != null && !beforeStr.isEmpty() && !Character.isWhitespace(beforeStr.charAt(beforeStr.length() - 1))) {
+            int end = beforeStr.length();
+            int start = end;
+            int minScan = Math.max(0, end - 96);
+            while (start > minScan && !Character.isWhitespace(beforeStr.charAt(start - 1))) {
+                char prevCh = beforeStr.charAt(start - 1);
+                if (prevCh == ':' || prevCh == ',' || prevCh == ';' || prevCh == '(' || prevCh == '<') break;
+                start--;
+            }
+            tailBefore = beforeStr.substring(start, end);
+        }
+        int replaceLen = tailBefore.length();
+        String effComp = (raw != null && !raw.isEmpty() && tailBefore.indexOf('@') >= 0) ? raw : comp;
+        String fullPrefix = (tailBefore + (effComp != null ? effComp : "")).toLowerCase(Locale.ROOT);
+        if (fullPrefix.length() < 3 && fullPrefix.indexOf('@') < 0) return;
+        if (fullPrefix.length() < 2) return;
+
+        ArrayList<LearnedIdentityEntry> matches = new ArrayList<LearnedIdentityEntry>();
+        for (LearnedIdentityEntry e : sLearnedIdentities.values()) {
+            if (e.keyLower.startsWith(fullPrefix) && !e.keyLower.equals(fullPrefix)) {
+                matches.add(e);
+            }
+        }
+        if (matches.isEmpty() && raw != null && !raw.equals(effComp)) {
+            String altPrefix = (tailBefore + raw).toLowerCase(Locale.ROOT);
+            for (LearnedIdentityEntry e : sLearnedIdentities.values()) {
+                if (e.keyLower.startsWith(altPrefix) && !e.keyLower.equals(altPrefix)) {
+                    matches.add(e);
+                }
+            }
+        }
+        if (matches.isEmpty()) return;
+        Collections.sort(matches, new java.util.Comparator<LearnedIdentityEntry>() {
+            @Override
+            public int compare(LearnedIdentityEntry a, LearnedIdentityEntry b) {
+                if (b.count != a.count) return b.count - a.count;
+                return b.lastUsedSec - a.lastUsedSec;
+            }
+        });
+        for (int i = 0; i < matches.size() && i < 3; i++) {
+            LearnedIdentityEntry e = matches.get(i);
+            String key = replaceLen + ":" + e.keyLower;
+            dest.put(key, new CandidateItem(e.displayValue, e.displayValue, replaceLen, 2_000_000 - i * 1000 + e.count * 10, false));
+        }
+    }
+
     private static void deleteTrailingLocked(int count) {
         if (count <= 0 || sSentenceBuf.length() == 0) return;
         int nextLen = Math.max(0, sSentenceBuf.length() - count);
@@ -6458,11 +7394,15 @@ public final class GBramsSmartEngine {
         if (sRealtimeCoveredLen > nextLen) {
             sRealtimeCoveredLen = nextLen;
         }
+        if (sIdentityScannedLen > nextLen) {
+            sIdentityScannedLen = nextLen;
+        }
     }
 
     private static void finalizeBufferedSentenceLocked(int lang) {
         String pending = sSentenceBuf.toString();
         if (pending.trim().isEmpty()) return;
+        scanBufferedIdentitiesProgressivelyLocked(lang, true);
         if (sRealtimeCoveredLen < pending.length()) {
             String unlearned = sRealtimeCoveredLen > 0 ? pending.substring(sRealtimeCoveredLen) : pending;
             if (!unlearned.trim().isEmpty()) {
@@ -6512,25 +7452,22 @@ public final class GBramsSmartEngine {
             }
         }
 
+        boolean continuingNonWhitespaceToken = sSentenceBuf.length() > 0
+                && !Character.isWhitespace(sSentenceBuf.charAt(sSentenceBuf.length() - 1));
+        boolean hasTrailingSeparator = sep != null && !sep.isEmpty()
+                && (Character.isWhitespace(sep.charAt(0)) || isSentenceBoundaryChar(sep.charAt(0)) || sep.charAt(0) == ',');
+
         long histPtr = (lang == LANG_VI) ? sViHistoryPtr : sEnHistoryPtr;
         long histSess = (lang == LANG_VI) ? sViHistSessionPtr : sEnHistSessionPtr;
         long mainPtr = (lang == LANG_VI) ? sViMainPtr : sEnMainPtr;
-        if (histPtr != 0L) {
+        if (histPtr != 0L && !continuingNonWhitespaceToken && (hasTrailingSeparator || explicitUserPick)) {
             int nowSec = (int) Math.max(1L, System.currentTimeMillis() / 1000L);
             long[] mainPtrs = mainPtr != 0L ? new long[]{mainPtr} : new long[0];
             String[] parts = committedPhrase.trim().split("\\s+");
             for (int i = 0; i < parts.length; i++) {
                 String tok = stripOuterPunctuation(parts[i]);
                 if (tok.isEmpty()) continue;
-                if (EMAIL_PATTERN.matcher(tok).matches()) {
-                    int[] emailCps = stringToCodePoints(tok.toLowerCase(Locale.ROOT));
-                    if (emailCps.length <= MAX_WORD_LEN) {
-                        sBackend.addUnigram(histPtr, emailCps, UNIGRAM_BOOST_REVERT_OR_EMAIL, nowSec);
-                        int[][] emailSeq = new int[][]{stringToCodePoints("\u0010"), emailCps};
-                        sBackend.addNgrams(histPtr, histSess, mainPtrs, emailSeq, 2, nowSec);
-                        sBackend.addNgrams(histPtr, histSess, mainPtrs, emailSeq, 2, nowSec);
-                        sHistoryDirty = true;
-                    }
+                if (classifyPersonalIdentityPure(parts[i], "") != null || tok.indexOf('@') >= 0) {
                     continue;
                 }
                 if (!isLearnableProseWord(tok)) continue;
@@ -6577,6 +7514,7 @@ public final class GBramsSmartEngine {
         String chunk = committedPhrase + (sep != null ? sep : "");
         boolean wasFullyCovered = (sRealtimeCoveredLen == sSentenceBuf.length());
         appendCommittedLocked(lang, chunk);
+        scanBufferedIdentitiesProgressivelyLocked(lang, false);
         if (wasFullyCovered && sSentenceBuf.length() > 0) {
             sRealtimeCoveredLen = sSentenceBuf.length();
         }
@@ -6585,20 +7523,70 @@ public final class GBramsSmartEngine {
     private static void appendCommittedLocked(int lang, String text) {
         for (int i = 0; i < text.length(); i++) {
             char c = text.charAt(i);
+            if (sSentenceBuf.length() == 0 && !sLastFlushedEmailStem.isEmpty()) {
+                if (!Character.isWhitespace(c) && !isSentenceBoundaryChar(c)) {
+                    sSentenceBuf.append(sLastFlushedEmailStem);
+                    sRealtimeCoveredLen = sSentenceBuf.length();
+                    sIdentityScannedLen = 0;
+                }
+                sLastFlushedEmailStem = "";
+            }
             sSentenceBuf.append(c);
             boolean boundary = (c == '.' || c == '?' || c == '!' || c == '\n' || c == ';');
             if (boundary && !looksLikeIncompleteEmailOrDomain(sSentenceBuf)) {
+                String savedStem = (c == '.') ? extractTrailingEmailStemOnPeriod(sSentenceBuf) : "";
                 finalizeBufferedSentenceLocked(lang);
                 sSentenceBuf.setLength(0);
                 sRealtimeCoveredLen = 0;
+                sIdentityScannedLen = 0;
+                sLastFlushedEmailStem = savedStem;
+                sCarryIdentityContextWord = "";
                 sClauseTokens.clear();
             } else if (sSentenceBuf.length() >= 64 && Character.isWhitespace(c)) {
+                String carryCtx = extractTrailingContextKeyword(sSentenceBuf);
                 finalizeBufferedSentenceLocked(lang);
                 sSentenceBuf.setLength(0);
                 sRealtimeCoveredLen = 0;
+                sIdentityScannedLen = 0;
+                sLastFlushedEmailStem = "";
+                sCarryIdentityContextWord = carryCtx;
                 sClauseTokens.clear();
             }
         }
+    }
+
+    private static String extractTrailingContextKeyword(CharSequence buf) {
+        int p = buf.length();
+        while (p > 0 && (Character.isWhitespace(buf.charAt(p - 1)) || buf.charAt(p - 1) == ':')) {
+            p--;
+        }
+        int wEnd = p;
+        while (p > 0 && !Character.isWhitespace(buf.charAt(p - 1))) {
+            p--;
+        }
+        if (wEnd <= p) return "";
+        String clean = stripOuterPunctuation(buf.subSequence(p, wEnd).toString()).toLowerCase(Locale.ROOT);
+        return !matchContextKeywordCategory(clean).isEmpty() ? clean : "";
+    }
+
+    private static String extractTrailingEmailStemOnPeriod(CharSequence buf) {
+        int n = buf.length();
+        if (n < 2 || buf.charAt(n - 1) != '.') return "";
+        int start = n - 1;
+        while (start > 0 && !Character.isWhitespace(buf.charAt(start - 1))) {
+            char prev = buf.charAt(start - 1);
+            if (prev == ':' || prev == ',' || prev == ';' || prev == '(' || prev == '<') break;
+            start--;
+        }
+        int tokLen = (n - 1) - start;
+        if (tokLen <= 0 || tokLen > 64) return "";
+        for (int i = start; i < n - 1; i++) {
+            char c = buf.charAt(i);
+            boolean ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+                    || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '%' || c == '+' || c == '-';
+            if (!ok) return "";
+        }
+        return buf.subSequence(start, n).toString();
     }
 
     private static boolean looksLikeIncompleteEmailOrDomain(CharSequence buf) {
@@ -6608,14 +7596,36 @@ public final class GBramsSmartEngine {
         while (start > 0 && !Character.isWhitespace(buf.charAt(start - 1))) {
             start--;
         }
+        int tokLen = (n - 1) - start;
+        if (tokLen <= 0 || tokLen > 96) return false;
+        boolean hasDigit = false;
+        boolean hasLetter = false;
+        boolean allPhoneChars = true;
+        int digitsSinceSep = 0;
         for (int i = start; i < n - 1; i++) {
-            if (buf.charAt(i) == '@') return true;
+            char c = buf.charAt(i);
+            if (c == '@') return true;
+            if (c >= '0' && c <= '9') {
+                hasDigit = true;
+                digitsSinceSep++;
+            } else if (c == '.' || c == '-') {
+                digitsSinceSep = 0;
+            } else if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) {
+                hasLetter = true;
+            }
+            if (!((c >= '0' && c <= '9') || c == '.' || c == '-' || (c == '+' && i == start))) {
+                allPhoneChars = false;
+            }
         }
-        return false;
+        // Keep dotted phone numbers ("090.123.4567") intact without blocking full numbers ("89988889993.") or ASCII prose ("ngay.")
+        return allPhoneChars && hasDigit && !hasLetter && digitsSinceSep >= 1 && digitsSinceSep <= 4;
     }
 
     private static void boostWordIntoHistoryLocked(int lang, String rawWord) {
         if (rawWord == null || rawWord.isEmpty()) return;
+        if (rawWord.indexOf('@') >= 0 && !isStrictValidEmailPure(rawWord)) {
+            return;
+        }
         long histPtr = (lang == LANG_VI) ? sViHistoryPtr : sEnHistoryPtr;
         long histSess = (lang == LANG_VI) ? sViHistSessionPtr : sEnHistSessionPtr;
         long mainPtr = (lang == LANG_VI) ? sViMainPtr : sEnMainPtr;
@@ -6652,15 +7662,7 @@ public final class GBramsSmartEngine {
             String tok = stripOuterPunctuation(rawParts[i]);
             if (tok.isEmpty()) continue;
 
-            if (EMAIL_PATTERN.matcher(tok).matches()) {
-                int[] emailCps = stringToCodePoints(tok.toLowerCase(Locale.ROOT));
-                if (emailCps.length <= MAX_WORD_LEN) {
-                    sBackend.addUnigram(histPtr, emailCps, UNIGRAM_BOOST_REVERT_OR_EMAIL, nowSec);
-                    int[][] emailSeq = new int[][]{stringToCodePoints("\u0010"), emailCps};
-                    sBackend.addNgrams(histPtr, histSess, mainPtrs, emailSeq, 2, nowSec);
-                    sBackend.addNgrams(histPtr, histSess, mainPtrs, emailSeq, 2, nowSec);
-                    sHistoryDirty = true;
-                }
+            if (classifyPersonalIdentityPure(rawParts[i], "") != null || rawParts[i].indexOf('@') >= 0) {
                 continue;
             }
 
@@ -6975,6 +7977,9 @@ public final class GBramsSmartEngine {
             sNonAccentSentenceCount = 0;
             sSentenceBuf.setLength(0);
             sRealtimeCoveredLen = 0;
+            sIdentityScannedLen = 0;
+            sLastFlushedEmailStem = "";
+            sCarryIdentityContextWord = "";
             sClauseTokens.clear();
             sOovSightings.clear();
             sPendingRevert = null;
@@ -7040,6 +8045,9 @@ public final class GBramsSmartEngine {
             sTelexEscapeLockPos = -1;
             sSentenceBuf.setLength(0);
             sRealtimeCoveredLen = 0;
+            sIdentityScannedLen = 0;
+            sLastFlushedEmailStem = "";
+            sCarryIdentityContextWord = "";
             sClauseTokens.clear();
             sOovSightings.clear();
             sPendingRevert = null;

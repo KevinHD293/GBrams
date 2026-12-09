@@ -1371,6 +1371,12 @@ public final class LiquidBridge {
 
     public static boolean canRunOverlayLightingForEngine(
             boolean isLiquid, boolean isGboardStock, boolean liquidGlassOn) {
+        return canRunOverlayLightingForEngine(isLiquid, isGboardStock, false, liquidGlassOn);
+    }
+
+    public static boolean canRunOverlayLightingForEngine(
+            boolean isLiquid, boolean isGboardStock, boolean isMine, boolean liquidGlassOn) {
+        if (isMine) return false;
         if (isGboardStock) return true;
         return isLiquid && liquidGlassOn;
     }
@@ -1383,7 +1389,8 @@ public final class LiquidBridge {
         if (ctx == null) return;
         boolean isGboard = com.bramsgboard.mod.BramsThemes.isGboardEngine(ctx);
         boolean isLiquid = !isGboard && com.bramsgboard.mod.BramsThemes.isLiquidEngine(ctx);
-        if (!canRunOverlayLightingForEngine(isLiquid, isGboard, Prefs.b(ctx, Prefs.GLASS_ON))) return;
+        boolean isMine = !isGboard && !isLiquid && com.bramsgboard.mod.BramsThemes.isMineEngine(ctx);
+        if (!canRunOverlayLightingForEngine(isLiquid, isGboard, isMine, Prefs.b(ctx, Prefs.GLASS_ON))) return;
 
         long now = SystemClock.uptimeMillis();
         String rgbMode = com.bramsgboard.mod.BramsEffects.getRgbMode(ctx);
@@ -1406,7 +1413,7 @@ public final class LiquidBridge {
 
         ensureRenderScratch();
         float dp = ctx.getResources().getDisplayMetrics().density;
-        boolean dark = isGboard ? com.bramsgboard.mod.BramsThemes.isActiveBramsDark(ctx) : isDark(ctx);
+        boolean dark = (isGboard || isMine) ? com.bramsgboard.mod.BramsThemes.isActiveBramsDark(ctx) : isDark(ctx);
         int rgbColor = com.bramsgboard.mod.BramsEffects.getRgbColor(ctx);
         int rgbSpeed = com.bramsgboard.mod.BramsEffects.getRgbSpeed(ctx);
         int reflPct = com.bramsgboard.mod.BramsEffects.getReflectionIntensity(ctx);

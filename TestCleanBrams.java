@@ -181,8 +181,8 @@ public final class TestCleanBrams {
                 + "and all v1.0.1 crash-fix & battery-saving invariants verified!");
 
         // 8. Verify v1.0.2 Apple HIG Design System, Unified 4-Tab Architecture & Zero-Overlap State Sync!
-        if (!"1.3.2".equals(AppleHigUi.GBRAMS_VERSION)) {
-            throw new AssertionError("Expected GBRAMS_VERSION 1.3.2, got " + AppleHigUi.GBRAMS_VERSION);
+        if (!"1.3.3".equals(AppleHigUi.GBRAMS_VERSION)) {
+            throw new AssertionError("Expected GBRAMS_VERSION 1.3.3, got " + AppleHigUi.GBRAMS_VERSION);
         }
         AppleHigUi.HigPalette lightHig = AppleHigUi.HigPalette.forColors(false, 1.0f);
         AppleHigUi.HigPalette darkHig = AppleHigUi.HigPalette.forColors(true, 1.0f);
@@ -296,11 +296,12 @@ public final class TestCleanBrams {
         if (!c11.isFile() || c11.length() < 280_000) {
             throw new AssertionError("Missing verbatim LiquidGboard 18.6.3 classes11.dex: " + c11);
         }
-        if (BramsThemes.ENGINE_IDS.length != 3
+        if (BramsThemes.ENGINE_IDS.length != 4
                 || !"brams".equals(BramsThemes.ENGINE_IDS[0])
                 || !"liquid".equals(BramsThemes.ENGINE_IDS[1])
-                || !"gboard".equals(BramsThemes.ENGINE_IDS[2])) {
-            throw new AssertionError("Expected 3 appearance engines: brams, liquid, and gboard!");
+                || !"gboard".equals(BramsThemes.ENGINE_IDS[2])
+                || !"mine".equals(BramsThemes.ENGINE_IDS[3])) {
+            throw new AssertionError("Expected 4 appearance engines: brams, liquid, gboard, and mine!");
         }
         if (!"brams".equals(BramsThemes.normalizeEngineId(null))
                 || !"liquid".equals(BramsThemes.normalizeEngineId("liquid"))
@@ -759,8 +760,8 @@ public final class TestCleanBrams {
         System.out.println("PASS TestCleanBrams v1.0.4: Brams Bare-Switch Entrance Animation, Android 13-16 SubPage Back Navigation, Vietnamese Function Search, and Verbatim Brams Spacebar Swipe & 2D Hold-Trackpad verified!");
 
         // 20. Verify v1.0.5+ Release — Version 1.0.9, Liquid Anti-Flicker Guards & Large-Font Update Popup Layout:
-        if (!"1.3.2".equals(AppleHigUi.GBRAMS_VERSION)) {
-            throw new AssertionError("Expected AppleHigUi.GBRAMS_VERSION == '1.3.2', got '" + AppleHigUi.GBRAMS_VERSION + "'");
+        if (!"1.3.3".equals(AppleHigUi.GBRAMS_VERSION)) {
+            throw new AssertionError("Expected AppleHigUi.GBRAMS_VERSION == '1.3.3', got '" + AppleHigUi.GBRAMS_VERSION + "'");
         }
 
         // 20a. Liquid anti-flicker guards:
@@ -4176,13 +4177,15 @@ public final class TestCleanBrams {
         }
 
         // 48b. Item 2 — Stock Gboard Theme ("gboard") alongside "brams" & "liquid", System/Light/Dark, No RGB:
-        if (BramsThemes.ENGINE_IDS.length != 3
+        if (BramsThemes.ENGINE_IDS.length != 4
                 || !"brams".equals(BramsThemes.ENGINE_IDS[0])
                 || !"liquid".equals(BramsThemes.ENGINE_IDS[1])
                 || !"gboard".equals(BramsThemes.ENGINE_IDS[2])
-                || BramsThemes.ENGINE_LABELS.length != 3
-                || !"Gboard".equals(BramsThemes.ENGINE_LABELS[2])) {
-            throw new AssertionError("BramsThemes must expose 3 engines: Brams, Liquid, Gboard!");
+                || !"mine".equals(BramsThemes.ENGINE_IDS[3])
+                || BramsThemes.ENGINE_LABELS.length != 4
+                || !"Gboard".equals(BramsThemes.ENGINE_LABELS[2])
+                || !"Của tôi".equals(BramsThemes.ENGINE_LABELS[3])) {
+            throw new AssertionError("BramsThemes must expose 4 engines: Brams, Liquid, Gboard, Của tôi!");
         }
         if (!"gboard".equals(BramsThemes.normalizeEngineId("gboard"))
                 || !"gboard".equals(BramsThemes.normalizeEngineId("GBOARD"))
@@ -6094,6 +6097,696 @@ public final class TestCleanBrams {
             }
         }
 
-        System.out.println("PASS TestCleanBrams v1.3.2: All 57 verification suites passed 100%!");
+        // 58a. v1.3.3 Clipboard Retention (Disable 1-Hour Expiry, Infinite/24h/3d/7d Modes, Snippet Classifier & Pinned Backup):
+        {
+            if (GBramsToolsUi.parseClipboardTtlModePure("-1", 60) != GBramsToolsUi.CLIP_RETENTION_INFINITE
+                    || GBramsToolsUi.parseClipboardTtlModePure(null, 60) != GBramsToolsUi.CLIP_RETENTION_INFINITE
+                    || GBramsToolsUi.parseClipboardTtlModePure("3600000", 60) != GBramsToolsUi.CLIP_RETENTION_1H
+                    || GBramsToolsUi.parseClipboardTtlModePure("86400000", 60) != GBramsToolsUi.CLIP_RETENTION_24H
+                    || GBramsToolsUi.parseClipboardTtlModePure("259200000", 60) != GBramsToolsUi.CLIP_RETENTION_3D
+                    || GBramsToolsUi.parseClipboardTtlModePure("604800000", 60) != GBramsToolsUi.CLIP_RETENTION_7D
+                    || GBramsToolsUi.parseClipboardTtlModePure("custom", 1440) != GBramsToolsUi.CLIP_RETENTION_24H) {
+                throw new AssertionError("parseClipboardTtlModePure failed mapping!");
+            }
+            if (!"-1".equals(GBramsToolsUi.ttlPrefStringForModePure(GBramsToolsUi.CLIP_RETENTION_INFINITE))
+                    || !"3600000".equals(GBramsToolsUi.ttlPrefStringForModePure(GBramsToolsUi.CLIP_RETENTION_1H))
+                    || !"86400000".equals(GBramsToolsUi.ttlPrefStringForModePure(GBramsToolsUi.CLIP_RETENTION_24H))
+                    || !"259200000".equals(GBramsToolsUi.ttlPrefStringForModePure(GBramsToolsUi.CLIP_RETENTION_3D))
+                    || !"604800000".equals(GBramsToolsUi.ttlPrefStringForModePure(GBramsToolsUi.CLIP_RETENTION_7D))) {
+                throw new AssertionError("ttlPrefStringForModePure failed!");
+            }
+            long sampleNow = 1_796_780_000_000L;
+            long infWin = GBramsToolsUi.computeEffectiveStockClipWindowMsPure(-1L, sampleNow);
+            if (infWin != sampleNow || (sampleNow - infWin) != 0L) {
+                throw new AssertionError("Infinite clipboard window must equal nowEpochMs (cutoff=0L, zero overflow): got " + infWin);
+            }
+            if (GBramsToolsUi.computeEffectiveStockClipWindowMsPure(86_400_000L, sampleNow) != 86_400_000L) {
+                throw new AssertionError("24h clipboard window must equal 86400000ms!");
+            }
+            if (!"email".equals(GBramsToolsUi.classifyClipboardSnippetKindPure("hung.nguyen@company.com.vn", 0))
+                    || !"phone".equals(GBramsToolsUi.classifyClipboardSnippetKindPure("+84 901 234 567", 0))
+                    || !"url".equals(GBramsToolsUi.classifyClipboardSnippetKindPure("https://github.com/hungnq131193-ux/GBrams", 0))
+                    || !"text".equals(GBramsToolsUi.classifyClipboardSnippetKindPure("Số 1 Đại Cồ Việt, Hai Bà Trưng, Hà Nội", 0))) {
+                throw new AssertionError("classifyClipboardSnippetKindPure failed!");
+            }
+            java.util.List<GBramsToolsUi.ClipboardEntryItem> samplePinned = new java.util.ArrayList<GBramsToolsUi.ClipboardEntryItem>();
+            samplePinned.add(new GBramsToolsUi.ClipboardEntryItem(101L, "STK MBBank: 89988889993", true, 0, 1796000000000L, null));
+            samplePinned.add(new GBramsToolsUi.ClipboardEntryItem(102L, "dev@gbrams.io", true, 2, 1796000005000L, null));
+            String pinnedJson = GBramsToolsUi.encodePinnedClipsBackupJson(samplePinned);
+            java.util.List<GBramsToolsUi.ClipboardEntryItem> decodedPinned = GBramsToolsUi.decodePinnedClipsBackupJson(pinnedJson);
+            if (decodedPinned.size() != 2
+                    || !"STK MBBank: 89988889993".equals(decodedPinned.get(0).text)
+                    || !decodedPinned.get(0).pinned
+                    || !"dev@gbrams.io".equals(decodedPinned.get(1).text)) {
+                throw new AssertionError("Pinned clips JSON round-trip failed: " + pinnedJson);
+            }
+            if (!new java.io.File("smali_patches/c2/fqr.smali").isFile()
+                    || !new java.io.File("smali_patches/c5/dev/jason/gboardpatches/extension/clipboard/GboardClipboardClearAllButton.smali").isFile()) {
+                throw new AssertionError("Missing clipboard smali patches fqr.smali / GboardClipboardClearAllButton.smali!");
+            }
+            if (!java.util.Arrays.equals(GBramsToolsUi.CLIP_MAX_COUNT_VALUES, new int[]{10, 20, 30, 50})
+                    || !java.util.Arrays.equals(GBramsToolsUi.CLIP_MAX_COUNT_LABELS_VI, new String[]{"10", "20", "30", "50"})
+                    || GBramsToolsUi.getClipboardMaxCountValue(null) != 10
+                    || GBramsToolsUi.resolveClipboardMaxCountIndexPure("10", 10) != 0
+                    || GBramsToolsUi.resolveClipboardMaxCountIndexPure("custom", 20) != 1
+                    || GBramsToolsUi.resolveClipboardMaxCountIndexPure("custom", 30) != 2
+                    || GBramsToolsUi.resolveClipboardMaxCountIndexPure("custom", 50) != 3
+                    || GBramsToolsUi.resolveClipboardMaxCountIndexPure("100", 100) != 3) {
+                throw new AssertionError("Clipboard recent cap must default to 10 with {10, 20, 30, 50} options and zero unlimited!");
+            }
+            if (AppleHigUi.resolveSliderThumbTintPure(false, AppleHigUi.IOS_BLUE) != AppleHigUi.IOS_BLUE
+                    || AppleHigUi.resolveSliderThumbTintPure(true, AppleHigUi.IOS_BLUE) != 0xFFFFFFFF) {
+                throw new AssertionError("AppleHigUi.resolveSliderThumbTintPure must use visible accent blue in Light Mode!");
+            }
+        }
+
+        // 58b. v1.3.3 Email & Personal Identity Recognition (Zero False Positives, Full Keystroke Typing, Prefix/Context Auto-Complete):
+        {
+            if (!"email".equals(GBramsSmartEngine.classifyPersonalIdentityPure("hung.nguyen@company.com.vn", ""))
+                    || !"email".equals(GBramsSmartEngine.classifyPersonalIdentityPure("christopher.alexander.nguyen@enterprise-corp.com.vn", ""))
+                    || GBramsSmartEngine.classifyPersonalIdentityPure("icon@2x.png", "") != null
+                    || GBramsSmartEngine.classifyPersonalIdentityPure("banner@3x.webp", "") != null
+                    || GBramsSmartEngine.classifyPersonalIdentityPure("pkg@1.2.js", "") != null
+                    || GBramsSmartEngine.classifyPersonalIdentityPure(".abc@gmail.com", "") != null
+                    || GBramsSmartEngine.classifyPersonalIdentityPure("abc.@gmail.com", "") != null
+                    || GBramsSmartEngine.classifyPersonalIdentityPure("a..b@gmail.com", "") != null
+                    || GBramsSmartEngine.classifyPersonalIdentityPure("price@100k", "") != null) {
+                throw new AssertionError("Email strict validation / false-positive rejection failed!");
+            }
+            if (!"phone".equals(GBramsSmartEngine.classifyPersonalIdentityPure("0901234567", ""))
+                    || !"phone".equals(GBramsSmartEngine.classifyPersonalIdentityPure("+84912345678", ""))
+                    || !"phone".equals(GBramsSmartEngine.classifyPersonalIdentityPure("02438692222", ""))
+                    || !"cccd".equals(GBramsSmartEngine.classifyPersonalIdentityPure("001093012345", ""))
+                    || !"tax".equals(GBramsSmartEngine.classifyPersonalIdentityPure("0101234567-001", ""))
+                    || !"tax".equals(GBramsSmartEngine.classifyPersonalIdentityPure("0101234567", "mst"))
+                    || !"cmnd".equals(GBramsSmartEngine.classifyPersonalIdentityPure("012345678", "cmnd"))
+                    || !"passport".equals(GBramsSmartEngine.classifyPersonalIdentityPure("C1234567", "passport"))
+                    || !"bank".equals(GBramsSmartEngine.classifyPersonalIdentityPure("89988889993", "stk"))
+                    || GBramsSmartEngine.classifyPersonalIdentityPure("202612090843", "") != null
+                    || GBramsSmartEngine.classifyPersonalIdentityPure("998877665544", "") != null
+                    || GBramsSmartEngine.classifyPersonalIdentityPure("1500000", "") != null
+                    || GBramsSmartEngine.classifyPersonalIdentityPure("482910", "") != null) {
+                throw new AssertionError("Personal ID (Phone/CCCD/CMND/Tax/Passport/Bank) classifier failed!");
+            }
+            if (!GBramsSmartEngine.isInsideEmailOrUrlTokenBeforeCursor("hung.nguyen@")
+                    || !GBramsSmartEngine.isInsideEmailOrUrlTokenBeforeCursor("send to user@yah")
+                    || GBramsSmartEngine.isInsideEmailOrUrlTokenBeforeCursor("user@yahoo.com ")) {
+                throw new AssertionError("isInsideEmailOrUrlTokenBeforeCursor failed!");
+            }
+
+            // Simulate real keystroke-by-keystroke typing of "10 " + "hung.nguyen@yahoo.com " in LANG_VI Telex:
+            GBramsSmartEngine.clearLearnedIdentitiesForTest();
+            try {
+                // Verify Telex is suppressed after '@' so "yahoo" stays "yahoo" (not "yahô") and "work" stays "work" (not "ươrk"):
+                for (char c : "yahoo".toCharArray()) {
+                    GBramsSmartEngine.processComposingKey(GBramsSmartEngine.LANG_VI, c, 0, 0, "hung.nguyen@");
+                }
+                if (!"yahoo".equals(GBramsSmartEngine.getCurrentComposedText())) {
+                    throw new AssertionError("Telex corrupted email domain after '@': got '" + GBramsSmartEngine.getCurrentComposedText() + "'");
+                }
+                GBramsSmartEngine.resetComposingState();
+
+                GBramsSmartEngine.feedCommittedTextForLearning(GBramsSmartEngine.LANG_VI, "10", true);
+                GBramsSmartEngine.feedCommittedTextForLearning(GBramsSmartEngine.LANG_VI, " ", true);
+                for (char c : "hung".toCharArray()) {
+                    GBramsSmartEngine.processComposingKey(GBramsSmartEngine.LANG_VI, c, 0, 0, "10 ");
+                }
+                GBramsSmartEngine.commitActiveComposingOnSeparator(".", true, "10 ", true);
+                for (char c : "nguyen".toCharArray()) {
+                    GBramsSmartEngine.processComposingKey(GBramsSmartEngine.LANG_VI, c, 0, 0, "10 hung.");
+                }
+                GBramsSmartEngine.commitActiveComposingOnSeparator("", true, "10 hung.", true);
+                GBramsSmartEngine.feedCommittedTextForLearning(GBramsSmartEngine.LANG_VI, "@", true);
+                for (char c : "yahoo".toCharArray()) {
+                    GBramsSmartEngine.processComposingKey(GBramsSmartEngine.LANG_VI, c, 0, 0, "10 hung.nguyen@");
+                }
+                GBramsSmartEngine.commitActiveComposingOnSeparator(".", true, "10 hung.nguyen@", true);
+                for (char c : "com".toCharArray()) {
+                    GBramsSmartEngine.processComposingKey(GBramsSmartEngine.LANG_VI, c, 0, 0, "10 hung.nguyen@yahoo.");
+                }
+                GBramsSmartEngine.commitActiveComposingOnSeparator(" ", true, "10 hung.nguyen@yahoo.", true);
+
+                GBramsSmartEngine.feedCommittedTextForLearning(
+                        GBramsSmartEngine.LANG_VI,
+                        "SĐT: 090.123.4567, CCCD: 001093012345, STK: 89988889993.",
+                        true);
+
+                java.util.List<GBramsSmartEngine.LearnedDetailItem> idItems =
+                        GBramsSmartEngine.queryLearnedHabitDetails(null, GBramsSmartEngine.HABIT_CAT_EMAILS);
+                boolean sawEmail = false, sawFakeGlued = false, sawPhone = false, sawCccd = false, sawBank = false;
+                for (GBramsSmartEngine.LearnedDetailItem it : idItems) {
+                    if ("hung.nguyen@yahoo.com".equals(it.primaryText) && it.secondaryMeta.contains("Email")) sawEmail = true;
+                    if (it.primaryText.contains("10hung")) sawFakeGlued = true;
+                    if ("0901234567".equals(it.primaryText) && it.secondaryMeta.contains("Số điện thoại")) sawPhone = true;
+                    if ("001093012345".equals(it.primaryText) && it.secondaryMeta.contains("CCCD")) sawCccd = true;
+                    if ("89988889993".equals(it.primaryText) && it.secondaryMeta.contains("Số tài khoản")) sawBank = true;
+                }
+                if (!sawEmail || sawFakeGlued || !sawPhone || !sawCccd || !sawBank) {
+                    throw new AssertionError("Personal identity learning failed: email=" + sawEmail
+                            + " fakeGlued=" + sawFakeGlued + " phone=" + sawPhone
+                            + " cccd=" + sawCccd + " bank=" + sawBank + " items=" + idItems.size());
+                }
+
+                // Mid-email prefix auto-complete ("hung.nguyen@" + composed "y" -> "hung.nguyen@yahoo.com" with replaceBefore=12)
+                java.util.List<GBramsSmartEngine.CandidateItem> midEmailCands =
+                        GBramsSmartEngine.queryCandidates(GBramsSmartEngine.LANG_VI, "y", "y", "hung.nguyen@", 6);
+                boolean foundMidEmail = false;
+                for (GBramsSmartEngine.CandidateItem ci : midEmailCands) {
+                    if ("hung.nguyen@yahoo.com".equals(ci.commitText) && ci.replaceBeforeChars == 12) {
+                        foundMidEmail = true;
+                    }
+                }
+                if (!foundMidEmail) {
+                    throw new AssertionError("Mid-email prefix auto-complete failed for 'hung.nguyen@' + 'y'!");
+                }
+
+                // Context trigger ("sđt " + empty comp -> suggests "0901234567")
+                java.util.List<GBramsSmartEngine.CandidateItem> phoneCtxCands =
+                        GBramsSmartEngine.queryCandidates(GBramsSmartEngine.LANG_VI, "", "", "sđt ", 6);
+                boolean foundCtxPhone = false;
+                for (GBramsSmartEngine.CandidateItem ci : phoneCtxCands) {
+                    if ("0901234567".equals(ci.commitText)) foundCtxPhone = true;
+                }
+                if (!foundCtxPhone) {
+                    throw new AssertionError("Context-keyword phone suggestion failed after 'sđt '!");
+                }
+
+                // Dedicated Email/Phone field identity-only candidate lookup (when resolveSmartLang < 0):
+                java.util.List<GBramsSmartEngine.CandidateItem> emailFieldCands =
+                        GBramsSmartEngine.queryIdentityOnlyCandidates("hung.ng", 6);
+                boolean foundEmailField = false;
+                for (GBramsSmartEngine.CandidateItem ci : emailFieldCands) {
+                    if ("hung.nguyen@yahoo.com".equals(ci.commitText) && ci.replaceBeforeChars == 7) {
+                        foundEmailField = true;
+                    }
+                }
+                if (!foundEmailField) {
+                    throw new AssertionError("Dedicated Email field queryIdentityOnlyCandidates failed for 'hung.ng'!");
+                }
+            } finally {
+                GBramsSmartEngine.clearLearnedIdentitiesForTest();
+            }
+        }
+
+        // 58c. v1.3.3 Bug #4 (Auto-Correct OFF with Suggestion Strip ON Never Auto-Changes Text)
+        //      & Bug #5 (Text Shortcuts 1-2 Char & Digit+Letter: "0h", "00h", "Oh", "s1", "k", "0", "o1", "@gm"):
+        {
+            // --- Part A: Bug #4 (Auto-Correct OFF + Suggestions ON) ---
+            int savedAcMode = GBramsSmartEngine.getAutoCorrectMode(null);
+            try {
+                GBramsSmartEngine.setAutoCorrectMode(null, GBramsSmartEngine.MODE_OFF);
+                GBramsSmartEngine.resetComposingState();
+
+                // 1) Delight5 native auto-correction must be blocked whenever smartLang >= 0 OR autoCorrectMode == MODE_OFF:
+                if (!GBramsSmartEngine.isNativeAutoCorrectionBlockedPure(GBramsSmartEngine.LANG_VI, GBramsSmartEngine.MODE_AGGRESSIVE)
+                        || !GBramsSmartEngine.isNativeAutoCorrectionBlockedPure(GBramsSmartEngine.LANG_EN, GBramsSmartEngine.MODE_MODEST)
+                        || !GBramsSmartEngine.isNativeAutoCorrectionBlockedPure(-1, GBramsSmartEngine.MODE_OFF)
+                        || GBramsSmartEngine.isNativeAutoCorrectionBlockedPure(-1, GBramsSmartEngine.MODE_MODEST)) {
+                    throw new AssertionError("isNativeAutoCorrectionBlockedPure failed!");
+                }
+
+                // 2) Candidate bar must NEVER set non-literal defaultCand / auto-commit highlight when Auto-Correct is MODE_OFF:
+                if (GBramsSmartEngine.shouldHighlightDefaultCandidatePure(
+                        GBramsSmartEngine.MODE_OFF, false, 0, "xin chào", "xinchao")
+                        || GBramsSmartEngine.shouldHighlightDefaultCandidatePure(
+                                GBramsSmartEngine.MODE_OFF, false, 4, "cảm ơn", "on")
+                        || GBramsSmartEngine.shouldHighlightDefaultCandidatePure(
+                                GBramsSmartEngine.MODE_OFF, false, 0, "quan trọng", "Qtrọng")) {
+                    throw new AssertionError("shouldHighlightDefaultCandidatePure allowed non-literal highlight while MODE_OFF!");
+                }
+
+                // 3) Simulate typing "cam " + "on" and "xinchao" with suggestions queried on every keystroke while MODE_OFF:
+                for (char c : "xinchao".toCharArray()) {
+                    GBramsSmartEngine.processComposingKey(GBramsSmartEngine.LANG_VI, c, 0, 0, "");
+                    java.util.List<GBramsSmartEngine.CandidateItem> liveSug = GBramsSmartEngine.queryCandidates(
+                            GBramsSmartEngine.LANG_VI,
+                            GBramsSmartEngine.getCurrentComposedText(),
+                            GBramsSmartEngine.getCurrentRawText(),
+                            "",
+                            6);
+                    if (liveSug.isEmpty()) {
+                        throw new AssertionError("Suggestions should still appear on suggestion strip when MODE_OFF!");
+                    }
+                }
+                GBramsSmartEngine.CommitDecision decSplit =
+                        GBramsSmartEngine.commitActiveComposingOnSeparator(" ", false, "", false);
+                if (!"xinchao".equals(decSplit.committedWord) || decSplit.replaceBeforeChars != 0 || decSplit.wasAutoCorrected) {
+                    throw new AssertionError("MODE_OFF jumped 'xinchao' to '" + decSplit.committedWord + "'!");
+                }
+
+                for (char c : "on".toCharArray()) {
+                    GBramsSmartEngine.processComposingKey(GBramsSmartEngine.LANG_VI, c, 0, 0, "cam ");
+                    GBramsSmartEngine.queryCandidates(
+                            GBramsSmartEngine.LANG_VI,
+                            GBramsSmartEngine.getCurrentComposedText(),
+                            GBramsSmartEngine.getCurrentRawText(),
+                            "cam ",
+                            6);
+                }
+                GBramsSmartEngine.CommitDecision decCompound =
+                        GBramsSmartEngine.commitActiveComposingOnSeparator(" ", false, "cam ", false);
+                if (!"on".equals(decCompound.committedWord) || decCompound.replaceBeforeChars != 0 || decCompound.wasAutoCorrected) {
+                    throw new AssertionError("MODE_OFF auto-upgraded 'cam on' to '" + decCompound.committedWord
+                            + "' (replaceBefore=" + decCompound.replaceBeforeChars + ")!");
+                }
+
+                // 4) BramsLatinBridge must NEVER call ime.C(true, ...) which causes Delight5 to re-open committed text as composing:
+                String bridgeSrc;
+                String latinSmali;
+                try {
+                    bridgeSrc = new String(java.nio.file.Files.readAllBytes(
+                            java.nio.file.Paths.get("src_root/BramsLatinBridge.java")), java.nio.charset.StandardCharsets.UTF_8);
+                    latinSmali = new String(java.nio.file.Files.readAllBytes(
+                            java.nio.file.Paths.get("smali_patches/c1/com/google/android/apps/inputmethod/libs/latin5/LatinIme.smali")),
+                            java.nio.charset.StandardCharsets.UTF_8);
+                } catch (java.io.IOException ioe) {
+                    throw new RuntimeException(ioe);
+                }
+                if (bridgeSrc.contains("ime.C(true,")) {
+                    throw new AssertionError("BramsLatinBridge still contains ime.C(true, ...) Delight5 composing-reconstruct bug!");
+                }
+                if (!latinSmali.contains("LBramsLatinBridge;->isNativeAutoCorrectionBlocked(")) {
+                    throw new AssertionError("LatinIme.smali missing isNativeAutoCorrectionBlocked hook in y(EditorInfo, ypu)!");
+                }
+            } finally {
+                GBramsSmartEngine.setAutoCorrectMode(null, savedAcMode);
+                GBramsSmartEngine.resetComposingState();
+            }
+
+            // --- Part B: Bug #5 (Text Shortcuts 1-2 Char & Mixed Digit+Letter: "0h", "00h", "Oh", "s1", "k", "0", "o1", "@gm") ---
+            java.util.Map<String, String> scMap = new java.util.LinkedHashMap<String, String>();
+            scMap.put("0h", "0 giờ");
+            scMap.put("00h", "00 giờ đêm");
+            scMap.put("oh", "Không giờ");
+            scMap.put("s1", "Số 1 Đại Cồ Việt");
+            scMap.put("k", "không");
+            scMap.put("0", "số không");
+            scMap.put("o1", "Ô số 1");
+            scMap.put("@gm", "hung.nguyen@gmail.com");
+
+            try {
+                // Mode 0 (Suggest Only — default):
+                GBramsSmartEngine.setTextShortcutsForTest(true, 0, scMap);
+                GBramsSmartEngine.resetComposingState();
+
+                // "00" committed + 'h' composing -> suggests "00 giờ đêm" with replaceBeforeChars=2!
+                GBramsSmartEngine.processComposingKey(GBramsSmartEngine.LANG_VI, 'h', 0, 0, "Lúc 00");
+                java.util.List<GBramsSmartEngine.CandidateItem> c00h = GBramsSmartEngine.queryCandidates(
+                        GBramsSmartEngine.LANG_VI,
+                        GBramsSmartEngine.getCurrentComposedText(),
+                        GBramsSmartEngine.getCurrentRawText(),
+                        "Lúc 00",
+                        6);
+                if (c00h.isEmpty() || !"00 giờ đêm".equals(c00h.get(0).commitText) || c00h.get(0).replaceBeforeChars != 2) {
+                    throw new AssertionError("Mode 0 shortcut '00h' suggestion failed: "
+                            + (c00h.isEmpty() ? "empty" : c00h.get(0).commitText + "/" + c00h.get(0).replaceBeforeChars));
+                }
+                // In Mode 0 (Suggest Only), pressing Space must NOT auto-expand without tapping:
+                GBramsSmartEngine.CommitDecision m0Space =
+                        GBramsSmartEngine.commitActiveComposingOnSeparator(" ", false, "Lúc 00", false);
+                if (!"h".equals(m0Space.committedWord) || m0Space.replaceBeforeChars != 0) {
+                    throw new AssertionError("Mode 0 (Suggest Only) unexpectedly auto-expanded on Space: " + m0Space.committedWord);
+                }
+
+                // Non-composing "s1" & "0" (comp == "") must also appear in Mode 0 suggestion bar!
+                java.util.List<GBramsSmartEngine.CandidateItem> cs1 =
+                        GBramsSmartEngine.queryCandidates(GBramsSmartEngine.LANG_VI, "", "", "Tại s1", 6);
+                if (cs1.isEmpty() || !"Số 1 Đại Cồ Việt".equals(cs1.get(0).commitText) || cs1.get(0).replaceBeforeChars != 2) {
+                    throw new AssertionError("Mode 0 committed shortcut 's1' suggestion failed!");
+                }
+                java.util.List<GBramsSmartEngine.CandidateItem> c0 =
+                        GBramsSmartEngine.queryCandidates(GBramsSmartEngine.LANG_VI, "", "", "0", 6);
+                if (c0.isEmpty() || !"số không".equals(c0.get(0).commitText) || c0.get(0).replaceBeforeChars != 1) {
+                    throw new AssertionError("Mode 0 1-digit shortcut '0' suggestion failed!");
+                }
+
+                // "100" committed + 'k' composing ("100k") must NOT falsely match 1-char shortcut "k" -> "không"!
+                GBramsSmartEngine.processComposingKey(GBramsSmartEngine.LANG_VI, 'k', 0, 0, "Giá 100");
+                java.util.List<GBramsSmartEngine.CandidateItem> c100k = GBramsSmartEngine.queryCandidates(
+                        GBramsSmartEngine.LANG_VI,
+                        GBramsSmartEngine.getCurrentComposedText(),
+                        GBramsSmartEngine.getCurrentRawText(),
+                        "Giá 100",
+                        6);
+                if (!c100k.isEmpty() && "không".equals(c100k.get(0).commitText)) {
+                    throw new AssertionError("'100k' falsely matched 1-char shortcut 'k' -> 'không'!");
+                }
+                GBramsSmartEngine.resetComposingState();
+
+                // Mode 2 (Both Suggest + Auto-Expand on Space/Punctuation):
+                GBramsSmartEngine.setTextShortcutsForTest(true, 2, scMap);
+
+                // 1) "00h" ("00" committed + 'h' composing) + Space -> expands with replaceBeforeChars=2, and 1-Backspace reverts to "00h"!
+                GBramsSmartEngine.processComposingKey(GBramsSmartEngine.LANG_VI, 'h', 0, 0, "Lúc 00");
+                GBramsSmartEngine.CommitDecision exp00h =
+                        GBramsSmartEngine.commitActiveComposingOnSeparator(" ", false, "Lúc 00", false);
+                if (!"00 giờ đêm".equals(exp00h.committedWord) || exp00h.replaceBeforeChars != 2) {
+                    throw new AssertionError("Mode 2 '00h' expansion failed: word='" + exp00h.committedWord
+                            + "' replaceBefore=" + exp00h.replaceBeforeChars);
+                }
+                GBramsSmartEngine.RevertAction rev00h =
+                        GBramsSmartEngine.tryRevertOnBackspace("Lúc 00 giờ đêm ", false);
+                if (rev00h == null || !"00h".equals(rev00h.restoreText) || rev00h.deleteBeforeChars != "00 giờ đêm ".length()) {
+                    throw new AssertionError("1-Backspace revert on '00h' failed: "
+                            + (rev00h == null ? "null" : rev00h.restoreText + "/" + rev00h.deleteBeforeChars));
+                }
+
+                // 2) "(0h" ("(0" committed + 'h' composing) + Space -> expands "0h" with replaceBeforeChars=1 (keeping '(')!
+                GBramsSmartEngine.processComposingKey(GBramsSmartEngine.LANG_VI, 'h', 0, 0, "(0");
+                GBramsSmartEngine.CommitDecision exp0h =
+                        GBramsSmartEngine.commitActiveComposingOnSeparator(" ", false, "(0", false);
+                if (!"0 giờ".equals(exp0h.committedWord) || exp0h.replaceBeforeChars != 1) {
+                    throw new AssertionError("Mode 2 '(0h' expansion failed: word='" + exp0h.committedWord
+                            + "' replaceBefore=" + exp0h.replaceBeforeChars);
+                }
+
+                // 3) "Oh" (Auto-Cap 'O' + 'h') + Space -> expands to "Không giờ"!
+                GBramsSmartEngine.processComposingKey(GBramsSmartEngine.LANG_VI, 'O', 0, 0, "");
+                GBramsSmartEngine.processComposingKey(GBramsSmartEngine.LANG_VI, 'h', 0, 0, "");
+                GBramsSmartEngine.CommitDecision expOh =
+                        GBramsSmartEngine.commitActiveComposingOnSeparator(" ", false, "", false);
+                if (!"Không giờ".equals(expOh.committedWord) || expOh.replaceBeforeChars != 0) {
+                    throw new AssertionError("Mode 2 'Oh' expansion failed: word='" + expOh.committedWord + "'");
+                }
+
+                // 4) 1-char "k" alone expands to "không", while "100" + 'k' ("100k") stays literal "k"!
+                GBramsSmartEngine.processComposingKey(GBramsSmartEngine.LANG_VI, 'k', 0, 0, "");
+                GBramsSmartEngine.CommitDecision expK =
+                        GBramsSmartEngine.commitActiveComposingOnSeparator(" ", false, "", false);
+                if (!"không".equals(expK.committedWord)) {
+                    throw new AssertionError("Mode 2 1-char 'k' expansion failed!");
+                }
+                GBramsSmartEngine.processComposingKey(GBramsSmartEngine.LANG_VI, 'k', 0, 0, "100");
+                GBramsSmartEngine.CommitDecision exp100k =
+                        GBramsSmartEngine.commitActiveComposingOnSeparator(" ", false, "100", false);
+                if (!"k".equals(exp100k.committedWord) || exp100k.replaceBeforeChars != 0) {
+                    throw new AssertionError("Mode 2 '100k' corrupted into '" + exp100k.committedWord + "'!");
+                }
+
+                // 5) "@gm" ("@" committed + "gm" composing) + Space -> expands with replaceBeforeChars=1!
+                GBramsSmartEngine.processComposingKey(GBramsSmartEngine.LANG_VI, 'g', 0, 0, "Email @");
+                GBramsSmartEngine.processComposingKey(GBramsSmartEngine.LANG_VI, 'm', 0, 0, "Email @");
+                GBramsSmartEngine.CommitDecision expGm =
+                        GBramsSmartEngine.commitActiveComposingOnSeparator(" ", false, "Email @", false);
+                if (!"hung.nguyen@gmail.com".equals(expGm.committedWord) || expGm.replaceBeforeChars != 1) {
+                    throw new AssertionError("Mode 2 '@gm' expansion failed: word='" + expGm.committedWord
+                            + "' replaceBefore=" + expGm.replaceBeforeChars);
+                }
+
+                // 6) VNI mode "o1" (VietIme composes "ó" with raw "o1") -> expands "o1" -> "Ô số 1"!
+                int savedViMethod = GBramsSmartEngine.getViInputMethod(null);
+                try {
+                    GBramsSmartEngine.setViInputMethod(null, GBramsSmartEngine.METHOD_VNI);
+                    GBramsSmartEngine.processComposingKey(GBramsSmartEngine.LANG_VI, 'o', 0, 0, "");
+                    GBramsSmartEngine.processComposingKey(GBramsSmartEngine.LANG_VI, '1', 0, 0, "");
+                    GBramsSmartEngine.CommitDecision expVniO1 =
+                            GBramsSmartEngine.commitActiveComposingOnSeparator(" ", false, "", false);
+                    if (!"Ô số 1".equals(expVniO1.committedWord)) {
+                        throw new AssertionError("VNI 'o1' shortcut expansion failed: got '" + expVniO1.committedWord + "'");
+                    }
+                } finally {
+                    GBramsSmartEngine.setViInputMethod(null, savedViMethod);
+                }
+            } finally {
+                GBramsSmartEngine.setTextShortcutsForTest(false, 0, null);
+                GBramsSmartEngine.resetComposingState();
+            }
+        }
+
+        // 58d. v1.3.3 4th Appearance Engine "Của tôi" ("mine"): Photo Wallpaper, Anti-Obscure Character Contrast/Halo,
+        //      Flat ("Phím phẳng") vs 3D Raised ("Phím nổi"), Font Size, Blank Keys, System Font, RGB & Search Parity:
+        {
+            if (!"mine".equals(BramsThemes.normalizeEngineId("mine"))
+                    || !"mine".equals(BramsThemes.normalizeEngineId("MINE"))
+                    || BramsThemes.engineIndexForId("mine") != 3) {
+                throw new AssertionError("Mine engine ID normalization / index mapping failed!");
+            }
+            for (String eng : BramsThemes.ENGINE_IDS) {
+                int activeRenderers = (BramsThemes.shouldRunBramsRenderer(eng) ? 1 : 0)
+                        + (BramsThemes.shouldRunLiquidRenderer(eng) ? 1 : 0)
+                        + (BramsThemes.shouldRunGboardStockTheme(eng) ? 1 : 0)
+                        + (BramsThemes.shouldRunMineRenderer(eng) ? 1 : 0);
+                if (activeRenderers != 1) {
+                    throw new AssertionError("Expected exactly 1 active renderer for engine '" + eng + "', got " + activeRenderers);
+                }
+            }
+            if (!BramsThemes.shouldRunMineRenderer("mine")
+                    || BramsThemes.shouldRunBramsRenderer("mine")
+                    || BramsThemes.shouldRunLiquidRenderer("mine")
+                    || BramsThemes.shouldRunGboardStockTheme("mine")) {
+                throw new AssertionError("Mine engine renderer mutual exclusion failed!");
+            }
+            if (BramsThemes.gboardThemeResForEngine("mine", true) != 0x7f1408d9
+                    || BramsThemes.gboardThemeResForEngine("mine", false) != 0x7f1408da) {
+                throw new AssertionError("Mine engine must use Silk Material3 base theme resources for layout/icon fidelity!");
+            }
+            if (BramsThemes.isRgbAllowedForEngine("mine")
+                    || com.liquidglass.kb.LiquidBridge.canRunOverlayLightingForEngine(false, false, true, false)
+                    || !BramsThemes.isRgbAllowedForEngine("brams")
+                    || !BramsThemes.isRgbAllowedForEngine("liquid")
+                    || !BramsThemes.isRgbAllowedForEngine("gboard")) {
+                throw new AssertionError("Mine engine must completely disable RGB LED lighting while keeping Brams/Liquid/Gboard RGB intact!");
+            }
+
+            // Image downsampling & center-crop math
+            int sample = GBramsMineTheme.computeInSampleSizePure(4032, 3024, 1440);
+            if (sample < 2 || (sample & (sample - 1)) != 0) {
+                throw new AssertionError("computeInSampleSizePure failed power-of-two downsample: " + sample);
+            }
+            int[] crop = GBramsMineTheme.computeCenterCropRectPure(1200, 1800, 1080, 720);
+            if (crop == null || crop.length != 4 || crop[0] < 0 || crop[1] <= 0 || crop[2] != 1200 || crop[3] >= 1800) {
+                throw new AssertionError("computeCenterCropRectPure failed portrait-to-landscape center crop!");
+            }
+            float cropAspect = (float) (crop[2] - crop[0]) / Math.max(1f, (float) (crop[3] - crop[1]));
+            if (Math.abs(cropAspect - (1080f / 720f)) > 0.02f) {
+                throw new AssertionError("computeCenterCropRectPure aspect ratio mismatch: " + cropAspect);
+            }
+
+            // Auto tone selection from photo luminance + dim scrim
+            if (GBramsMineTheme.resolveEffectiveDarkTonePure("auto", 0.84f, 10, false)
+                    || !GBramsMineTheme.resolveEffectiveDarkTonePure("auto", 0.08f, 20, false)
+                    || !GBramsMineTheme.resolveEffectiveDarkTonePure("auto", 0.80f, 70, false)
+                    || !GBramsMineTheme.resolveEffectiveDarkTonePure("dark", 0.90f, 0, false)
+                    || GBramsMineTheme.resolveEffectiveDarkTonePure("light", 0.05f, 0, true)) {
+                throw new AssertionError("resolveEffectiveDarkTonePure failed auto/dark/light luminance rules!");
+            }
+
+            // Anti-obscure character legibility across bright white, busy mid-gray, and dark photos at 0%, 45%, 100% key alpha
+            int[] photoSamples = {0xFFF6F7FA, 0xFF82868E, 0xFF10131A};
+            int[] alphaSamples = {0, 45, 100};
+            String[] keyStyles = {GBramsMineTheme.KEY_STYLE_RAISED, GBramsMineTheme.KEY_STYLE_FLAT};
+            for (int photoRgb : photoSamples) {
+                float lum = BramsThemes.relativeLuminance(photoRgb);
+                for (int keyAlphaPct : alphaSamples) {
+                    for (String ks : keyStyles) {
+                        GBramsMineTheme.ResolvedMineStyle st = GBramsMineTheme.resolveMineStylePure(
+                                "auto", lum, photoRgb, 28, keyAlphaPct, ks, true, 10, true, 0, false);
+                        if (GBramsMineTheme.KEY_STYLE_RAISED.equals(ks)) {
+                            if (st.skirtDepthDp <= 0f || st.topHighlightAlpha <= 0) {
+                                throw new AssertionError("Phím nổi ('raised') must have 3D skirt depth & top bevel highlight!");
+                            }
+                        } else {
+                            if (st.skirtDepthDp != 0f) {
+                                throw new AssertionError("Phím phẳng ('flat') must have zero 3D skirt depth!");
+                            }
+                        }
+                        if (keyAlphaPct >= 45) {
+                            float cr = BramsThemes.contrastRatio(st.primaryTextColor, st.compositedKeyBackdropRgb);
+                            if (cr < 4.5f) {
+                                throw new AssertionError("Insufficient WCAG contrast " + cr + " for photo="
+                                        + Integer.toHexString(photoRgb) + " alpha=" + keyAlphaPct);
+                            }
+                        }
+                        // Even at 0% transparent keycaps, character halo must guarantee sharp legibility against halo shadow!
+                        if (st.haloRadiusDp <= 0f) {
+                            throw new AssertionError("Character halo shadow must remain active when enabled or keyAlpha is low!");
+                        }
+                        int haloRgb = (st.haloColor & 0x00FFFFFF) | 0xFF000000;
+                        if (BramsThemes.contrastRatio(st.primaryTextColor, haloRgb) < 7.0f) {
+                            throw new AssertionError("Character halo color failed high-contrast anti-obscure separation!");
+                        }
+                    }
+                }
+            }
+
+            // Suggestion bar palette contrast for "mine" in dark & light tones
+            GBramsSuggestionBar.BarPalette mineDarkBar =
+                    GBramsSuggestionBar.resolvePalettePure("mine", null, "auto", true);
+            GBramsSuggestionBar.BarPalette mineLightBar =
+                    GBramsSuggestionBar.resolvePalettePure("mine", null, "auto", false);
+            if (BramsThemes.contrastRatio(mineDarkBar.pillText, mineDarkBar.pillFill) < 4.5f
+                    || BramsThemes.contrastRatio(mineLightBar.pillText, mineLightBar.pillFill) < 4.5f) {
+                throw new AssertionError("GBramsSuggestionBar 'mine' palette failed WCAG 4.5:1 contrast!");
+            }
+
+            // Search catalog must index "Của tôi"
+            boolean foundMineSearch = false;
+            for (GBramsSearch.SearchItem si : GBramsSearch.buildCatalog(null)) {
+                if ("mine_theme".equals(si.id)) {
+                    foundMineSearch = true;
+                    break;
+                }
+            }
+            if (!foundMineSearch) {
+                throw new AssertionError("GBramsSearch catalog missing 'mine_theme' entry for 'Của tôi'!");
+            }
+
+            // 58e. Chassis bounds guard (NEVER full-screen on tall portrait InputView) & Draggable/Zoomable Photo Crop math:
+            if (GBramsMineTheme.sanitizeChassisBoundsPure(1080, 2400, 0f, 0f, 1080f, 2400f) != null) {
+                throw new AssertionError("sanitizeChassisBoundsPure must reject full-screen 1080x2400 portrait InputView bounds!");
+            }
+            float[] dockedCh = GBramsMineTheme.sanitizeChassisBoundsPure(1080, 2400, 0f, 1520f, 1080f, 2400f);
+            if (dockedCh == null || dockedCh[1] != 1520f || dockedCh[3] != 2400f) {
+                throw new AssertionError("sanitizeChassisBoundsPure failed on normal bottom-docked keyboard chassis!");
+            }
+            float[] floatCh = GBramsMineTheme.sanitizeChassisBoundsPure(1080, 2400, 120f, 1480f, 1040f, 2320f);
+            if (floatCh == null || floatCh[0] != 120f || floatCh[1] != 1480f || floatCh[2] != 1040f || floatCh[3] != 2320f) {
+                throw new AssertionError("sanitizeChassisBoundsPure failed on one-handed / floating keyboard chassis!");
+            }
+            float[] compactIv = GBramsMineTheme.sanitizeChassisBoundsPure(1080, 860, 0f, 0f, 1080f, 860f);
+            if (compactIv == null || compactIv[3] != 860f) {
+                throw new AssertionError("sanitizeChassisBoundsPure failed when InputView itself is keyboard-sized!");
+            }
+
+            int[] cCenter = GBramsMineTheme.computeCustomCropRectPure(1200, 1800, 1080, 720, 0.5f, 0.5f, 1.0f);
+            int[] cTop = GBramsMineTheme.computeCustomCropRectPure(1200, 1800, 1080, 720, 0.5f, 0.0f, 1.0f);
+            int[] cBot = GBramsMineTheme.computeCustomCropRectPure(1200, 1800, 1080, 720, 0.5f, 1.0f, 1.0f);
+            int[] cZoom = GBramsMineTheme.computeCustomCropRectPure(1200, 1800, 1080, 720, 0.25f, 0.75f, 2.0f);
+            if (!java.util.Arrays.equals(crop, cCenter)
+                    || cTop[1] != 0
+                    || cBot[3] != 1800
+                    || (cZoom[2] - cZoom[0]) != 600
+                    || cZoom[0] <= 0
+                    || Math.abs(((float) (cZoom[2] - cZoom[0]) / (cZoom[3] - cZoom[1])) - 1.5f) > 0.03f) {
+                throw new AssertionError("computeCustomCropRectPure failed pan/zoom crop invariants!");
+            }
+            float[] panAfterDownDrag = GBramsMineTheme.applyDragDeltaToPanPure(
+                    1200, 1800, 1200, 800, 900f, 600f, 0.5f, 0.5f, 0f, 150f);
+            float[] panAfterUpDrag = GBramsMineTheme.applyDragDeltaToPanPure(
+                    1200, 1800, 1200, 800, 900f, 600f, 0.5f, 0.5f, 0f, -150f);
+            if (panAfterDownDrag[1] >= 0.5f || panAfterDownDrag[1] < 0f
+                    || panAfterUpDrag[1] <= 0.5f || panAfterUpDrag[1] > 1f) {
+                throw new AssertionError("applyDragDeltaToPanPure failed natural finger-tracking drag direction!");
+            }
+            String cropMapSaved = GBramsMineTheme.upsertPhotoCropEntryPure(
+                    "", "photo_1.jpg", 0.22f, 0.78f, 1.65f);
+            cropMapSaved = GBramsMineTheme.upsertPhotoCropEntryPure(
+                    cropMapSaved, "photo_2.jpg", 0.50f, 0.12f, 1.15f);
+            float[] p1Crop = GBramsMineTheme.lookupPhotoCropParamsPure(cropMapSaved, "photo_1.jpg");
+            float[] p2Crop = GBramsMineTheme.lookupPhotoCropParamsPure(cropMapSaved, "photo_2.jpg");
+            if (Math.abs(p1Crop[0] - 0.22f) > 0.01f || Math.abs(p1Crop[1] - 0.78f) > 0.01f || Math.abs(p1Crop[2] - 1.65f) > 0.01f
+                    || Math.abs(p2Crop[1] - 0.12f) > 0.01f) {
+                throw new AssertionError("Per-photo crop map serialization round-trip failed!");
+            }
+            if (!GBramsMineTheme.isActionKeyKindPure("enter")
+                    || !GBramsMineTheme.isActionKeyKindPure("action")
+                    || GBramsMineTheme.isActionKeyKindPure("key")) {
+                throw new AssertionError("GBramsMineTheme.isActionKeyKindPure must recognize 'enter' & 'action'!");
+            }
+
+            // 58f. Mine keycap geometry ('a', 'l', 'Shift', 'Backspace', Numpad 'Backspace'), .background-icon suppression,
+            //      centered glyph baseline, and non-inverted keyboard crop frame expand/shrink/drag gestures:
+            if (!GBramsMineTheme.isBackgroundIconTagPure(".background-icon.for-capslock-key.non-linear-scale")
+                    || !GBramsMineTheme.isBackgroundIconTagPure(".background-icon.for-modifier-key.for-modifier-active")
+                    || !GBramsMineTheme.isBackgroundIconTagPure(".background-icon.for-action-key")
+                    || GBramsMineTheme.isBackgroundIconTagPure(".icon.for-function-key.for-capslock-key.non-linear-scale")
+                    || GBramsMineTheme.isBackgroundIconTagPure(null)) {
+                throw new AssertionError("isBackgroundIconTagPure failed Silk M3 background-pill vs foreground-icon classification!");
+            }
+
+            float[] capOut = new float[4];
+            float dpTest = 3.0f;
+            float stdW = 108f;
+            float gapXExpected = Math.min(stdW * 0.14f, 2.6f * dpTest);
+            // Edge letter 'a' when outer SoftKeyView is 0..162 without @id/host fallback (label centered at x=108):
+            // must clamp to 54..162 (width 108) before applying symmetric gapX!
+            if (!GBramsMineTheme.reconcileMineKeycapBoundsPure(
+                    0f, 100f, 162f, 235f, false, 0, 0, 162, 135, 0, 0, 0, 0,
+                    "key", true, stdW, 108f, 0f, 1080f, true, 6.75f, dpTest, capOut)) {
+                throw new AssertionError("reconcileMineKeycapBoundsPure rejected valid 'a' key cell!");
+            }
+            if (Math.abs(capOut[0] - (54f + gapXExpected)) > 1.0f || Math.abs(capOut[2] - (162f - gapXExpected)) > 1.0f) {
+                throw new AssertionError("Edge key 'a' bounds not indented cleanly: L=" + capOut[0] + " R=" + capOut[2]);
+            }
+            // Edge letter 'l' when outer SoftKeyView is 918..1080 (label centered at x=972): must clamp to 918..1026!
+            if (!GBramsMineTheme.reconcileMineKeycapBoundsPure(
+                    918f, 100f, 1080f, 235f, false, 0, 0, 162, 135, 0, 0, 0, 0,
+                    "key", true, stdW, 972f, 0f, 1080f, true, 6.75f, dpTest, capOut)) {
+                throw new AssertionError("reconcileMineKeycapBoundsPure rejected valid 'l' key cell!");
+            }
+            if (Math.abs(capOut[0] - (918f + gapXExpected)) > 1.0f || Math.abs(capOut[2] - (1026f - gapXExpected)) > 1.0f) {
+                throw new AssertionError("Edge key 'l' bounds not indented cleanly: L=" + capOut[0] + " R=" + capOut[2]);
+            }
+            // 'Shift' (0..162 on 1080px QWERTY) must trim inner right margin (~1.32*stdW) so it never bloats into 'z' (162..270)
+            float[] shiftCap = new float[4];
+            float[] delCap = new float[4];
+            if (!GBramsMineTheme.reconcileMineKeycapBoundsPure(
+                    0f, 235f, 162f, 370f, true, 162, 135, 162, 135, 0, 0, 0, 0,
+                    "shift", false, stdW, 0f, 0f, 1080f, true, 6.75f, dpTest, shiftCap)
+                    || !GBramsMineTheme.reconcileMineKeycapBoundsPure(
+                    918f, 235f, 1080f, 370f, true, 162, 135, 162, 135, 0, 0, 0, 0,
+                    "delete", false, stdW, 0f, 0f, 1080f, true, 6.75f, dpTest, delCap)) {
+                throw new AssertionError("reconcileMineKeycapBoundsPure rejected Shift/Backspace!");
+            }
+            float shiftW = shiftCap[2] - shiftCap[0];
+            float delW = delCap[2] - delCap[0];
+            if (shiftCap[2] >= 150f || delCap[0] <= 930f || Math.abs(shiftW - delW) > 0.5f) {
+                throw new AssertionError("Shift/Backspace QWERTY bounds malformed: shift=[" + shiftCap[0] + "," + shiftCap[2]
+                        + "] del=[" + delCap[0] + "," + delCap[2] + "]");
+            }
+            // Numpad Backspace (4-column layout -> stdLetterW == 0f, cell 810..1080 = 270px) MUST keep full 270px column width!
+            float[] numDelCap = new float[4];
+            GBramsMineTheme.reconcileMineKeycapBoundsPure(
+                    810f, 235f, 1080f, 370f, false, 0, 0, 270, 135, 0, 0, 0, 0,
+                    "delete", false, 0f, 0f, 0f, 1080f, true, 6.75f, dpTest, numDelCap);
+            if ((numDelCap[2] - numDelCap[0]) < 245f) {
+                throw new AssertionError("Numpad Backspace must preserve full column width when stdLetterW=0, got "
+                        + (numDelCap[2] - numDelCap[0]));
+            }
+
+            // Exact vertical baseline centering: ascent=-28, descent=+8 around cy=150 -> baseline = 150 - (-20/2) = 160
+            float centeredBaseY = GBramsMineTheme.computeCenteredBaselineYPure(150f, -28f, 8f);
+            if (Math.abs(centeredBaseY - 160f) > 0.01f) {
+                throw new AssertionError("computeCenteredBaselineYPure off-center: expected 160.0, got " + centeredBaseY);
+            }
+
+            // Non-inverted keyboard crop frame gestures:
+            // 1) Spreading 2 fingers apart (scaleFactor = 1.35 > 1, "kéo mở rộng") MUST EXPAND the keyboard crop area (cropW grows)!
+            float startZoom = 2.0f;
+            int[] cropBefore = GBramsMineTheme.computeCustomCropRectPure(1200, 1800, 1080, 720, 0.5f, 0.5f, startZoom);
+            float expandedZoom = GBramsMineTheme.applyKeyboardFramePinchScalePure(startZoom, 1.35f);
+            int[] cropExpanded = GBramsMineTheme.computeCustomCropRectPure(1200, 1800, 1080, 720, 0.5f, 0.5f, expandedZoom);
+            float shrunkZoom = GBramsMineTheme.applyKeyboardFramePinchScalePure(startZoom, 0.72f);
+            int[] cropShrunk = GBramsMineTheme.computeCustomCropRectPure(1200, 1800, 1080, 720, 0.5f, 0.5f, shrunkZoom);
+            if ((cropExpanded[2] - cropExpanded[0]) <= (cropBefore[2] - cropBefore[0])
+                    || (cropShrunk[2] - cropShrunk[0]) >= (cropBefore[2] - cropBefore[0])) {
+                throw new AssertionError("Inverted 2-finger pinch/spread! beforeW=" + (cropBefore[2] - cropBefore[0])
+                        + " spreadW=" + (cropExpanded[2] - cropExpanded[0])
+                        + " pinchW=" + (cropShrunk[2] - cropShrunk[0]));
+            }
+            // 2) Dragging Bottom-Right corner handle (+1,+1) outward (+80,+50) MUST EXPAND frame (zoom decreases); inward shrinks!
+            float[] cornerOut = GBramsMineTheme.applyKeyboardFrameCornerDragPure(
+                    600f, 900f, 1.48f, 0.5f, 0.5f, 2.0f, 1, 1, 80f, 50f);
+            float[] cornerIn = GBramsMineTheme.applyKeyboardFrameCornerDragPure(
+                    600f, 900f, 1.48f, 0.5f, 0.5f, 2.0f, 1, 1, -80f, -50f);
+            if (cornerOut[2] >= 2.0f || cornerIn[2] <= 2.0f) {
+                throw new AssertionError("Corner resize handle inverted! zoomOut=" + cornerOut[2] + " zoomIn=" + cornerIn[2]);
+            }
+            // 3) Dragging keyboard frame right/down (+60, +90) on stationary photo moves panX/panY right/down (> 0.5)!
+            float[] framePan = GBramsMineTheme.applyKeyboardFramePanDeltaPure(
+                    600f, 900f, 300f, 200f, 0.5f, 0.5f, 60f, 90f);
+            if (framePan[0] <= 0.5f || framePan[1] <= 0.5f) {
+                throw new AssertionError("Keyboard frame pan delta inverted: panX=" + framePan[0] + " panY=" + framePan[1]);
+            }
+            // 4) Slider frame size %: 100% -> zoom=1.0 (largest), 33% -> zoom=3.0 (smallest)
+            if (GBramsMineTheme.zoomToFrameSizePctPure(1.0f) != 100
+                    || GBramsMineTheme.zoomToFrameSizePctPure(2.0f) != 50
+                    || Math.abs(GBramsMineTheme.frameSizePctToZoomPure(100) - 1.0f) > 0.01f
+                    || Math.abs(GBramsMineTheme.frameSizePctToZoomPure(50) - 2.0f) > 0.01f) {
+                throw new AssertionError("Frame size % <-> zoom slider mapping failed!");
+            }
+        }
+
+        System.out.println("PASS TestCleanBrams v1.3.3: All verification suites passed 100%!");
     }
 }

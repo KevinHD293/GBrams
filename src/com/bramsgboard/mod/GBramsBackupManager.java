@@ -39,6 +39,8 @@ public final class GBramsBackupManager {
     public static final String STORE_PATCHES = "gboard_patches";
     public static final String STORE_SHORTCUTS = "gboard_shortcuts";
     public static final String STORE_FOOTER_ORDER = "gboard_symbol_footer_order";
+    public static final String STORE_CLIPBOARD = "gboard_clipboard";
+    public static final String STORE_CLIPBOARD_LIMIT = "gboard_clipboard_content_limit";
     public static final String STORE_HABITS = "smart_habits";
 
     private static final String[] ENGINE_BOOL_KEYS = {
@@ -52,6 +54,7 @@ public final class GBramsBackupManager {
         GBramsEnginePrefs.KEY_EMOJI_SWITCH,
         GBramsEnginePrefs.KEY_COMMA,
         GBramsEnginePrefs.KEY_PERIOD,
+        GBramsEnginePrefs.KEY_AUTO_CORRECTION,
         GBramsEnginePrefs.KEY_AUTO_CAP,
         GBramsEnginePrefs.KEY_DOUBLE_SPACE_PERIOD,
         GBramsEnginePrefs.KEY_GLIDE,
@@ -85,6 +88,7 @@ public final class GBramsBackupManager {
         false, // KEY_EMOJI_SWITCH
         true,  // KEY_COMMA
         true,  // KEY_PERIOD
+        false, // KEY_AUTO_CORRECTION
         true,  // KEY_AUTO_CAP
         true,  // KEY_DOUBLE_SPACE_PERIOD
         true,  // KEY_GLIDE
@@ -210,6 +214,22 @@ public final class GBramsBackupManager {
                 footerSnap.putAll(snapshotSharedPrefs(dpApp.getSharedPreferences("gboard_symbol_footer_order", 0)));
             }
             stores.put(STORE_FOOTER_ORDER, footerSnap);
+
+            Map<String, Object> clipSnap = snapshotSharedPrefs(app.getSharedPreferences(GBramsToolsUi.PREF_FILE_CLIPBOARD, 0));
+            if (dpApp != null) {
+                clipSnap.putAll(snapshotSharedPrefs(dpApp.getSharedPreferences(GBramsToolsUi.PREF_FILE_CLIPBOARD, 0)));
+            }
+            String pinnedJson = GBramsToolsUi.exportPinnedClipsForBackup(ctx);
+            if (pinnedJson != null && !"[]".equals(pinnedJson)) {
+                clipSnap.put("__gbrams_pinned_clips_json__", pinnedJson);
+            }
+            stores.put(STORE_CLIPBOARD, clipSnap);
+
+            Map<String, Object> clipLimSnap = snapshotSharedPrefs(app.getSharedPreferences(GBramsToolsUi.PREF_FILE_CLIPBOARD_LIMIT, 0));
+            if (dpApp != null) {
+                clipLimSnap.putAll(snapshotSharedPrefs(dpApp.getSharedPreferences(GBramsToolsUi.PREF_FILE_CLIPBOARD_LIMIT, 0)));
+            }
+            stores.put(STORE_CLIPBOARD_LIMIT, clipLimSnap);
         } catch (Throwable ignore) {}
 
         return encodeStoresToJson(stores, GBramsUpdater.currentVersion(ctx), System.currentTimeMillis());
@@ -603,6 +623,46 @@ public final class GBramsBackupManager {
                 GBramsGboardPatchesUi.invalidateFooterOrderRuntime();
                 appliedStores++;
                 appliedEntries += footerMap.size();
+            } catch (Throwable ignore) {}
+        }
+
+        Map<String, Object> clipMap = parsed.stores.get(STORE_CLIPBOARD);
+        if (clipMap != null && !clipMap.isEmpty()) {
+            try {
+                Map<String, Object> cleanClipPrefs = new LinkedHashMap<String, Object>(clipMap);
+                Object pinnedJsonObj = cleanClipPrefs.remove("__gbrams_pinned_clips_json__");
+                writeStoreToSharedPrefs(app.getSharedPreferences(GBramsToolsUi.PREF_FILE_CLIPBOARD, 0), cleanClipPrefs, false);
+                if (android.os.Build.VERSION.SDK_INT >= 24) {
+                    try {
+                        Context dp = app.createDeviceProtectedStorageContext();
+                        if (dp != null) {
+                            writeStoreToSharedPrefs(dp.getSharedPreferences(GBramsToolsUi.PREF_FILE_CLIPBOARD, 0), cleanClipPrefs, false);
+                        }
+                    } catch (Throwable ignore) {}
+                }
+                if (pinnedJsonObj instanceof String) {
+                    GBramsToolsUi.restorePinnedClipsFromBackup(ctx, (String) pinnedJsonObj);
+                }
+                GBramsEnginePrefs.removeKey(ctx, GBramsToolsUi.GBOARD_KEY_CLIP_THRESHOLD_TIME);
+                appliedStores++;
+                appliedEntries += clipMap.size();
+            } catch (Throwable ignore) {}
+        }
+
+        Map<String, Object> clipLimMap = parsed.stores.get(STORE_CLIPBOARD_LIMIT);
+        if (clipLimMap != null && !clipLimMap.isEmpty()) {
+            try {
+                writeStoreToSharedPrefs(app.getSharedPreferences(GBramsToolsUi.PREF_FILE_CLIPBOARD_LIMIT, 0), clipLimMap, false);
+                if (android.os.Build.VERSION.SDK_INT >= 24) {
+                    try {
+                        Context dp = app.createDeviceProtectedStorageContext();
+                        if (dp != null) {
+                            writeStoreToSharedPrefs(dp.getSharedPreferences(GBramsToolsUi.PREF_FILE_CLIPBOARD_LIMIT, 0), clipLimMap, false);
+                        }
+                    } catch (Throwable ignore) {}
+                }
+                appliedStores++;
+                appliedEntries += clipLimMap.size();
             } catch (Throwable ignore) {}
         }
 
