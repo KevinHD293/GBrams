@@ -17,7 +17,7 @@ import java.util.Locale;
 /**
  * Apple HIG Spotlight-style In-App Function Search for GBrams 1.0.4:
  * - Indexes 40+ settings, sub-pages, 14 mechanical switches, 13 RGB effects, 18 keycap shapes,
- *   83 custom keycaps studio, LiquidGboard settings, Telex language tools, and OTA updater.
+ *   83 custom keycaps studio, Telex language tools, and OTA updater.
  * - Full Vietnamese diacritic-insensitive multi-token search with relevance ranking.
  * - Supports both instant 1-tap inline UISwitch toggling AND direct deep-navigation into any tab/subpage.
  */
@@ -236,40 +236,18 @@ public final class GBramsSearch {
 
         list.add(new SearchItem(
                 "engine", AppleHigUi.IOS_BLUE, AppleHigUi.ICON_PALETTE,
-                "Chế độ giao diện Brams / Liquid / Gboard / Của tôi",
+                "Chế độ giao diện Brams / Gboard",
                 "Giao diện › Bộ dựng hình bàn phím",
-                "appearance engine brams 3d mechanical liquidgboard kinh long trong suot blur gboard goc stock cua toi anh nen ca nhan",
+                "appearance engine brams 3d mechanical gboard goc stock",
                 null,
                 new ValueProvider() {
                     @Override public String currentValue(Context c) {
                         if (c == null) return "Brams";
-                        if (BramsThemes.isLiquidEngine(c)) return "Liquid";
                         if (BramsThemes.isGboardEngine(c)) return "Gboard";
-                        if (BramsThemes.isMineEngine(c)) return "Của tôi";
                         return "Brams";
                     }
                 },
                 toTab0));
-
-        list.add(new SearchItem(
-                "mine_theme", AppleHigUi.IOS_PINK, AppleHigUi.ICON_PALETTE,
-                "Giao diện Của tôi (Ảnh nền cá nhân & Phím nổi / phẳng)",
-                "Giao diện › Chế độ Của tôi",
-                "cua toi mine anh nen hinh nen ca nhan thu vien anh phim noi 3d phim phang chong chim chu vien bong ky tu lam mo nen",
-                null,
-                new ValueProvider() {
-                    @Override public String currentValue(Context c) {
-                        return c != null ? GBramsMineTheme.summaryText(c) : "Ảnh cá nhân";
-                    }
-                },
-                new NavAction() {
-                    @Override public void open(BramsSettingsActivity act) {
-                        if (!BramsThemes.isMineEngine(act)) {
-                            BramsThemes.setAppearanceEngine(act, GBramsMineTheme.ENGINE_ID);
-                        }
-                        act.exitSearchAndSwitchTab(0);
-                    }
-                }));
 
         list.add(new SearchItem(
                 "gboard_stock_theme", AppleHigUi.IOS_GREEN, AppleHigUi.ICON_KEYBOARD,
@@ -331,7 +309,7 @@ public final class GBramsSearch {
                 "legend_scale", AppleHigUi.IOS_ORANGE, AppleHigUi.ICON_FONT,
                 "Cỡ chữ trên phím",
                 "Giao diện & Bàn phím › Cỡ chữ trên phím (75%–130%)",
-                "font size co chu phong to thu nho chu cai legend scale gboard liquid brams",
+                "font size co chu phong to thu nho chu cai legend scale gboard brams",
                 null,
                 new ValueProvider() {
                     @Override public String currentValue(Context c) {
@@ -340,7 +318,7 @@ public final class GBramsSearch {
                 },
                 new NavAction() {
                     @Override public void open(BramsSettingsActivity act) {
-                        if (BramsThemes.isLiquidEngine(act) || BramsThemes.isGboardEngine(act) || BramsThemes.isMineEngine(act)) {
+                        if (BramsThemes.isGboardEngine(act)) {
                             act.exitSearchAndSwitchTab(0);
                         } else {
                             act.exitSearchAndOpenFrameTypography();
@@ -351,8 +329,8 @@ public final class GBramsSearch {
         list.add(new SearchItem(
                 "system_font", AppleHigUi.IOS_INDIGO, AppleHigUi.ICON_FONT,
                 "Phông chữ hệ thống",
-                "Giao diện › Khung & Ký tự / Liquid / Của tôi",
-                "font he thong system typeface chu mac dinh phong chu liquid cua toi",
+                "Giao diện › Khung & Ký tự",
+                "font he thong system typeface chu mac dinh phong chu",
                 new BoolBinding() {
                     @Override public boolean get(Context c) { return GBramsEnginePrefs.isSystemFontUnified(c); }
                     @Override public void set(Context c, boolean v) { GBramsEnginePrefs.setSystemFontUnified(c, v); }
@@ -360,7 +338,7 @@ public final class GBramsSearch {
                 null,
                 new NavAction() {
                     @Override public void open(BramsSettingsActivity act) {
-                        if (BramsThemes.isLiquidEngine(act) || BramsThemes.isGboardEngine(act) || BramsThemes.isMineEngine(act)) {
+                        if (BramsThemes.isGboardEngine(act)) {
                             act.exitSearchAndSwitchTab(0);
                         } else {
                             act.exitSearchAndOpenFrameTypography();
@@ -379,8 +357,8 @@ public final class GBramsSearch {
         list.add(new SearchItem(
                 "blank_keys", AppleHigUi.IOS_GRAY, AppleHigUi.ICON_KEYBOARD,
                 "Phím trống (Ẩn toàn bộ hiển thị trên phím)",
-                "Giao diện & Bàn phím › Mọi chế độ (Brams · Liquid · Gboard · Của tôi)",
-                "phim trong phim tron blank keycaps an toan bo chu so ky hieu bieu tuong tren phim stealth cua toi",
+                "Giao diện & Bàn phím › Mọi chế độ (Brams · Gboard)",
+                "phim trong phim tron blank keycaps an toan bo chu so ky hieu bieu tuong tren phim stealth",
                 new BoolBinding() {
                     @Override public boolean get(Context c) { return BramsThemes.isBlankKeys(c); }
                     @Override public void set(Context c, boolean v) { BramsThemes.setBlankKeys(c, v); }
@@ -388,7 +366,7 @@ public final class GBramsSearch {
                 null,
                 new NavAction() {
                     @Override public void open(BramsSettingsActivity act) {
-                        if (BramsThemes.isLiquidEngine(act) || BramsThemes.isGboardEngine(act) || BramsThemes.isMineEngine(act)) {
+                        if (BramsThemes.isGboardEngine(act)) {
                             act.exitSearchAndSwitchTab(0);
                         } else {
                             act.exitSearchAndOpenFrameTypography();
@@ -403,28 +381,6 @@ public final class GBramsSearch {
                 "theme wave chuyen canh chu de",
                 bramsBool(BramsThemes.PREF_THEME_WAVE, true),
                 null, toFrameTypo));
-
-        list.add(new SearchItem(
-                "liquid_glass", AppleHigUi.IOS_CYAN, AppleHigUi.ICON_DROP,
-                "Tinh chỉnh kính lỏng LiquidGboard",
-                "Giao diện › Chế độ Liquid",
-                "liquid glass khuc xa do day do sau tan sac do mo suong mau nhuom do lun phim kinh vuot xuong de an",
-                null, null,
-                new NavAction() {
-                    @Override public void open(BramsSettingsActivity act) {
-                        if (!BramsThemes.isLiquidEngine(act)) {
-                            BramsThemes.setAppearanceEngine(act, "liquid");
-                        }
-                        act.exitSearchAndSwitchTab(0);
-                    }
-                }));
-
-        list.add(new SearchItem(
-                "liquid_rgb", AppleHigUi.IOS_GREEN, AppleHigUi.ICON_RAINBOW,
-                "Đèn LED RGB & Ánh sáng mặt kính Liquid",
-                "Ánh sáng › Chế độ đèn RGB & Mặt kính",
-                "liquid rgb led anh sang mat kinh den nen phim kinh gon song chu ky quang pho " + rgbKeywords,
-                null, null, toTab2));
 
         // --- TAB 2: CẢM GIÁC GÕ, ÂM THANH SWITCH & XÚC GIÁC ---
         list.add(new SearchItem(
@@ -545,7 +501,7 @@ public final class GBramsSearch {
                 "rgb_mode", AppleHigUi.IOS_GREEN, AppleHigUi.ICON_RAINBOW,
                 "Chế độ đèn RGB (13 hiệu ứng)",
                 "Ánh sáng › Chế độ đèn RGB",
-                "led rgb mau sac toc do hieu ung anh sang " + rgbKeywords,
+                "led rgb mau sac toc do hieu ung anh sang mat kinh den nen " + rgbKeywords,
                 null, null, toTab2));
 
         list.add(new SearchItem(

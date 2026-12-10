@@ -98,14 +98,12 @@ public final class BramsThemesUi {
     public static Runnable populateThemesTab(final BramsSettingsActivity act, LinearLayout host) {
         final AppleHigUi.HigPalette p = act.hig;
         final LinearLayout sticky = act.prepareStickyTop();
-        boolean isLiquid = BramsThemes.isLiquidEngine(act);
-        boolean isGboard = !isLiquid && BramsThemes.isGboardEngine(act);
-        boolean isMine = !isLiquid && !isGboard && BramsThemes.isMineEngine(act);
+        boolean isGboard = BramsThemes.isGboardEngine(act);
 
-        // Pinned top 4-way Appearance Engine Switcher: Brams | Liquid | Gboard | Của tôi
+        // Pinned top 2-way Appearance Engine Switcher: Brams | Gboard
         LinearLayout switcherWrap = new LinearLayout(act);
         switcherWrap.setOrientation(LinearLayout.VERTICAL);
-        switcherWrap.setPadding(p.px(16), p.px(2), p.px(16), p.px(isLiquid ? 8 : 4));
+        switcherWrap.setPadding(p.px(16), p.px(2), p.px(16), p.px(isGboard ? 8 : 4));
 
         int initIdx = BramsThemes.engineIndexForId(BramsThemes.getAppearanceEngine(act));
         LinearLayout engineSeg = AppleHigUi.createSegmentedControl(
@@ -123,15 +121,9 @@ public final class BramsThemesUi {
         switcherWrap.addView(engineSeg, new LinearLayout.LayoutParams(MATCH, WRAP));
         sticky.addView(switcherWrap, new LinearLayout.LayoutParams(MATCH, WRAP));
 
-        if (isLiquid) {
-            act.setLiquidBackdropActive(true);
-            return LiquidThemesUi.populateLiquidTab(act, host, sticky);
-        } else if (isGboard) {
+        if (isGboard) {
             act.setLiquidBackdropActive(false);
             return populateGboardStockTab(act, p, host, sticky);
-        } else if (isMine) {
-            act.setLiquidBackdropActive(false);
-            return GBramsMineTheme.populateMineTab(act, p, host, sticky);
         } else {
             act.setLiquidBackdropActive(false);
             return populateThemesHost(act, p, act.sp, host, sticky);

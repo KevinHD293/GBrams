@@ -63,8 +63,8 @@ public final class BramsLightsUi {
             LinearLayout lockCard = AppleHigUi.createInsetCard(p);
             AppleHigUi.addNavigationRow(
                     p, lockCard, AppleHigUi.IOS_GRAY, PATH_RAINBOW,
-                    "Chế độ Của tôi không dùng đèn LED RGB",
-                    "Chạm để chuyển sang giao diện Brams, Liquid hoặc Gboard nếu muốn dùng đèn RGB",
+                    "Chế độ hiện tại không dùng đèn LED RGB",
+                    "Chạm để chuyển sang giao diện Brams hoặc Gboard nếu muốn dùng đèn RGB",
                     "Đổi",
                     new Runnable() {
                         @Override
@@ -75,33 +75,16 @@ public final class BramsLightsUi {
             AppleHigUi.mountInsetCard(p, host, lockCard);
             AppleHigUi.addSectionFooter(
                     p, host,
-                    "Ở chế độ bàn phím Của tôi, hiệu ứng đèn LED RGB được loại bỏ hoàn toàn để giữ trọn màu sắc ảnh nền cá nhân.");
+                    "Ở chế độ hiện tại, hiệu ứng đèn LED RGB không khả dụng.");
             return null;
         }
         final RgbMiniBoardView[] miniBoards = new RgbMiniBoardView[BramsEffects.RGB_MODES.length];
 
-        // 0. Pinned Interactive Keyboard Live Preview at top of Tab 3 (3D Brams, Liquid Glass RGB, OR Stock Gboard RGB!)
+        // 0. Pinned Interactive Keyboard Live Preview at top of Tab 3 (3D Brams OR Stock Gboard RGB!)
         final TextView[] previewMetaRef = new TextView[1];
         final BramsCanvasView livePreview;
-        final LiquidThemesUi.LiquidGlassRgbPreviewView liquidPreview;
         final BramsThemesUi.GboardStockPreviewView gboardPreview;
-        if (BramsThemes.isLiquidEngine(act)) {
-            act.setLiquidBackdropActive(false);
-            LinearLayout sticky = act.prepareStickyTop();
-            LinearLayout liqWrap = new LinearLayout(act);
-            liqWrap.setOrientation(LinearLayout.VERTICAL);
-            liqWrap.setPadding(p.px(16f), p.px(4f), p.px(16f), p.px(8f));
-            liquidPreview = new LiquidThemesUi.LiquidGlassRgbPreviewView(act, p.dark, p.dp);
-            int liqH = p.px(GBramsEnginePrefs.getBool(act, GBramsEnginePrefs.KEY_NUMBER_ROW, false) ? 190f : 168f);
-            liqWrap.addView(liquidPreview, new LinearLayout.LayoutParams(MATCH, liqH));
-            TextView meta = AppleHigUi.label(act, "", 12f, p.secondaryLabel, 0);
-            meta.setPadding(p.px(4f), p.px(5f), p.px(4f), 0);
-            previewMetaRef[0] = meta;
-            liqWrap.addView(meta, new LinearLayout.LayoutParams(MATCH, WRAP));
-            sticky.addView(liqWrap, new LinearLayout.LayoutParams(MATCH, WRAP));
-            livePreview = null;
-            gboardPreview = null;
-        } else if (BramsThemes.isGboardEngine(act)) {
+        if (BramsThemes.isGboardEngine(act)) {
             act.setLiquidBackdropActive(false);
             LinearLayout sticky = act.prepareStickyTop();
             LinearLayout gbWrap = new LinearLayout(act);
@@ -119,13 +102,11 @@ public final class BramsLightsUi {
             gbWrap.addView(gbCard, new LinearLayout.LayoutParams(MATCH, WRAP));
             sticky.addView(gbWrap, new LinearLayout.LayoutParams(MATCH, WRAP));
             livePreview = null;
-            liquidPreview = null;
         } else {
             act.setLiquidBackdropActive(false);
             LinearLayout sticky = act.prepareStickyTop();
             livePreview = BramsThemesUi.createInteractivePreviewCard(
                     p, sticky, BramsThemes.getThemeId(act), BramsThemes.getThemeMode(act), previewMetaRef, true);
-            liquidPreview = null;
             gboardPreview = null;
         }
 
@@ -134,13 +115,6 @@ public final class BramsLightsUi {
             public void run() {
                 String rm = BramsEffects.getRgbMode(act);
                 String rmLabel = BramsEffects.RGB_LABELS_VI[BramsEffects.rgbModeIndex(rm)];
-                if (liquidPreview != null) {
-                    liquidPreview.wakePreview();
-                    if (previewMetaRef[0] != null) {
-                        previewMetaRef[0].setText("Xem trước mặt kính Liquid  ·  RGB: " + rmLabel + "  ·  Chạm phím để thử");
-                    }
-                    return;
-                }
                 if (gboardPreview != null) {
                     gboardPreview.syncFromContext();
                     if (previewMetaRef[0] != null) {

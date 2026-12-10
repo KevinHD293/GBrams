@@ -542,7 +542,7 @@ public final class GBramsTypingUi {
 
         AppleHigUi.mountInsetCard(p, host, toolsCard);
 
-        // 5. SAO LƯU & KHÔI PHỤC CÀI ĐẶT (100% Full GBrams + Liquid + Engine State)
+        // 5. SAO LƯU & KHÔI PHỤC CÀI ĐẶT (100% Full GBrams + Engine State)
         AppleHigUi.addSectionHeader(p, host, "Sao lưu & Khôi phục cài đặt");
         LinearLayout backupCard = AppleHigUi.createInsetCard(p);
 
@@ -573,7 +573,7 @@ public final class GBramsTypingUi {
         AppleHigUi.mountInsetCard(p, host, backupCard);
         AppleHigUi.addSectionFooter(
                 p, host,
-                "Tệp sao lưu chứa trọn vẹn cài đặt Brams 3D, kính lỏng Liquid, giao diện Của tôi, mục ghim bảng nhớ tạm, bộ switch, đèn RGB, kiểu gõ Tiếng Việt và bố cục phím.");
+                "Tệp sao lưu chứa trọn vẹn cài đặt Brams 3D, Gboard gốc, mục ghim bảng nhớ tạm, bộ switch, đèn RGB, kiểu gõ Tiếng Việt và bố cục phím.");
 
         // 6. HỆ THỐNG & QUYỀN RIÊNG TƯ
         AppleHigUi.addSectionHeader(p, host, "Hệ thống & Quyền riêng tư");
