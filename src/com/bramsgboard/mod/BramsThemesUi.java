@@ -98,12 +98,14 @@ public final class BramsThemesUi {
     public static Runnable populateThemesTab(final BramsSettingsActivity act, LinearLayout host) {
         final AppleHigUi.HigPalette p = act.hig;
         final LinearLayout sticky = act.prepareStickyTop();
-        boolean isGboard = BramsThemes.isGboardEngine(act);
+        boolean isLiquid = BramsThemes.isLiquidEngine(act);
+        boolean isGboard = !isLiquid && BramsThemes.isGboardEngine(act);
+        boolean isMine = !isLiquid && !isGboard && BramsThemes.isMineEngine(act);
 
-        // Pinned top 2-way Appearance Engine Switcher: Brams | Gboard
+        // Pinned top 4-way Appearance Engine Switcher: Brams | Liquid | Gboard | Của tôi
         LinearLayout switcherWrap = new LinearLayout(act);
         switcherWrap.setOrientation(LinearLayout.VERTICAL);
-        switcherWrap.setPadding(p.px(16), p.px(2), p.px(16), p.px(isGboard ? 8 : 4));
+        switcherWrap.setPadding(p.px(16), p.px(2), p.px(16), p.px(isLiquid ? 8 : 4));
 
         int initIdx = BramsThemes.engineIndexForId(BramsThemes.getAppearanceEngine(act));
         LinearLayout engineSeg = AppleHigUi.createSegmentedControl(
@@ -121,9 +123,15 @@ public final class BramsThemesUi {
         switcherWrap.addView(engineSeg, new LinearLayout.LayoutParams(MATCH, WRAP));
         sticky.addView(switcherWrap, new LinearLayout.LayoutParams(MATCH, WRAP));
 
-        if (isGboard) {
+        if (isLiquid) {
+            act.setLiquidBackdropActive(true);
+            return LiquidThemesUi.populateLiquidTab(act, host, sticky);
+        } else if (isGboard) {
             act.setLiquidBackdropActive(false);
             return populateGboardStockTab(act, p, host, sticky);
+        } else if (isMine) {
+            act.setLiquidBackdropActive(false);
+            return GBramsMineTheme.populateMineTab(act, p, host, sticky);
         } else {
             act.setLiquidBackdropActive(false);
             return populateThemesHost(act, p, act.sp, host, sticky);
@@ -152,6 +160,7 @@ public final class BramsThemesUi {
         previewOuter.addView(previewCard, new LinearLayout.LayoutParams(MATCH, WRAP));
         sticky.addView(previewOuter, new LinearLayout.LayoutParams(MATCH, WRAP));
 
+        GBramsEnginePrefs.ensureGboardKeyBorderSeeded(act);
         final Runnable refreshPreview = new Runnable() {
             @Override
             public void run() {
@@ -163,10 +172,14 @@ public final class BramsThemesUi {
                 boolean dyn = android.os.Build.VERSION.SDK_INT >= 31 && BramsThemes.isGboardDynamicColor(act);
                 boolean numRow = GBramsEnginePrefs.getBool(act, GBramsEnginePrefs.KEY_NUMBER_ROW, false);
                 boolean sysFont = GBramsEnginePrefs.isSystemFontUnified(act);
-                stockPreview.updateState(dark, border, dyn, numRow, sysFont);
+                boolean blank = BramsThemes.isBlankKeys(act);
+                int fontPct = BramsThemes.getLegendScalePct(act);
+                stockPreview.updateState(dark, border, dyn, numRow, sysFont, blank, fontPct);
                 metaTv.setText("Giao diện Gboard gốc  ·  " + mLabel
                         + (dark ? " (Tối)" : " (Sáng)")
-                        + (border ? "  ·  Có viền phím" : "  ·  Không viền"));
+                        + (border ? "  ·  Có viền phím" : "  ·  Không viền")
+                        + (fontPct != 100 ? ("  ·  Chữ " + fontPct + "%") : "")
+                        + (blank ? "  ·  Phím trống" : ""));
             }
         };
         refreshPreview.run();
@@ -184,6 +197,7 @@ public final class BramsThemesUi {
                     public void onSelect(int index) {
                         BramsThemes.setGboardThemeMode(act, BramsThemes.GBOARD_MODE_IDS[index]);
                         refreshPreview.run();
+                        act.refreshLiveTestImeIfOpen();
                     }
                 });
         segBox.addView(modeSeg, new LinearLayout.LayoutParams(MATCH, WRAP));
@@ -203,6 +217,7 @@ public final class BramsThemesUi {
                     public void onToggle(boolean checked) {
                         GBramsEnginePrefs.setGboardKeyBorderEnabled(act, checked);
                         refreshPreview.run();
+                        act.refreshLiveTestImeIfOpen();
                     }
                 });
 
@@ -217,9 +232,30 @@ public final class BramsThemesUi {
                         public void onToggle(boolean checked) {
                             BramsThemes.setGboardDynamicColor(act, checked);
                             refreshPreview.run();
+                            act.refreshLiveTestImeIfOpen();
                         }
                     });
         }
+
+        AppleHigUi.addSliderRow(
+                p, optCard, AppleHigUi.IOS_ORANGE, AppleHigUi.ICON_FONT,
+                "Cỡ chữ trên phím", "%", 75, 130, BramsThemes.getLegendScalePct(act), null,
+                new AppleHigUi.SliderListener() {
+                    @Override
+                    public void onProgress(int value, boolean fromUser) {
+                        if (fromUser) {
+                            BramsThemes.previewIntPref(BramsThemes.PREF_LEGEND_SCALE, value);
+                            refreshPreview.run();
+                        }
+                    }
+
+                    @Override
+                    public void onStop(int value) {
+                        BramsThemes.setLegendScalePct(act, value);
+                        act.onCrossTabAppearanceMutated();
+                        refreshPreview.run();
+                    }
+                });
 
         AppleHigUi.addSwitchRow(
                 p, optCard, AppleHigUi.IOS_INDIGO, AppleHigUi.ICON_FONT,
@@ -234,40 +270,174 @@ public final class BramsThemesUi {
                     }
                 });
 
+        AppleHigUi.addSwitchRow(
+                p, optCard, AppleHigUi.IOS_GRAY, AppleHigUi.ICON_KEYBOARD,
+                "Phím trống",
+                "Ẩn toàn bộ chữ, số, ký hiệu và biểu tượng trên phím",
+                BramsThemes.isBlankKeys(act),
+                new AppleHigUi.ToggleListener() {
+                    @Override
+                    public void onToggle(boolean checked) {
+                        BramsThemes.setBlankKeys(act, checked);
+                        act.onSearchToggleMutated();
+                        refreshPreview.run();
+                    }
+                });
+
         AppleHigUi.mountInsetCard(p, host, optCard);
+
+        final TextView[] gpSummaryRef = new TextView[1];
+        LinearLayout gpNavCard = AppleHigUi.createInsetCard(p);
+        AppleHigUi.addNavigationRow(
+                p, gpNavCard, AppleHigUi.IOS_PINK, AppleHigUi.ICON_MAGIC,
+                "GboardPatches (Hiệu ứng & Tab ký hiệu)",
+                "Màu nước, vệt sáng, chuyển động phím & thứ tự tab Emoji / GIF",
+                GBramsGboardPatchesUi.isEffectsMasterEnabled(act) ? "Đang bật" : "Mở",
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        act.switchToTab(2);
+                    }
+                });
+        if (gpNavCard.getChildCount() > 0 && gpNavCard.getChildAt(gpNavCard.getChildCount() - 1) instanceof LinearLayout) {
+            LinearLayout row = (LinearLayout) gpNavCard.getChildAt(gpNavCard.getChildCount() - 1);
+            for (int ci = 0; ci < row.getChildCount(); ci++) {
+                if (row.getChildAt(ci) instanceof TextView) {
+                    gpSummaryRef[0] = (TextView) row.getChildAt(ci);
+                }
+            }
+        }
+        AppleHigUi.mountInsetCard(p, host, gpNavCard);
+
         AppleHigUi.addSectionFooter(
                 p, host,
-                "Giao diện Gboard gốc từ Google hỗ trợ tự động chuyển Sáng / Tối theo hệ thống hoặc tự chọn thủ công. Chế độ giao diện này không cho phép bật đèn RGB.");
-        return refreshPreview;
+                "Giao diện Gboard gốc từ Google hỗ trợ tự động chuyển Sáng / Tối theo hệ thống hoặc tự chọn thủ công, tích hợp trọn bộ GboardPatches và 13 hiệu ứng đèn LED RGB tại tab Ánh sáng.");
+        return new Runnable() {
+            @Override
+            public void run() {
+                refreshPreview.run();
+                if (gpSummaryRef[0] != null) {
+                    gpSummaryRef[0].setText(GBramsGboardPatchesUi.isEffectsMasterEnabled(act) ? "Đang bật" : "Mở");
+                }
+            }
+        };
+    }
+
+    public static float computeGboardPreviewRowHorizontalInset(
+            int rowCols, int refLetterCols, float availW, float gapX) {
+        if (rowCols <= 0 || refLetterCols <= rowCols || availW <= 0f) {
+            return 0f;
+        }
+        float stdKw = (availW - gapX * (refLetterCols - 1)) / refLetterCols;
+        if (stdKw <= 0f) return 0f;
+        float usedW = rowCols * stdKw + gapX * (rowCols - 1);
+        return Math.max(0f, (availW - usedW) * 0.5f);
     }
 
     static final class GboardStockPreviewView extends View {
         private final float dp;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint cushionPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint rimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF tmp = new RectF();
+        private final RectF inner = new RectF();
         private boolean dark;
         private boolean keyBorder = true;
         private boolean dynamicColor;
         private boolean numberRow;
         private boolean systemFont;
+        private boolean blankKeys;
+        private int legendScalePct = 100;
         private int pressedRow = -1;
         private int pressedCol = -1;
+        private float tapX = -1f;
+        private float tapY = -1f;
+        private long tapAtMs = 0L;
+        private long activeSinceMs = SystemClock.uptimeMillis();
+        private boolean running = false;
+
+        private final Runnable animTick = new Runnable() {
+            @Override
+            public void run() {
+                if (!running || !isShown()) return;
+                invalidate();
+                long now = SystemClock.uptimeMillis();
+                String mode = BramsEffects.getRgbMode(getContext());
+                boolean animatedMode = !"off".equals(mode) && !"static".equals(mode);
+                boolean tapAlive = (tapAtMs > 0L) && (now - tapAtMs < 760L);
+                if ((animatedMode && (now - activeSinceMs <= 12_000L)) || tapAlive) {
+                    postDelayed(this, 33L);
+                }
+            }
+        };
 
         GboardStockPreviewView(Context ctx, float dp) {
             super(ctx);
             this.dp = dp;
+            glowPaint.setStyle(Paint.Style.STROKE);
+            cushionPaint.setStyle(Paint.Style.STROKE);
+            rimPaint.setStyle(Paint.Style.STROKE);
             textPaint.setTextAlign(Paint.Align.CENTER);
+            syncFromContext();
         }
 
-        void updateState(boolean dark, boolean border, boolean dynamic, boolean numRow, boolean sysFont) {
+        void syncFromContext() {
+            Context ctx = getContext();
+            if (ctx == null) return;
+            boolean d = BramsThemes.isActiveBramsDark(ctx);
+            boolean b = GBramsEnginePrefs.isGboardKeyBorderEnabled(ctx);
+            boolean dyn = android.os.Build.VERSION.SDK_INT >= 31 && BramsThemes.isGboardDynamicColor(ctx);
+            boolean num = GBramsEnginePrefs.getBool(ctx, GBramsEnginePrefs.KEY_NUMBER_ROW, false);
+            boolean sf = GBramsEnginePrefs.isSystemFontUnified(ctx);
+            boolean bk = BramsThemes.isBlankKeys(ctx);
+            int pct = BramsThemes.getLegendScalePct(ctx);
+            updateState(d, b, dyn, num, sf, bk, pct);
+        }
+
+        void updateState(
+                boolean dark, boolean border, boolean dynamic,
+                boolean numRow, boolean sysFont, boolean blank, int fontScalePct) {
             this.dark = dark;
             this.keyBorder = border;
             this.dynamicColor = dynamic;
             this.numberRow = numRow;
             this.systemFont = sysFont;
+            this.blankKeys = blank;
+            this.legendScalePct = Math.max(75, Math.min(130, fontScalePct));
             textPaint.setTypeface(BramsResContext.resolveKeyboardTypeface(getContext(), sysFont, 400));
+            wakePreview();
+        }
+
+        void wakePreview() {
+            activeSinceMs = SystemClock.uptimeMillis();
+            running = true;
+            removeCallbacks(animTick);
             invalidate();
+            postDelayed(animTick, 33L);
+        }
+
+        void pulseCenterTap() {
+            int w = getWidth();
+            int h = getHeight();
+            tapX = w > 0 ? (w * 0.5f) : (160f * dp);
+            tapY = h > 0 ? (h * 0.48f) : (80f * dp);
+            tapAtMs = SystemClock.uptimeMillis();
+            wakePreview();
+        }
+
+        @Override
+        protected void onAttachedToWindow() {
+            super.onAttachedToWindow();
+            wakePreview();
+        }
+
+        @Override
+        protected void onDetachedFromWindow() {
+            running = false;
+            removeCallbacks(animTick);
+            super.onDetachedFromWindow();
         }
 
         @Override
@@ -275,27 +445,39 @@ public final class BramsThemesUi {
             if (event == null) return false;
             int act = event.getActionMasked();
             if (act == MotionEvent.ACTION_DOWN || act == MotionEvent.ACTION_MOVE) {
+                tapX = event.getX();
+                tapY = event.getY();
+                tapAtMs = SystemClock.uptimeMillis();
                 String[][] rows = LiquidThemesUi.LiquidGlassRgbPreviewView.resolvePreviewRows(numberRow);
                 int w = getWidth();
                 int h = getHeight();
                 if (w > 0 && h > 0 && rows.length > 0) {
+                    float padH = dp * 5f;
                     float padV = dp * 6f;
+                    float gapX = dp * 4.2f;
+                    float availW = w - padH * 2f;
                     float rowH = (h - padV * 2f) / rows.length;
                     int r = Math.max(0, Math.min(rows.length - 1, (int) ((event.getY() - padV) / Math.max(1f, rowH))));
                     int cols = rows[r].length;
-                    int c = Math.max(0, Math.min(cols - 1, (int) ((event.getX() / w) * cols)));
+                    boolean nineLetters = cols == 9 && isAllSingleLetterRow(rows[r]);
+                    float rowInset = nineLetters ? computeGboardPreviewRowHorizontalInset(9, 10, availW, gapX) : 0f;
+                    float rowSpan = Math.max(1f, availW - rowInset * 2f);
+                    int c = Math.max(0, Math.min(cols - 1, (int) (((event.getX() - padH - rowInset) / rowSpan) * cols)));
                     if (r != pressedRow || c != pressedCol) {
                         pressedRow = r;
                         pressedCol = c;
-                        invalidate();
+                        if (act == MotionEvent.ACTION_DOWN) {
+                            BramsSound.playFx(getContext(), BramsSound.FX_KEYCAP);
+                        }
                     }
                 }
+                wakePreview();
                 return true;
             }
             if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
                 pressedRow = -1;
                 pressedCol = -1;
-                invalidate();
+                wakePreview();
                 return true;
             }
             return super.onTouchEvent(event);
@@ -306,6 +488,8 @@ public final class BramsThemesUi {
             int w = getWidth();
             int h = getHeight();
             if (w <= 0 || h <= 0) return;
+            Context ctx = getContext();
+            long now = SystemClock.uptimeMillis();
 
             int bgCol = dark ? (dynamicColor ? 0xFF171C23 : 0xFF1B1B1F)
                     : (dynamicColor ? 0xFFE9EFF8 : 0xFFECEEF4);
@@ -318,6 +502,13 @@ public final class BramsThemesUi {
             int labelCol = dark ? 0xFFE3E2E6 : 0xFF1B1B1F;
             int pressCol = dark ? 0xFF44474F : 0xFFDCE1EC;
 
+            String rgbMode = BramsEffects.getRgbMode(ctx);
+            int rgbColor = BramsEffects.getRgbColor(ctx);
+            int rgbSpeed = BramsEffects.getRgbSpeed(ctx);
+            int bl = BramsEffects.getBacklight(ctx);
+            boolean pressColorOn = BramsEffects.isPressColorOn(ctx);
+            int customPressCol = BramsThemes.resolvePressColorForContext(ctx, enterCol);
+
             tmp.set(0f, 0f, w, h);
             paint.setStyle(Paint.Style.FILL);
             paint.setColor(bgCol);
@@ -329,6 +520,7 @@ public final class BramsThemesUi {
             float gapX = dp * 4.2f;
             float gapY = dp * 5.2f;
             float availW = w - padH * 2f;
+            float innerH = Math.max(1f, h - padV * 2f);
             float rowH = (h - padV * 2f - gapY * (rows.length - 1)) / rows.length;
             float rad = dp * 7.5f;
 
@@ -338,9 +530,11 @@ public final class BramsThemesUi {
                 for (int c = 0; c < row.length; c++) {
                     totalWeight += keyWeight(row[c]);
                 }
+                boolean nineLetters = row.length == 9 && isAllSingleLetterRow(row);
+                float rowInset = nineLetters ? computeGboardPreviewRowHorizontalInset(9, 10, availW, gapX) : 0f;
                 float top = padV + r * (rowH + gapY);
-                float curX = padH;
-                float usableRowW = availW - gapX * (row.length - 1);
+                float curX = padH + rowInset;
+                float usableRowW = (availW - rowInset * 2f) - gapX * (row.length - 1);
                 for (int c = 0; c < row.length; c++) {
                     String lbl = row[c];
                     float kw = usableRowW * (keyWeight(lbl) / totalWeight);
@@ -348,7 +542,9 @@ public final class BramsThemesUi {
                     boolean isEnter = "⏎".equals(lbl);
                     boolean isSpace = "space".equalsIgnoreCase(lbl) || "GBrams".equalsIgnoreCase(lbl) || lbl.length() > 4;
                     boolean isFn = !isSpace && !isEnter && (lbl.length() > 1 || "⇧".equals(lbl) || "⌫".equals(lbl));
+                    boolean isPill = isEnter || "?123".equals(lbl);
                     boolean isPressed = (r == pressedRow && c == pressedCol);
+                    float keyRad = isPill ? (Math.min(kw, rowH) * 0.5f) : rad;
 
                     if (keyBorder || isEnter || isSpace || isPressed) {
                         paint.setColor(isPressed ? pressCol : (isEnter ? enterCol : (isFn ? fnCol : keyCol)));
@@ -357,20 +553,73 @@ public final class BramsThemesUi {
                         } else {
                             paint.setShadowLayer(0f, 0f, 0f, 0);
                         }
-                        canvas.drawRoundRect(tmp, isEnter || isFn ? rowH * 0.42f : rad, isEnter || isFn ? rowH * 0.42f : rad, paint);
+                        canvas.drawRoundRect(tmp, keyRad, keyRad, paint);
                         paint.setShadowLayer(0f, 0f, 0f, 0);
                     }
 
-                    String drawTxt = isSpace ? "Tiếng Việt" : lbl;
-                    textPaint.setColor(isEnter ? enterTxtCol : labelCol);
-                    textPaint.setTextSize(dp * (isSpace ? 11.5f : (lbl.length() > 1 ? 10.8f : 14.5f)));
-                    Paint.FontMetrics fm = textPaint.getFontMetrics();
-                    float baseline = tmp.centerY() - (fm.ascent + fm.descent) * 0.5f;
-                    canvas.drawText(drawTxt, tmp.centerX(), baseline, textPaint);
+                    float cx = tmp.centerX();
+                    float cy = tmp.centerY();
+                    float tapAge = (tapAtMs > 0L) ? (now - tapAtMs) : 9999f;
+                    float dist = (tapX >= 0f) ? (float) Math.hypot(cx - tapX, cy - tapY) : 9999f;
+                    float pressMix = isPressed
+                            ? 1f
+                            : ((tapAge >= 0f && tapAge < 420f && dist < kw * 0.85f) ? (1f - tapAge / 420f) : 0f);
+                    float react = pressMix;
+                    if ("ripple".equals(rgbMode) && tapAge >= 0f && tapAge < 740f) {
+                        float prog = tapAge / 740f;
+                        float ring = 1f - Math.abs(dist - prog * availW) / Math.max(24f, availW * 0.25f);
+                        if (ring > 0f) react = Math.max(react, ring * (1f - prog));
+                    } else if ("reactive".equals(rgbMode) && tapAge >= 900f) {
+                        int autoIdx = (int) ((now / 460L) % 10L);
+                        if (r == (numberRow ? 1 : 0) && c == autoIdx) react = 1f - ((now % 460L) / 460f);
+                    }
+
+                    int kRgb = com.liquidglass.kb.LiquidBridge.computeLiquidKeyRgbColor(
+                            rgbMode, rgbColor, rgbSpeed, bl, cx, cy, padH, padV, availW, innerH, react, now);
+                    float nx = (cx - padH) / Math.max(1f, availW);
+                    float ny = (cy - padV) / Math.max(1f, innerH);
+                    float inten = com.liquidglass.kb.LiquidBridge.computeLiquidKeyRgbIntensity(
+                            rgbMode, rgbSpeed, bl, nx, ny, react, now);
+                    if (pressColorOn && pressMix > 0.02f) {
+                        kRgb = BramsEffects.lerpColor(pressMix * 0.88f, kRgb, customPressCol);
+                        inten = Math.max(inten, pressMix * 0.95f);
+                    }
+
+                    boolean rgbOn = !"off".equals(rgbMode);
+                    if (inten > 0.02f && (rgbOn || (pressColorOn && pressMix > 0.02f))) {
+                        String previewKind = isEnter ? "enter" : (isSpace ? "space" : (isFn ? "shift" : "key"));
+                        boolean hasCapSurface = keyBorder || isEnter || isSpace;
+                        com.liquidglass.kb.LiquidBridge.drawStockGboardKeyLighting(
+                                canvas, tmp, keyRad, dp, dark,
+                                keyBorder, previewKind, hasCapSurface,
+                                rgbOn, pressColorOn,
+                                kRgb, inten, pressMix,
+                                paint, glowPaint, cushionPaint, rimPaint, inner);
+                    }
+
+                    if (!blankKeys) {
+                        String drawTxt = isSpace ? "Tiếng Việt" : lbl;
+                        textPaint.setColor(isEnter ? enterTxtCol : labelCol);
+                        float fontMul = legendScalePct / 100.0f;
+                        textPaint.setTextSize(dp * fontMul * (isSpace ? 11.5f : (lbl.length() > 1 ? 10.8f : 14.5f)));
+                        Paint.FontMetrics fm = textPaint.getFontMetrics();
+                        float baseline = tmp.centerY() - (fm.ascent + fm.descent) * 0.5f;
+                        canvas.drawText(drawTxt, tmp.centerX(), baseline, textPaint);
+                    }
 
                     curX += kw + gapX;
                 }
             }
+        }
+
+        private static boolean isAllSingleLetterRow(String[] row) {
+            if (row == null || row.length == 0) return false;
+            for (int i = 0; i < row.length; i++) {
+                if (row[i] == null || row[i].length() != 1 || !Character.isLetter(row[i].charAt(0))) {
+                    return false;
+                }
+            }
+            return true;
         }
 
         private static float keyWeight(String lbl) {
@@ -398,6 +647,38 @@ public final class BramsThemesUi {
         return filtered != null ? filtered : base;
     }
 
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    public static b1 toBlankPreviewLayout(b1 base, boolean blankKeys) {
+        if (base == null || !blankKeys || base.a == null) {
+            return base;
+        }
+        ArrayList outRows = new ArrayList(base.a.size());
+        boolean changed = false;
+        for (int i = 0, n = base.a.size(); i < n; i++) {
+            Object rowObj = base.a.get(i);
+            if (rowObj instanceof com.brams.orig.P1.A1) {
+                com.brams.orig.P1.A1 row = (com.brams.orig.P1.A1) rowObj;
+                List keys = row.a;
+                ArrayList blankKeysList = new ArrayList(keys != null ? keys.size() : 0);
+                if (keys != null) {
+                    for (int k = 0, kn = keys.size(); k < kn; k++) {
+                        Object ko = keys.get(k);
+                        if (ko instanceof com.brams.orig.P1.y0) {
+                            blankKeysList.add(BramsThemes.toBlankBramsKeyDef((com.brams.orig.P1.y0) ko));
+                        } else {
+                            blankKeysList.add(ko);
+                        }
+                    }
+                }
+                outRows.add(new com.brams.orig.P1.A1(blankKeysList, row.b));
+                changed = true;
+            } else {
+                outRows.add(rowObj);
+            }
+        }
+        return changed ? new b1(outRows, base.b, base.c) : base;
+    }
+
     public static b1 buildFullPreviewLayout(Context ctx) {
         if (ctx == null) {
             return buildFullPreviewLayoutPure(false, true, true, 0);
@@ -406,7 +687,8 @@ public final class BramsThemesUi {
         boolean showComma = GBramsEnginePrefs.getBool(ctx, GBramsEnginePrefs.KEY_COMMA, true);
         boolean showPeriod = GBramsEnginePrefs.getBool(ctx, GBramsEnginePrefs.KEY_PERIOD, true);
         int swMode = GBramsEnginePrefs.getSwitchKeyMode(ctx);
-        return buildFullPreviewLayoutPure(numRow, showComma, showPeriod, swMode);
+        b1 built = buildFullPreviewLayoutPure(numRow, showComma, showPeriod, swMode);
+        return toBlankPreviewLayout(built, BramsThemes.isBlankKeys(ctx));
     }
 
     static BramsCanvasView createInteractivePreviewCard(
@@ -439,7 +721,7 @@ public final class BramsThemesUi {
         livePreview.setLayout(buildFullPreviewLayout(ctx));
         livePreview.setPreviewToolbar(false);
         livePreview.setHeightPercent(pinnedDock ? 72 : 78);
-        livePreview.setSpaceLabel("GBrams");
+        livePreview.setSpaceLabel(BramsThemes.isBlankKeys(ctx) ? "" : "GBrams");
         BramsThemes.applySettingsToBramsView(ctx, livePreview, themeId, modeStr, false);
         attachInteractivePreviewTouch(ctx, livePreview);
 
@@ -496,6 +778,7 @@ public final class BramsThemesUi {
             @Override
             public void run() {
                 livePreview.setLayout(buildFullPreviewLayout(ctx));
+                livePreview.setSpaceLabel(BramsThemes.isBlankKeys(ctx) ? "" : "GBrams");
                 BramsThemes.applySettingsToBramsView(ctx, livePreview, selectedTheme[0], selectedMode[0], true);
                 livePreview.invalidate();
                 if (metaRef[0] != null) {
@@ -928,6 +1211,8 @@ public final class BramsThemesUi {
                 if (tuningRightRef[0] != null) {
                     tuningRightRef[0].setText("Chữ " + BramsThemes.getLegendScalePct(ctx) + "%");
                 }
+                livePreview.setLayout(buildFullPreviewLayout(ctx));
+                livePreview.setSpaceLabel(BramsThemes.isBlankKeys(ctx) ? "" : "GBrams");
                 BramsThemes.applySettingsToBramsView(ctx, livePreview, selectedTheme[0], selectedMode[0], false);
                 livePreview.wakeUp();
                 if (metaRef[0] != null) {
@@ -957,6 +1242,7 @@ public final class BramsThemesUi {
             @Override
             public void run() {
                 preview.setLayout(buildFullPreviewLayout(ctx));
+                preview.setSpaceLabel(BramsThemes.isBlankKeys(ctx) ? "" : "GBrams");
                 BramsThemes.applySettingsToBramsView(ctx, preview, curTheme, curMode, false);
                 preview.invalidate();
                 if (metaRef[0] != null) {
@@ -1034,10 +1320,16 @@ public final class BramsThemesUi {
 
         AppleHigUi.addSwitchRow(
                 p, card, AppleHigUi.IOS_GRAY, AppleHigUi.ICON_KEYBOARD,
-                "Phím trơn (ẩn toàn bộ ký tự)",
-                null,
+                "Phím trống",
+                "Ẩn toàn bộ chữ, số, ký hiệu và biểu tượng trên phím",
                 BramsThemes.isBlankKeys(ctx),
-                prefToggle(sp, BramsThemes.PREF_BLANK_KEYS, onChanged));
+                new AppleHigUi.ToggleListener() {
+                    @Override
+                    public void onToggle(boolean checked) {
+                        BramsThemes.setBlankKeys(ctx, checked);
+                        onChanged.run();
+                    }
+                });
 
         AppleHigUi.addSwitchRow(
                 p, card, AppleHigUi.IOS_PURPLE, AppleHigUi.ICON_SPARKLE,

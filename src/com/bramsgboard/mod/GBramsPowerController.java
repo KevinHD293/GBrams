@@ -127,6 +127,9 @@ public final class GBramsPowerController {
     public static void onApplicationCreate(Application app) {
         if (app == null) return;
         sAppContext = app;
+        try {
+            GBramsToolsUi.syncVoiceRuntimeOnStartup(app);
+        } catch (Throwable ignore) {}
         ensureLifecycleRegistered(app);
         // Clean any persisted periodic OS jobs / alarms left over from previous APK versions
         cancelAllBackgroundJobs(app);

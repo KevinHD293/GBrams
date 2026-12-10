@@ -115,6 +115,36 @@ public final class BramsLatinBridge {
                 && (it & InputType_VARIATION_MASK) == 0x0010 /* TYPE_TEXT_VARIATION_URI */;
     }
 
+    private static boolean isIdentityOnlyEditor(LatinIme ime) {
+        if (ime == null || ime.f || ime.H == null) return false;
+        if (BramsThemes.isPasswordEditorInfo(ime.H) || !canLearn(ime)) return false;
+        int it = ime.H.inputType;
+        int cls = it & InputType_CLASS_MASK;
+        int var = it & InputType_VARIATION_MASK;
+        if (cls == 0x00000003 /* TYPE_CLASS_PHONE */) {
+            return true;
+        }
+        return cls == InputType_CLASS_TEXT
+                && (var == 0x0020 /* TYPE_TEXT_VARIATION_EMAIL_ADDRESS */
+                        || var == 0x00d0 /* TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS */);
+    }
+
+    /**
+     * Called directly from LatinIme.y(EditorInfo, ypu) to block stock Gboard Delight5 auto-correction
+     * whenever GBramsSmartEngine owns VI/EN typing OR whenever GBrams Auto-Correct is set to MODE_OFF
+     * (even on transliteration ImeDefs where 0x7f0b02ee previously bypassed pref_key_auto_correction!).
+     */
+    public static boolean isNativeAutoCorrectionBlocked(LatinIme ime) {
+        try {
+            if (ime == null) return false;
+            int lang = resolveSmartLang(ime);
+            int mode = GBramsSmartEngine.getAutoCorrectMode(ime.C);
+            return GBramsSmartEngine.isNativeAutoCorrectionBlockedPure(lang, mode);
+        } catch (Throwable ignore) {
+            return false;
+        }
+    }
+
     public static void onActivate(LatinIme ime) {
         onActivate(ime, ime != null ? ime.H : null);
     }
@@ -129,6 +159,7 @@ public final class BramsLatinBridge {
             BramsHook.setComposingFinisher(COMPOSING_FINISHER);
             BramsHook.setComposingCommitOnlyFinisher(CURSOR_COMPOSING_COMMITTER);
             if (ime != null && ime.C != null) {
+                GBramsSmartEngine.syncOnEditorActivate(ime.C);
                 GBramsSmartEngine.ensureInitializedAsync(ime.C);
             }
             int lang = resolveSmartLang(ime);
@@ -231,9 +262,13 @@ public final class BramsLatinBridge {
             }
         }
         try {
-            if (ime != null && ime.E != null && isTelexActive(ime)) {
+            if (ime != null && ime.E != null) {
                 pdx gc = ime.E.gc(48, 24, 0);
-                if (gc != null && gc.b != null) {
+                boolean editorCleared = (gc == null || gc.b == null || gc.b.length() == 0 || gc.c == 0);
+                if (editorCleared || (reason != null && reason.i != pdk.c)) {
+                    GBramsSmartEngine.onEditorContextReset(ime.C, sLastActiveLang, canLearn(ime));
+                }
+                if (isTelexActive(ime) && gc != null && gc.b != null) {
                     GBramsSmartEngine.armRecomposeOnSelection(gc.b, gc.c, gc.d);
                 } else {
                     GBramsSmartEngine.clearPendingRecompose();
@@ -257,20 +292,27 @@ public final class BramsLatinBridge {
                 return false;
             }
             int lang = resolveSmartLang(ime);
+            boolean identityOnly = false;
             if (lang < 0) {
-                return false;
+                if (!isIdentityOnlyEditor(ime)) {
+                    return false;
+                }
+                identityOnly = true;
+            } else {
+                sLastActiveLang = lang;
             }
-            sLastActiveLang = lang;
             View lastIv = BramsHook.getLastInputView();
-            if (lastIv != null) {
+            if (lastIv != null && lang >= 0) {
                 GBramsSmartEngine.updateProximityFromInputView(lastIv, lang);
             }
 
-            String composed = currentComposed();
-            String raw = currentRaw();
+            String composed = identityOnly ? "" : currentComposed();
+            String raw = identityOnly ? "" : currentRaw();
             String committedBefore = extractCommittedBefore(ime, composed);
-            List<GBramsSmartEngine.CandidateItem> items = GBramsSmartEngine.queryCandidates(
-                    lang, composed, raw, committedBefore, count > 0 ? count : 6);
+            List<GBramsSmartEngine.CandidateItem> items = identityOnly
+                    ? GBramsSmartEngine.queryIdentityOnlyCandidates(committedBefore, count > 0 ? count : 6)
+                    : GBramsSmartEngine.queryCandidates(
+                            lang, composed, raw, committedBefore, count > 0 ? count : 6);
 
             if (items.isEmpty()) {
                 ime.E.a(Collections.emptyList(), null, false);
@@ -280,18 +322,25 @@ public final class BramsLatinBridge {
                 return true;
             }
 
+            int acMode = GBramsSmartEngine.getAutoCorrectMode(ime.C);
             ArrayList<owu> list = new ArrayList<owu>(items.size());
             owu defaultCand = null;
             for (int i = 0; i < items.size(); i++) {
                 GBramsSmartEngine.CandidateItem it = items.get(i);
+                boolean isShortcutExpandHighlight = (i == 0
+                        && it.isPrimaryHighlight
+                        && GBramsSmartEngine.isTextShortcutsAutoExpandActive(ime.C));
+                boolean allowHighlight = it.isPrimaryHighlight
+                        && GBramsSmartEngine.shouldHighlightDefaultCandidatePure(
+                                acMode, isShortcutExpandHighlight, it.replaceBeforeChars, it.commitText, composed);
                 owr r = new owr();
                 r.a = it.displayText;
                 r.e = owt.a;
-                r.g = it.isPrimaryHighlight;
+                r.g = allowHighlight;
                 r.n = new SmartCandTag(it);
                 owu built = r.a();
                 list.add(built);
-                if (it.isPrimaryHighlight && defaultCand == null) {
+                if (allowHighlight && defaultCand == null && acMode != GBramsSmartEngine.MODE_OFF) {
                     defaultCand = built;
                 }
             }
@@ -305,6 +354,14 @@ public final class BramsLatinBridge {
     public static boolean onSelectCandidate(LatinIme ime, owu cand, boolean commit) {
         try {
             if (cand == null || !(cand.n instanceof SmartCandTag)) {
+                if (commit && cand != null && cand.a != null && ime != null) {
+                    int fbLang = resolveSmartLang(ime);
+                    if (fbLang < 0) fbLang = sLastActiveLang;
+                    GBramsSmartEngine.feedCommittedTextForLearning(
+                            fbLang >= 0 ? fbLang : GBramsSmartEngine.LANG_VI,
+                            cand.a.toString() + " ",
+                            canLearn(ime));
+                }
                 return false;
             }
             if (!commit || ime == null || ime.E == null) {
@@ -337,7 +394,7 @@ public final class BramsLatinBridge {
 
             boolean hide = isWordSuggestionsHidden(ime);
             ime.E.w(!hide && appendSpace);
-            ime.C(true, gae.a, 4);
+            ime.C(false, gae.a, 4);
             if (ime.y != null) {
                 ime.y.h();
             }
@@ -373,6 +430,23 @@ public final class BramsLatinBridge {
     private static final int InputType_CLASS_TEXT = 0x00000001;
     private static final int InputType_VARIATION_MASK = 0x00000ff0;
 
+    /**
+     * Passive observer on GoogleInputMethodService root event dispatch (phr.aw):
+     * NEVER intercepts or modifies Gboard's native Voice / AccessPoints / Toolbar pipeline,
+     * only dismisses our floating InputView suggestion capsule when native Voice or Toolbar panels open.
+     */
+    public static void onRootImeEventObserved(Object evObj) {
+        try {
+            if (!(evObj instanceof ohe)) return;
+            ohe ev = (ohe) evObj;
+            if (ev.b == null || ev.b.length == 0 || ev.b[0] == null) return;
+            int code = ev.b[0].c;
+            if (code <= -10000) {
+                com.bramsgboard.mod.GBramsSuggestionBar.onNativeToolbarOrVoiceCodeObserved(code);
+            }
+        } catch (Throwable ignore) {}
+    }
+
     public static boolean onPreEvent(LatinIme ime, ohe ev) {
         try {
             if (ime == null || ev == null || ev.b == null || ev.b.length == 0 || ime.E == null) {
@@ -381,6 +455,9 @@ public final class BramsLatinBridge {
             qbc kd = ev.b[0];
             if (kd == null) return false;
             int code = kd.c;
+            if (code <= -10000) {
+                com.bramsgboard.mod.GBramsSuggestionBar.onNativeToolbarOrVoiceCodeObserved(code);
+            }
             boolean isGlideEv = (ev.t != null && ev.t.length > 0) || code == -10028 || code == -10029;
             if (!isGlideEv) {
                 if (code == KeyEvent.KEYCODE_SPACE
@@ -416,6 +493,7 @@ public final class BramsLatinBridge {
                     || (code <= -10133 && code >= -10141)
                     || code == -101116
                     || code == -10042
+                    || code == -10217
                     || code == -700005
                     || (kd.e instanceof String && ((String) kd.e).length() > 1)) {
                 commitLiteralComposing(ime);
@@ -445,6 +523,9 @@ public final class BramsLatinBridge {
             qbc kd = ev.b[0];
             if (kd == null) return false;
             int code = kd.c;
+            if (code <= -10000) {
+                com.bramsgboard.mod.GBramsSuggestionBar.onNativeToolbarOrVoiceCodeObserved(code);
+            }
             boolean isGlideEv = (ev.t != null && ev.t.length > 0) || code == -10028 || code == -10029;
             if (!isGlideEv) {
                 if (code == KeyEvent.KEYCODE_SPACE
@@ -486,6 +567,29 @@ public final class BramsLatinBridge {
                 if (isAnyComposing()) {
                     resetAllComposing();
                 }
+                if (isIdentityOnlyEditor(ime) && (ev.u == null || ev.u.getAction() != KeyEvent.ACTION_UP)) {
+                    int effLearnLang = sLastActiveLang >= 0 ? sLastActiveLang : GBramsSmartEngine.LANG_VI;
+                    if (code == KeyEvent.KEYCODE_DEL) {
+                        pdx idGc = ime.E.gc(64, 0, 0);
+                        if (idGc != null && idGc.b != null && idGc.c > 0) {
+                            GBramsSmartEngine.onCommittedBackspace(
+                                    effLearnLang,
+                                    idGc.b.subSequence(0, Math.min(idGc.c, idGc.b.length())),
+                                    true);
+                        }
+                    } else if (code == KeyEvent.KEYCODE_SPACE) {
+                        GBramsSmartEngine.feedCommittedTextForLearning(effLearnLang, " ", true);
+                    } else if (code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_NUMPAD_ENTER) {
+                        GBramsSmartEngine.feedCommittedTextForLearning(effLearnLang, "\n", true);
+                    } else if (code == KeyEvent.KEYCODE_TAB) {
+                        GBramsSmartEngine.feedCommittedTextForLearning(effLearnLang, " ", true);
+                    } else {
+                        char idCh = extractSingleChar(kd, code, ev.u);
+                        if (idCh != 0) {
+                            GBramsSmartEngine.feedCommittedTextForLearning(effLearnLang, String.valueOf(idCh), true);
+                        }
+                    }
+                }
                 return false;
             }
             sLastActiveLang = lang;
@@ -518,7 +622,7 @@ public final class BramsLatinBridge {
                     ime.E.t(after, 1);
                     if (after.length() == 0) {
                         ime.E.w(false);
-                        ime.C(true, gae.a, 4);
+                        ime.C(false, gae.a, 4);
                         if (ime.y != null) {
                             ime.y.h();
                         }
@@ -546,13 +650,16 @@ public final class BramsLatinBridge {
                                     rev.restoreText, rev.restoreText.length(), rev.restoreText.length());
                         }
                         ime.E.w(false);
-                        ime.C(true, gae.a, 4);
+                        ime.C(false, gae.a, 4);
                         if (ime.y != null) {
                             ime.y.h();
                         }
                         ime.E.i();
                         return true;
                     }
+                    // Notify SmartEngine that 1 committed character was deleted so N-gram buffer stays clean
+                    // and user backspace+retype self-corrections are learned accurately!
+                    GBramsSmartEngine.onCommittedBackspace(lang, before, canLearn(ime));
                     // Gate 1: synchronously arm syllable before deleted char at 0ms!
                     if (lang == GBramsSmartEngine.LANG_VI) {
                         GBramsSmartEngine.armRecomposeAfterBackspace(gc.b, gc.c, gc.d);
@@ -632,7 +739,7 @@ public final class BramsLatinBridge {
                                 ime.E.g(scDec.replaceBeforeChars, 0);
                                 ime.E.d(scDec.committedWord + " ", 1);
                                 ime.E.w(!isWordSuggestionsHidden(ime));
-                                ime.C(true, gae.a, 4);
+                                ime.C(false, gae.a, 4);
                                 if (ime.y != null) {
                                     ime.y.h();
                                 }
@@ -657,7 +764,7 @@ public final class BramsLatinBridge {
                             ime.E.d(". ", 1);
                             GBramsSmartEngine.feedCommittedTextForLearning(lang, ". ", canLearn(ime));
                             ime.E.w(false);
-                            ime.C(true, gae.a, 4);
+                            ime.C(false, gae.a, 4);
                             if (ime.y != null) {
                                 ime.y.h();
                             }
@@ -668,17 +775,23 @@ public final class BramsLatinBridge {
                     sLastSpaceCommitUptimeMs = now;
                     GBramsSmartEngine.clearPendingRevert();
                     GBramsSmartEngine.clearPendingRecompose();
+                    ime.E.j();
+                    GBramsSmartEngine.feedCommittedTextForLearning(lang, " ", canLearn(ime));
                     return false;
                 }
 
                 sLastSpaceCommitUptimeMs = 0L;
 
-                // Sentence / clause punctuation while composing -> run Smart Auto-Correction!
+                // Sentence / clause punctuation while composing -> run Smart Auto-Correction (except inside emails/URLs)!
                 if (isAnyComposing() && isAutoCorrectPunctuation(ch)) {
                     boolean isComma = (ch == ',' || ch == '\u060C');
                     boolean isPeriod = (ch == '.');
-                    boolean allowPunctSpace = (ime.H == null || GBramsSmartEngine.shouldAllowCommaAutoSpaceForEditor(
-                            ime.H.inputType, ime.H.privateImeOptions)) && !isUriEditor(ime.H);
+                    String beforeComp = extractCommittedBefore(ime, currentComposed());
+                    boolean inEmailOrUrl = GBramsSmartEngine.isInsideEmailOrUrlTokenBeforeCursor(beforeComp);
+                    boolean allowPunctSpace = !inEmailOrUrl
+                            && (ime.H == null || GBramsSmartEngine.shouldAllowCommaAutoSpaceForEditor(
+                                    ime.H.inputType, ime.H.privateImeOptions))
+                            && !isUriEditor(ime.H);
                     boolean addPunctSpace = false;
                     if (isComma && allowPunctSpace && GBramsEnginePrefs.isAutoSpaceAfterComma(ime.C)) {
                         addPunctSpace = true;
@@ -688,7 +801,7 @@ public final class BramsLatinBridge {
                                 preview, preview.length(), preview.length());
                     }
                     String sep = addPunctSpace ? (String.valueOf(ch) + " ") : String.valueOf(ch);
-                    commitSmartOnSeparator(ime, lang, sep);
+                    commitSmartOnSeparator(ime, lang, sep, inEmailOrUrl);
                     if (isPeriod && addPunctSpace) {
                         sPeriodAutoSpacePending = true;
                     }
@@ -717,7 +830,7 @@ public final class BramsLatinBridge {
                             ime.E.g(scDec.replaceBeforeChars, 0);
                             ime.E.d(scDec.committedWord + sep, 1);
                             ime.E.w(false);
-                            ime.C(true, gae.a, 4);
+                            ime.C(false, gae.a, 4);
                             if (ime.y != null) {
                                 ime.y.h();
                             }
@@ -736,6 +849,10 @@ public final class BramsLatinBridge {
                     commitLiteralComposing(ime);
                     if (ch != 0) {
                         GBramsSmartEngine.feedCommittedTextForLearning(lang, String.valueOf(ch), canLearn(ime));
+                    } else if (code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_NUMPAD_ENTER) {
+                        GBramsSmartEngine.feedCommittedTextForLearning(lang, "\n", canLearn(ime));
+                    } else if (code == KeyEvent.KEYCODE_TAB) {
+                        GBramsSmartEngine.feedCommittedTextForLearning(lang, " ", canLearn(ime));
                     }
                 }
                 return false;
@@ -792,6 +909,10 @@ public final class BramsLatinBridge {
     }
 
     private static void commitSmartOnSeparator(LatinIme ime, int lang, String separator) {
+        commitSmartOnSeparator(ime, lang, separator, false);
+    }
+
+    private static void commitSmartOnSeparator(LatinIme ime, int lang, String separator, boolean forceLiteral) {
         String composed = currentComposed();
         String committedBefore = extractCommittedBefore(ime, composed);
 
@@ -808,7 +929,7 @@ public final class BramsLatinBridge {
         }
 
         GBramsSmartEngine.CommitDecision dec = GBramsSmartEngine.commitActiveComposingOnSeparator(
-                separator, isUriEditor(ime.H), committedBefore, canLearn(ime));
+                separator, forceLiteral || isUriEditor(ime.H), committedBefore, canLearn(ime));
 
         ime.E.b();
         if (dec.replaceBeforeChars > 0) {
@@ -830,7 +951,7 @@ public final class BramsLatinBridge {
         }
         boolean showNextPreds = " ".equals(separator) && !isWordSuggestionsHidden(ime);
         ime.E.w(showNextPreds);
-        ime.C(true, gae.a, 4);
+        ime.C(false, gae.a, 4);
         if (ime.y != null) {
             ime.y.h();
         }
@@ -849,7 +970,7 @@ public final class BramsLatinBridge {
         }
         ime.E.j();
         ime.E.w(false);
-        ime.C(true, gae.a, 4);
+        ime.C(false, gae.a, 4);
         if (ime.y != null) {
             ime.y.h();
         }
@@ -966,6 +1087,29 @@ public final class BramsLatinBridge {
         try {
             if (ime == null || ime.E == null) {
                 return;
+            }
+            if (!isWordSuggestionsHidden(ime) && ev != null && ev.b != null && ev.b.length > 0 && ev.b[0] != null) {
+                char postCh = extractSingleChar(ev.b[0], ev.b[0].c, ev.u);
+                if (postCh != 0 && !Character.isWhitespace(postCh)) {
+                    int postLang = resolveSmartLang(ime);
+                    if (postLang >= 0 && GBramsSmartEngine.isTextShortcutsSuggestActive(ime.C)) {
+                        pdx scGc = ime.E.gc(64, 0, 0);
+                        if (scGc != null && scGc.b != null && scGc.c > 0) {
+                            CharSequence before = scGc.b.subSequence(0, Math.min(scGc.c, scGc.b.length()));
+                            if (GBramsSmartEngine.hasCommittedShortcutMatch(ime.C, before)) {
+                                ime.E.w(true);
+                            }
+                        }
+                    } else if (postLang < 0 && isIdentityOnlyEditor(ime)) {
+                        pdx idGc = ime.E.gc(96, 0, 0);
+                        if (idGc != null && idGc.b != null && idGc.c > 0) {
+                            CharSequence before = idGc.b.subSequence(0, Math.min(idGc.c, idGc.b.length()));
+                            if (!GBramsSmartEngine.queryIdentityOnlyCandidates(before, 3).isEmpty()) {
+                                ime.E.w(true);
+                            }
+                        }
+                    }
+                }
             }
             boolean isComma = isCommaKeyEvent(ev);
             boolean isPeriod = !isComma && isPeriodKeyEvent(ev);

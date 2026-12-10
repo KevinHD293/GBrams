@@ -80,6 +80,11 @@ public final class GBramsEnginePrefs {
     public static final String KEY_VOICE_INPUT = "enable_voice_input";
     public static final String KEY_ONDEVICE_VOICE = "enable_ondevice_voice";
     public static final String KEY_VOICE_AUTO_PUNCT = "enable_enhanced_voice_typing_auto_punctuation";
+    public static final String KEY_ENABLE_JETSON = "enable_jetson";
+    public static final String KEY_ENHANCED_VOICE_TYPING = "enable_enhanced_voice_typing";
+    public static final String KEY_VOICE_AUTO_LANG_SWITCH = "enable_enhanced_voice_typing_automatic_language_switching";
+    public static final String KEY_VOICE_DIRECT_DICTATION = "enable_global_direct_to_dictation";
+    public static final String KEY_USE_BLUETOOTH_MIC = "use_bluetooth_mic";
     public static final String KEY_CLIPBOARD_OPT_IN = "clipboard_opt_in";
     public static final String KEY_CLIPBOARD_SCREENSHOT = "enable_screenshot_in_clipboard";
     public static final String KEY_INLINE_SUGGESTION = "pref_key_enable_inline_suggestion";
@@ -116,10 +121,23 @@ public final class GBramsEnginePrefs {
 
     private static volatile Backend sBackend;
     private static volatile boolean sBackendResolved;
+    private static volatile boolean sTestBackendActive;
     private static volatile Boolean sCachedCommaAutoSpace;
     private static volatile Boolean sCachedPeriodAutoSpace;
 
     private GBramsEnginePrefs() {}
+
+    public static Backend getBackendForTest() {
+        return sBackend;
+    }
+
+    public static void setBackendForTest(Backend mock) {
+        synchronized (GBramsEnginePrefs.class) {
+            sBackend = mock;
+            sTestBackendActive = (mock != null);
+            sBackendResolved = (mock != null);
+        }
+    }
 
     private static Backend backend() {
         if (!sBackendResolved) {
@@ -154,7 +172,7 @@ public final class GBramsEnginePrefs {
     }
 
     public static boolean getBool(Context ctx, String key, boolean defVal) {
-        if (ctx == null) return defVal;
+        if (ctx == null && !sTestBackendActive) return defVal;
         try {
             Backend b = backend();
             if (b != null) return b.getBoolean(ctx, key, defVal);
@@ -164,7 +182,7 @@ public final class GBramsEnginePrefs {
     }
 
     public static void putBool(Context ctx, String key, boolean val) {
-        if (ctx == null) return;
+        if (ctx == null && !sTestBackendActive) return;
         if (KEY_VIBRATE_ON.equals(key)) {
             BramsHaptics.invalidateStrengthCache();
         }
@@ -230,6 +248,38 @@ public final class GBramsEnginePrefs {
         if (sp != null) sp.edit().putString(key, val).apply();
     }
 
+    public static InputConnection resolveActiveInputConnection(InputMethodService ims) {
+        if (ims == null) return null;
+        try {
+            Backend b = backend();
+            if (b != null) {
+                InputConnection ic = b.getActiveInputConnection(ims);
+                if (ic != null) return ic;
+            }
+        } catch (Throwable ignore) {}
+        try {
+            return ims.getCurrentInputConnection();
+        } catch (Throwable ignore) {
+            return null;
+        }
+    }
+
+    public static EditorInfo resolveActiveEditorInfo(InputMethodService ims) {
+        if (ims == null) return null;
+        try {
+            Backend b = backend();
+            if (b != null) {
+                EditorInfo ei = b.getActiveEditorInfo(ims);
+                if (ei != null) return ei;
+            }
+        } catch (Throwable ignore) {}
+        try {
+            return ims.getCurrentInputEditorInfo();
+        } catch (Throwable ignore) {
+            return null;
+        }
+    }
+
     public static void requestResetInputView() {
         try {
             Backend b = backend();
@@ -240,7 +290,7 @@ public final class GBramsEnginePrefs {
     }
 
     public static void removeKey(Context ctx, String key) {
-        if (ctx == null) return;
+        if (ctx == null && !sTestBackendActive) return;
         try {
             Backend b = backend();
             if (b != null) {
@@ -353,17 +403,39 @@ public final class GBramsEnginePrefs {
     public static void setSystemFontUnified(Context ctx, boolean useSysFont) {
         BramsThemes.setSystemFont(ctx, useSysFont);
         putBool(ctx, KEY_SYSTEM_FONT, useSysFont);
-        if (ctx != null && BramsThemes.isGboardEngine(ctx)) {
+        if (ctx != null && (BramsThemes.isGboardEngine(ctx) || BramsThemes.isMineEngine(ctx))) {
+            if (BramsThemes.isMineEngine(ctx)) {
+                GBramsMineTheme.notifyMineChanged();
+            }
             requestResetInputView();
         }
     }
+
+    private static final String PREF_GBOARD_BORDER_SEEDED = "brams_gboard_key_border_seeded_v1";
 
     public static boolean isGboardKeyBorderEnabled(Context ctx) {
         return getBool(ctx, KEY_KEY_BORDER, true);
     }
 
+    public static void ensureGboardKeyBorderSeeded(Context ctx) {
+        if (ctx == null) return;
+        try {
+            SharedPreferences bsp = BramsPrefs.get(ctx);
+            if (bsp != null && !bsp.getBoolean(PREF_GBOARD_BORDER_SEEDED, false)) {
+                boolean cur = getBool(ctx, KEY_KEY_BORDER, true);
+                putBool(ctx, KEY_KEY_BORDER, cur);
+                bsp.edit().putBoolean(PREF_GBOARD_BORDER_SEEDED, true).apply();
+            }
+        } catch (Throwable ignore) {}
+    }
+
     public static void setGboardKeyBorderEnabled(Context ctx, boolean enabled) {
         putBool(ctx, KEY_KEY_BORDER, enabled);
+        if (ctx != null) {
+            SharedPreferences bsp = BramsPrefs.get(ctx);
+            if (bsp != null) bsp.edit().putBoolean(PREF_GBOARD_BORDER_SEEDED, true).apply();
+        }
+        BramsThemes.onAppearancePrefsChanged();
         requestResetInputView();
     }
 

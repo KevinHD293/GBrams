@@ -17,7 +17,7 @@ import java.util.Locale;
 /**
  * Apple HIG Spotlight-style In-App Function Search for GBrams 1.0.4:
  * - Indexes 40+ settings, sub-pages, 14 mechanical switches, 13 RGB effects, 18 keycap shapes,
- *   83 custom keycaps studio, Telex language tools, and OTA updater.
+ *   83 custom keycaps studio, LiquidGboard settings, Telex language tools, and OTA updater.
  * - Full Vietnamese diacritic-insensitive multi-token search with relevance ranking.
  * - Supports both instant 1-tap inline UISwitch toggling AND direct deep-navigation into any tab/subpage.
  */
@@ -236,24 +236,46 @@ public final class GBramsSearch {
 
         list.add(new SearchItem(
                 "engine", AppleHigUi.IOS_BLUE, AppleHigUi.ICON_PALETTE,
-                "Chế độ giao diện Brams / Gboard",
+                "Chế độ giao diện Brams / Liquid / Gboard / Của tôi",
                 "Giao diện › Bộ dựng hình bàn phím",
-                "appearance engine brams 3d mechanical gboard goc stock",
+                "appearance engine brams 3d mechanical liquidgboard kinh long trong suot blur gboard goc stock cua toi anh nen ca nhan",
                 null,
                 new ValueProvider() {
                     @Override public String currentValue(Context c) {
                         if (c == null) return "Brams";
+                        if (BramsThemes.isLiquidEngine(c)) return "Liquid";
                         if (BramsThemes.isGboardEngine(c)) return "Gboard";
+                        if (BramsThemes.isMineEngine(c)) return "Của tôi";
                         return "Brams";
                     }
                 },
                 toTab0));
 
         list.add(new SearchItem(
+                "mine_theme", AppleHigUi.IOS_PINK, AppleHigUi.ICON_PALETTE,
+                "Giao diện Của tôi (Ảnh nền cá nhân & Phím nổi / phẳng)",
+                "Giao diện › Chế độ Của tôi",
+                "cua toi mine anh nen hinh nen ca nhan thu vien anh phim noi 3d phim phang chong chim chu vien bong ky tu lam mo nen",
+                null,
+                new ValueProvider() {
+                    @Override public String currentValue(Context c) {
+                        return c != null ? GBramsMineTheme.summaryText(c) : "Ảnh cá nhân";
+                    }
+                },
+                new NavAction() {
+                    @Override public void open(BramsSettingsActivity act) {
+                        if (!BramsThemes.isMineEngine(act)) {
+                            BramsThemes.setAppearanceEngine(act, GBramsMineTheme.ENGINE_ID);
+                        }
+                        act.exitSearchAndSwitchTab(0);
+                    }
+                }));
+
+        list.add(new SearchItem(
                 "gboard_stock_theme", AppleHigUi.IOS_GREEN, AppleHigUi.ICON_KEYBOARD,
-                "Giao diện Gboard gốc (Sáng / Tối)",
+                "Giao diện Gboard gốc (Sáng / Tối / RGB)",
                 "Giao diện › Chế độ Gboard",
-                "giao dien gboard goc stock theme material 3 sang toi theo he thong vien phim khong rgb",
+                "giao dien gboard goc stock theme material 3 sang toi theo he thong vien phim rgb led",
                 null,
                 new ValueProvider() {
                     @Override public String currentValue(Context c) {
@@ -308,21 +330,29 @@ public final class GBramsSearch {
         list.add(new SearchItem(
                 "legend_scale", AppleHigUi.IOS_ORANGE, AppleHigUi.ICON_FONT,
                 "Cỡ chữ trên phím",
-                "Giao diện › Khung & Ký tự",
-                "font size co chu phong to thu nho chu cai legend scale",
+                "Giao diện & Bàn phím › Cỡ chữ trên phím (75%–130%)",
+                "font size co chu phong to thu nho chu cai legend scale gboard liquid brams",
                 null,
                 new ValueProvider() {
                     @Override public String currentValue(Context c) {
                         return c != null ? (BramsThemes.getLegendScalePct(c) + "%") : "";
                     }
                 },
-                toFrameTypo));
+                new NavAction() {
+                    @Override public void open(BramsSettingsActivity act) {
+                        if (BramsThemes.isLiquidEngine(act) || BramsThemes.isGboardEngine(act) || BramsThemes.isMineEngine(act)) {
+                            act.exitSearchAndSwitchTab(0);
+                        } else {
+                            act.exitSearchAndOpenFrameTypography();
+                        }
+                    }
+                }));
 
         list.add(new SearchItem(
                 "system_font", AppleHigUi.IOS_INDIGO, AppleHigUi.ICON_FONT,
                 "Phông chữ hệ thống",
-                "Giao diện › Khung & Ký tự",
-                "font he thong system typeface chu mac dinh phong chu",
+                "Giao diện › Khung & Ký tự / Liquid / Của tôi",
+                "font he thong system typeface chu mac dinh phong chu liquid cua toi",
                 new BoolBinding() {
                     @Override public boolean get(Context c) { return GBramsEnginePrefs.isSystemFontUnified(c); }
                     @Override public void set(Context c, boolean v) { GBramsEnginePrefs.setSystemFontUnified(c, v); }
@@ -330,7 +360,7 @@ public final class GBramsSearch {
                 null,
                 new NavAction() {
                     @Override public void open(BramsSettingsActivity act) {
-                        if (BramsThemes.isGboardEngine(act)) {
+                        if (BramsThemes.isLiquidEngine(act) || BramsThemes.isGboardEngine(act) || BramsThemes.isMineEngine(act)) {
                             act.exitSearchAndSwitchTab(0);
                         } else {
                             act.exitSearchAndOpenFrameTypography();
@@ -348,11 +378,23 @@ public final class GBramsSearch {
 
         list.add(new SearchItem(
                 "blank_keys", AppleHigUi.IOS_GRAY, AppleHigUi.ICON_KEYBOARD,
-                "Phím trơn (ẩn toàn bộ ký tự)",
-                "Giao diện › Khung & Ký tự",
-                "blank keycaps an chu tren phim stealth",
-                bramsBool(BramsThemes.PREF_BLANK_KEYS, false),
-                null, toFrameTypo));
+                "Phím trống (Ẩn toàn bộ hiển thị trên phím)",
+                "Giao diện & Bàn phím › Mọi chế độ (Brams · Liquid · Gboard · Của tôi)",
+                "phim trong phim tron blank keycaps an toan bo chu so ky hieu bieu tuong tren phim stealth cua toi",
+                new BoolBinding() {
+                    @Override public boolean get(Context c) { return BramsThemes.isBlankKeys(c); }
+                    @Override public void set(Context c, boolean v) { BramsThemes.setBlankKeys(c, v); }
+                },
+                null,
+                new NavAction() {
+                    @Override public void open(BramsSettingsActivity act) {
+                        if (BramsThemes.isLiquidEngine(act) || BramsThemes.isGboardEngine(act) || BramsThemes.isMineEngine(act)) {
+                            act.exitSearchAndSwitchTab(0);
+                        } else {
+                            act.exitSearchAndOpenFrameTypography();
+                        }
+                    }
+                }));
 
         list.add(new SearchItem(
                 "theme_wave", AppleHigUi.IOS_PURPLE, AppleHigUi.ICON_SPARKLE,
@@ -361,6 +403,28 @@ public final class GBramsSearch {
                 "theme wave chuyen canh chu de",
                 bramsBool(BramsThemes.PREF_THEME_WAVE, true),
                 null, toFrameTypo));
+
+        list.add(new SearchItem(
+                "liquid_glass", AppleHigUi.IOS_CYAN, AppleHigUi.ICON_DROP,
+                "Tinh chỉnh kính lỏng LiquidGboard",
+                "Giao diện › Chế độ Liquid",
+                "liquid glass khuc xa do day do sau tan sac do mo suong mau nhuom do lun phim kinh vuot xuong de an",
+                null, null,
+                new NavAction() {
+                    @Override public void open(BramsSettingsActivity act) {
+                        if (!BramsThemes.isLiquidEngine(act)) {
+                            BramsThemes.setAppearanceEngine(act, "liquid");
+                        }
+                        act.exitSearchAndSwitchTab(0);
+                    }
+                }));
+
+        list.add(new SearchItem(
+                "liquid_rgb", AppleHigUi.IOS_GREEN, AppleHigUi.ICON_RAINBOW,
+                "Đèn LED RGB & Ánh sáng mặt kính Liquid",
+                "Ánh sáng › Chế độ đèn RGB & Mặt kính",
+                "liquid rgb led anh sang mat kinh den nen phim kinh gon song chu ky quang pho " + rgbKeywords,
+                null, null, toTab2));
 
         // --- TAB 2: CẢM GIÁC GÕ, ÂM THANH SWITCH & XÚC GIÁC ---
         list.add(new SearchItem(
@@ -500,6 +564,57 @@ public final class GBramsSearch {
                 bramsBool(BramsEffects.PREF_PRESS_COLOR_ON, false),
                 null, toTab2));
 
+        final NavAction toGboardPatchesLights = new NavAction() {
+            @Override
+            public void open(BramsSettingsActivity act) {
+                if (!BramsThemes.isGboardEngine(act)) {
+                    BramsThemes.setAppearanceEngine(act, "gboard");
+                }
+                act.exitSearchAndSwitchTab(2);
+            }
+        };
+
+        String gpEffectsKeywords = joinArray(GBramsGboardPatchesUi.EFFECT_MODE_LABELS, GBramsGboardPatchesUi.KEY_COLOR_MODE_LABELS)
+                + " " + joinArray(GBramsGboardPatchesUi.KEY_MOTION_LABELS, GBramsGboardPatchesUi.PALETTE_LABELS);
+
+        list.add(new SearchItem(
+                "gboard_patches_effects", AppleHigUi.IOS_PINK, AppleHigUi.ICON_MAGIC,
+                "Hiệu ứng nhấn phím GboardPatches",
+                "Ánh sáng › GboardPatches (Bàn phím Gboard gốc)",
+                "gboardpatches gboard patches hieu ung nhan phim cuong do kieu hieu ung bang mau mau phim khi nhan chuyen dong phim chuyen dong tren goi y " + gpEffectsKeywords,
+                new BoolBinding() {
+                    @Override public boolean get(Context c) {
+                        return GBramsGboardPatchesUi.isEffectsMasterEnabled(c);
+                    }
+                    @Override public void set(Context c, boolean v) {
+                        GBramsGboardPatchesUi.putSyncedBool(
+                                c, GBramsGboardPatchesUi.PREF_FILE_PATCHES, GBramsGboardPatchesUi.KEY_EFFECTS_MASTER, v);
+                    }
+                },
+                null,
+                toGboardPatchesLights));
+
+        list.add(new SearchItem(
+                "gboard_patches_footer_order", AppleHigUi.IOS_YELLOW, AppleHigUi.ICON_SMILE,
+                "Thứ tự tab ký hiệu (Emoji / GIF / Nhãn dán)",
+                "Ánh sáng › GboardPatches (Bàn phím Gboard gốc)",
+                "gboardpatches thu tu tab ky hieu sap xep emoji gif nhan dan emoticon ky hieu mo rong jasondev",
+                null,
+                new ValueProvider() {
+                    @Override public String currentValue(Context c) {
+                        return GBramsGboardPatchesUi.footerOrderSummary(GBramsGboardPatchesUi.readFooterOrder(c));
+                    }
+                },
+                new NavAction() {
+                    @Override public void open(BramsSettingsActivity act) {
+                        if (!BramsThemes.isGboardEngine(act)) {
+                            BramsThemes.setAppearanceEngine(act, "gboard");
+                        }
+                        act.exitSearchAndSwitchTab(2);
+                        GBramsGboardPatchesUi.openFooterOrderSubPage(act);
+                    }
+                }));
+
         // --- TAB 4: BÀN PHÍM, NGÔN NGỮ TELEX, CỬ CHỈ PHÍM CÁCH & CÔNG CỤ ---
         list.add(new SearchItem(
                 "space_cursor", AppleHigUi.IOS_TEAL, AppleHigUi.ICON_SPRING,
@@ -580,9 +695,9 @@ public final class GBramsSearch {
 
         list.add(new SearchItem(
                 "vi_enhanced_telex", AppleHigUi.IOS_TEAL, AppleHigUi.ICON_SPARKLE,
-                "Telex tốc ký phụ âm kép",
-                "Bàn phím › Ngôn ngữ & Kiểu gõ",
-                "telex toc ky phu am kep cc ch gg gi kk kh nn ng pp ph qq qu tt th uu uo",
+                "Telex tốc ký phụ âm kép (cc=ch, kk=kh)",
+                "Bàn phím › Gõ thông minh & Ngôn ngữ",
+                "telex toc ky phu am kep go cc thanh ch kk thanh kh tat phu am kep cc ch gg gi kk kh nn ng pp ph qq qu tt th uu uo",
                 new BoolBinding() {
                     @Override public boolean get(Context c) { return GBramsSmartEngine.isViEnhancedTelex(c); }
                     @Override public void set(Context c, boolean v) { GBramsSmartEngine.setViEnhancedTelex(c, v); }
@@ -610,6 +725,32 @@ public final class GBramsSearch {
                     @Override public void set(Context c, boolean v) { GBramsSmartEngine.setViQuickSuffix(c, v); }
                 },
                 null, toLangSettings));
+
+        list.add(new SearchItem(
+                "japanese_keyboard_layout", AppleHigUi.IOS_RED, AppleHigUi.ICON_GLOBE,
+                "Bố cục Romaji & Kana (QWERTY / 12 phím / Godan)",
+                "Bàn phím › Ngôn ngữ & Kiểu gõ",
+                "tieng nhat nhat ban japanese qwerty romaji kana hiragana kanji 12 phim godan 50 am viet tay bo cuc",
+                null,
+                new ValueProvider() {
+                    @Override public String currentValue(Context c) {
+                        return GBramsSmartEngine.getJaKeyboardLayoutLabel(c);
+                    }
+                },
+                toLangSettings));
+
+        list.add(new SearchItem(
+                "korean_keyboard_layout", AppleHigUi.IOS_TEAL, AppleHigUi.ICON_GLOBE,
+                "Bố cục Hangul (2-Bulsik / Đơn âm 단모음 / 10 phím)",
+                "Bàn phím › Ngôn ngữ & Kiểu gõ",
+                "tieng han han quoc korean hangul 2 bulsik two bulsik dubeolsik 두벌식 don am nguyen am don single vowel danmoeum 단모음 10 phim 10key cheonjiin 10키 천지인",
+                null,
+                new ValueProvider() {
+                    @Override public String currentValue(Context c) {
+                        return GBramsSmartEngine.getKoKeyboardLayoutLabel(c);
+                    }
+                },
+                toLangSettings));
 
         list.add(new SearchItem(
                 "dictionary", AppleHigUi.IOS_INDIGO, AppleHigUi.ICON_BOOK,
@@ -860,17 +1001,41 @@ public final class GBramsSearch {
 
         list.add(new SearchItem(
                 "clipboard", AppleHigUi.IOS_ORANGE, AppleHigUi.ICON_CLIPBOARD,
-                "Bảng nhớ tạm",
+                "Bảng nhớ tạm & Mẫu câu ghim sẵn",
                 "Bàn phím › Công cụ & Tiện ích",
-                "clipboard sao chep copy paste dan lich su nho tam",
-                null, null, gboardHeaderNav(GBramsEnginePrefs.HEADER_CLIPBOARD)));
+                "clipboard sao chep copy paste dan lich su nho tam tat tu xoa 1 gio 10 muc gan nhat gioi han so luong ghim co dinh mau cau so cot",
+                null,
+                new ValueProvider() {
+                    @Override public String currentValue(Context c) {
+                        if (c == null) return "";
+                        int m = GBramsToolsUi.getClipboardRetentionMode(c);
+                        return m == GBramsToolsUi.CLIP_RETENTION_INFINITE
+                                ? (GBramsToolsUi.getClipboardMaxCountValue(c) + " mục gần nhất")
+                                : "Tự dọn";
+                    }
+                },
+                gboardHeaderNav(GBramsEnginePrefs.HEADER_CLIPBOARD)));
 
         list.add(new SearchItem(
                 "voice_typing", AppleHigUi.IOS_RED, AppleHigUi.ICON_MIC,
                 "Nhập liệu bằng giọng nói",
                 "Bàn phím › Công cụ & Tiện ích",
-                "voice typing micro doc van ban giong noi",
+                "voice typing micro doc van ban giong noi rambler ai giong noi nhap giong noi ai micro bluetooth tat tieng bip",
                 null, null, gboardHeaderNav(GBramsEnginePrefs.HEADER_VOICE)));
+
+        list.add(new SearchItem(
+                "voice_rambler", AppleHigUi.IOS_PURPLE, AppleHigUi.ICON_SPARKLE,
+                "Chế độ giọng nói AI Rambler",
+                "Bàn phím › Công cụ & Tiện ích › Nhập liệu bằng giọng nói",
+                "rambler ai rambler jetson ai giong noi nhap giong noi ai ra lenh giong noi",
+                null,
+                new ValueProvider() {
+                    @Override public String currentValue(Context c) {
+                        int m = GBramsToolsUi.getVoiceDictationMode(c);
+                        return GBramsToolsUi.VOICE_MODE_LABELS_VI[m];
+                    }
+                },
+                gboardHeaderNav(GBramsEnginePrefs.HEADER_VOICE)));
 
         list.add(new SearchItem(
                 "emoji_gif", AppleHigUi.IOS_YELLOW, AppleHigUi.ICON_SMILE,
@@ -965,6 +1130,23 @@ public final class GBramsSearch {
                     @Override public void open(BramsSettingsActivity act) {
                         act.exitSearchAndSwitchTab(3);
                         GBramsUpdater.checkManual(act, null);
+                    }
+                }));
+
+        list.add(new SearchItem(
+                "donate", AppleHigUi.IOS_ORANGE, AppleHigUi.ICON_COFFEE,
+                "Ủng hộ tác giả (Mời cà phê ☕)",
+                "Bàn phím › Ủng hộ tác giả",
+                "donate ung ho tac gia moi ca phe coffee tra sua pho mbbank mb bank vietqr qr napas 89988889993 nguyen quoc hung nuoi tac gia",
+                null,
+                new ValueProvider() {
+                    @Override public String currentValue(Context c) {
+                        return GBramsDonateUi.BANK_SHORT;
+                    }
+                },
+                new NavAction() {
+                    @Override public void open(BramsSettingsActivity act) {
+                        act.exitSearchAndOpenDonate();
                     }
                 }));
 

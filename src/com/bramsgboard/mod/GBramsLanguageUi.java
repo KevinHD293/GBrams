@@ -60,9 +60,99 @@ public final class GBramsLanguageUi {
         return "Chuẩn phổ thông: aa → â, aw → ă, ee → ê, oo → ô, ow → ơ, uw/w → ư, dd → đ, s/f/r/x/j/z";
     }
 
+    public static boolean anyVietnameseEnabled(List<String> enabled) {
+        if (enabled == null) return false;
+        for (int i = 0; i < enabled.size(); i++) {
+            if (shouldOfferViMethodPicker(enabled.get(i))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static boolean shouldOfferJaLayoutPicker(String tag) {
+        if (tag == null) return false;
+        String t = tag.trim().toLowerCase(Locale.ROOT);
+        return "ja-jp".equals(t) || "ja".equals(t) || t.startsWith("ja-") || t.startsWith("ja_");
+    }
+
+    public static boolean anyJapaneseEnabled(List<String> enabled) {
+        if (enabled == null) return false;
+        for (int i = 0; i < enabled.size(); i++) {
+            if (shouldOfferJaLayoutPicker(enabled.get(i))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static String formatJaLayoutBadgeLabel(String jaLayoutLabel) {
+        String lbl = (jaLayoutLabel != null && !jaLayoutLabel.trim().isEmpty())
+                ? jaLayoutLabel.trim()
+                : "QWERTY";
+        return lbl + " \u25be";
+    }
+
+    public static String describeJaKeyboardLayout(String layoutId) {
+        String norm = GBramsSmartEngine.normalizeJaKeyboardLayout(layoutId);
+        if (GBramsSmartEngine.JA_LAYOUT_12KEYS.equals(norm)) {
+            return "Bàn phím 12 ô Kana (あ · か · さ) vuốt 4 hướng kiểu điện thoại Nhật Bản";
+        }
+        if (GBramsSmartEngine.JA_LAYOUT_GODAN.equals(norm)) {
+            return "Bố cục 5 hàng nguyên âm A·I·U·E·O kết hợp cột phụ âm tốc ký";
+        }
+        if (GBramsSmartEngine.JA_LAYOUT_50KEYS.equals(norm)) {
+            return "Bảng 50 âm Hiragana (Gojūon) đầy đủ trực quan trên màn hình";
+        }
+        if (GBramsSmartEngine.JA_LAYOUT_HANDWRITING.equals(norm)) {
+            return "Vẽ nét chữ Kanji · Hiragana · Katakana trực tiếp bằng tay hoặc bút";
+        }
+        return "Chuẩn Gboard quốc tế: gõ chữ cái QWERTY (Romaji) tự ghép Hiragana & chuyển đổi Kanji";
+    }
+
+    public static boolean shouldOfferKoLayoutPicker(String tag) {
+        if (tag == null) return false;
+        String t = tag.trim().toLowerCase(Locale.ROOT);
+        return "ko-kr".equals(t) || "ko".equals(t) || t.startsWith("ko-") || t.startsWith("ko_");
+    }
+
+    public static boolean anyKoreanEnabled(List<String> enabled) {
+        if (enabled == null) return false;
+        for (int i = 0; i < enabled.size(); i++) {
+            if (shouldOfferKoLayoutPicker(enabled.get(i))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static String formatKoLayoutBadgeLabel(String koLayoutLabel) {
+        String lbl = (koLayoutLabel != null && !koLayoutLabel.trim().isEmpty())
+                ? koLayoutLabel.trim()
+                : "2-Bulsik";
+        return lbl + " \u25be";
+    }
+
+    public static String describeKoKeyboardLayout(String layoutId) {
+        String norm = GBramsSmartEngine.normalizeKoKeyboardLayout(layoutId);
+        if (GBramsSmartEngine.KO_LAYOUT_SINGLE_VOWEL.equals(norm)) {
+            return "Bàn phím đơn âm chuẩn Gboard (단모음): ㅂㅈㄷㄱㅅ ㅗㅐㅔ · gõ đúp nguyên âm để ghép ㅛㅕㅑㅠㅒㅖ";
+        }
+        if (GBramsSmartEngine.KO_LAYOUT_10KEY.equals(norm)) {
+            return "Bàn phím 10 phím truyền thống (천지인 / 10키): ghép nét ㅣ · ㆍ · ㅡ và cụm phụ âm Hangul";
+        }
+        return "Chuẩn 2-Bulsik phổ thông (두벌식): phụ âm bên trái, nguyên âm bên phải chuẩn Gboard";
+    }
+
     private static String subtitleForLangTag(Context ctx, String tag) {
         if (shouldOfferViMethodPicker(tag)) {
             return "Kiểu gõ: " + GBramsSmartEngine.getViInputMethodLabel(ctx) + " · Chạm để đổi kiểu gõ";
+        }
+        if (shouldOfferJaLayoutPicker(tag)) {
+            return "Bố cục: " + GBramsSmartEngine.getJaKeyboardLayoutLabel(ctx) + " · Chạm để đổi QWERTY / Kana";
+        }
+        if (shouldOfferKoLayoutPicker(tag)) {
+            return "Bố cục: " + GBramsSmartEngine.getKoKeyboardLayoutLabel(ctx) + " · Chạm để đổi 2-Bulsik / 단모음";
         }
         int idx = GBramsSmartEngine.findCatalogLangIndex(tag);
         if (idx >= 0) {
@@ -162,6 +252,278 @@ public final class GBramsLanguageUi {
             card.addView(optRow, rlp);
         }
 
+        LinearLayout enhRow = new LinearLayout(act);
+        enhRow.setOrientation(LinearLayout.HORIZONTAL);
+        enhRow.setGravity(Gravity.CENTER_VERTICAL);
+        enhRow.setPadding(p.px(12f), p.px(10f), p.px(10f), p.px(10f));
+        GradientDrawable enhBg = new GradientDrawable();
+        enhBg.setCornerRadius(p.dp * 12f);
+        enhBg.setColor(p.dark ? 0xFF28282D : 0xFFF2F2F7);
+        enhRow.setBackground(enhBg);
+
+        LinearLayout enhCol = new LinearLayout(act);
+        enhCol.setOrientation(LinearLayout.VERTICAL);
+        enhCol.addView(AppleHigUi.label(
+                act, "Telex tốc ký phụ âm kép (cc=ch, kk=kh)", 14.5f, p.label, 0));
+        TextView enhSub = AppleHigUi.label(
+                act, "Gõ cc=ch, gg=gi, kk=kh, nn=ng, pp=ph, qq=qu, tt=th, uu=ươ",
+                11.8f, p.secondaryLabel, 0);
+        enhSub.setPadding(0, p.px(2f), p.px(6f), 0);
+        enhCol.addView(enhSub);
+        enhRow.addView(enhCol, new LinearLayout.LayoutParams(0, AppleHigUi.WRAP, 1f));
+
+        final AppleHigUi.HigSwitchView dlgEnhSw = new AppleHigUi.HigSwitchView(
+                p, GBramsSmartEngine.isViEnhancedTelex(act));
+        dlgEnhSw.setClickable(true);
+        dlgEnhSw.setListener(new AppleHigUi.ToggleListener() {
+            @Override
+            public void onToggle(boolean checked) {
+                GBramsSmartEngine.setViEnhancedTelex(act, checked);
+                if (onSelectedCallback != null) onSelectedCallback.run();
+                GBramsTypingUi.onActivityResume();
+            }
+        });
+        dlgEnhSw.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                dlgEnhSw.toggleFromUser();
+            }
+        });
+        LinearLayout.LayoutParams dlgSwLp = new LinearLayout.LayoutParams(p.px(51f), p.px(31f));
+        dlgSwLp.leftMargin = p.px(8f);
+        enhRow.addView(dlgEnhSw, dlgSwLp);
+        enhRow.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                dlgEnhSw.toggleFromUser();
+            }
+        });
+        LinearLayout.LayoutParams enhLp = new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP);
+        enhLp.topMargin = p.px(10f);
+        card.addView(enhRow, enhLp);
+
+        TextView closeBtn = AppleHigUi.label(act, "Đóng", 15f, p.blue, 1);
+        closeBtn.setGravity(Gravity.CENTER);
+        closeBtn.setPadding(p.px(12f), p.px(12f), p.px(12f), p.px(4f));
+        closeBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                dlg.dismiss();
+            }
+        });
+        LinearLayout.LayoutParams closeLp = new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP);
+        closeLp.topMargin = p.px(6f);
+        card.addView(closeBtn, closeLp);
+
+        dlg.setContentView(card);
+        Window w = dlg.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(0));
+            w.setLayout(targetW, AppleHigUi.WRAP);
+        }
+        dlg.show();
+    }
+
+    public static void showJapaneseLayoutDialog(
+            final BramsSettingsActivity act, final Runnable onSelectedCallback) {
+        if (act == null || act.isFinishing()) return;
+        final AppleHigUi.HigPalette p = act.hig != null ? act.hig : AppleHigUi.HigPalette.fromContext(act);
+        final Dialog dlg = new Dialog(act);
+        dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        dlg.setCanceledOnTouchOutside(true);
+
+        DisplayMetrics dm = act.getResources().getDisplayMetrics();
+        float fontScale = act.getResources().getConfiguration() != null
+                ? act.getResources().getConfiguration().fontScale
+                : 1.0f;
+        int targetW = GBramsUpdater.computePopupWidthPx(dm.widthPixels, p.dp, fontScale);
+
+        LinearLayout card = new LinearLayout(act);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(p.px(18f), p.px(18f), p.px(18f), p.px(14f));
+        GradientDrawable cardBg = new GradientDrawable();
+        cardBg.setCornerRadius(p.dp * 20f);
+        cardBg.setColor(p.dark ? 0xFF1E1E22 : 0xFFFFFFFF);
+        cardBg.setStroke(Math.max(1, Math.round(p.dp * 0.7f)), p.separator);
+        card.setBackground(cardBg);
+
+        card.addView(AppleHigUi.label(act, "Chọn bố cục bàn phím Tiếng Nhật", 17.5f, p.label, 1));
+        TextView sub = AppleHigUi.label(
+                act,
+                "Bàn phím Tiếng Nhật chuẩn Gboard (mặc định QWERTY Romaji):",
+                13f, p.secondaryLabel, 0);
+        sub.setPadding(0, p.px(4f), 0, p.px(12f));
+        card.addView(sub);
+
+        final String curLayout = GBramsSmartEngine.getJaKeyboardLayout(act);
+        for (int i = 0; i < GBramsSmartEngine.JA_LAYOUT_IDS.length; i++) {
+            final String layoutId = GBramsSmartEngine.JA_LAYOUT_IDS[i];
+            final String layoutLabel = GBramsSmartEngine.JA_LAYOUT_LABELS_VI[i];
+            final boolean chosen = layoutId.equals(curLayout);
+
+            LinearLayout optRow = new LinearLayout(act);
+            optRow.setOrientation(LinearLayout.HORIZONTAL);
+            optRow.setGravity(Gravity.CENTER_VERTICAL);
+            optRow.setPadding(p.px(12f), p.px(10f), p.px(12f), p.px(10f));
+            optRow.setClickable(true);
+
+            GradientDrawable optBg = new GradientDrawable();
+            optBg.setCornerRadius(p.dp * 12f);
+            optBg.setColor(chosen
+                    ? ((p.blue & 0x00FFFFFF) | (p.dark ? 0x2E000000 : 0x16000000))
+                    : (p.dark ? 0xFF28282D : 0xFFF2F2F7));
+            if (chosen) {
+                optBg.setStroke(Math.max(1, p.px(1.5f)), p.blue);
+            }
+            optRow.setBackground(optBg);
+
+            LinearLayout col = new LinearLayout(act);
+            col.setOrientation(LinearLayout.VERTICAL);
+            col.addView(AppleHigUi.label(
+                    act, layoutLabel, 15.5f, chosen ? p.blue : p.label, chosen ? 1 : 0));
+            TextView descTv = AppleHigUi.label(
+                    act, describeJaKeyboardLayout(layoutId), 12f, p.secondaryLabel, 0);
+            descTv.setPadding(0, p.px(2f), p.px(6f), 0);
+            col.addView(descTv);
+            optRow.addView(col, new LinearLayout.LayoutParams(0, AppleHigUi.WRAP, 1f));
+
+            if (chosen) {
+                AppleHigUi.VectorGlyphView chk = new AppleHigUi.VectorGlyphView(
+                        act, AppleHigUi.ICON_CHECK, p.blue);
+                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(p.px(18f), p.px(18f));
+                clp.leftMargin = p.px(8f);
+                optRow.addView(chk, clp);
+            }
+
+            optRow.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    BramsSound.playFx(act, BramsSound.FX_SWITCH);
+                    GBramsSmartEngine.setJaKeyboardLayout(act, layoutId);
+                    GBramsSmartEngine.selectActiveLanguageTag(act, "ja-JP");
+                    dlg.dismiss();
+                    if (onSelectedCallback != null) onSelectedCallback.run();
+                    GBramsTypingUi.onActivityResume();
+                    Toast.makeText(act, "Đã chọn bố cục Tiếng Nhật: " + layoutLabel, Toast.LENGTH_SHORT).show();
+                }
+            });
+
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP);
+            if (i > 0) rlp.topMargin = p.px(8f);
+            card.addView(optRow, rlp);
+        }
+
+        TextView closeBtn = AppleHigUi.label(act, "Đóng", 15f, p.blue, 1);
+        closeBtn.setGravity(Gravity.CENTER);
+        closeBtn.setPadding(p.px(12f), p.px(12f), p.px(12f), p.px(4f));
+        closeBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                dlg.dismiss();
+            }
+        });
+        LinearLayout.LayoutParams closeLp = new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP);
+        closeLp.topMargin = p.px(6f);
+        card.addView(closeBtn, closeLp);
+
+        dlg.setContentView(card);
+        Window w = dlg.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(0));
+            w.setLayout(targetW, AppleHigUi.WRAP);
+        }
+        dlg.show();
+    }
+
+    public static void showKoreanLayoutDialog(
+            final BramsSettingsActivity act, final Runnable onSelectedCallback) {
+        if (act == null || act.isFinishing()) return;
+        final AppleHigUi.HigPalette p = act.hig != null ? act.hig : AppleHigUi.HigPalette.fromContext(act);
+        final Dialog dlg = new Dialog(act);
+        dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        dlg.setCanceledOnTouchOutside(true);
+
+        DisplayMetrics dm = act.getResources().getDisplayMetrics();
+        float fontScale = act.getResources().getConfiguration() != null
+                ? act.getResources().getConfiguration().fontScale
+                : 1.0f;
+        int targetW = GBramsUpdater.computePopupWidthPx(dm.widthPixels, p.dp, fontScale);
+
+        LinearLayout card = new LinearLayout(act);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(p.px(18f), p.px(18f), p.px(18f), p.px(14f));
+        GradientDrawable cardBg = new GradientDrawable();
+        cardBg.setCornerRadius(p.dp * 20f);
+        cardBg.setColor(p.dark ? 0xFF1E1E22 : 0xFFFFFFFF);
+        cardBg.setStroke(Math.max(1, Math.round(p.dp * 0.7f)), p.separator);
+        card.setBackground(cardBg);
+
+        card.addView(AppleHigUi.label(act, "Chọn bố cục bàn phím Tiếng Hàn", 17.5f, p.label, 1));
+        TextView sub = AppleHigUi.label(
+                act,
+                "Đầy đủ 3 bố cục Tiếng Hàn chuẩn Gboard gốc (2-Bulsik, Đơn âm 단모음, 10 phím):",
+                13f, p.secondaryLabel, 0);
+        sub.setPadding(0, p.px(4f), 0, p.px(12f));
+        card.addView(sub);
+
+        final String curLayout = GBramsSmartEngine.getKoKeyboardLayout(act);
+        for (int i = 0; i < GBramsSmartEngine.KO_LAYOUT_IDS.length; i++) {
+            final String layoutId = GBramsSmartEngine.KO_LAYOUT_IDS[i];
+            final String layoutLabel = GBramsSmartEngine.KO_LAYOUT_LABELS_VI[i];
+            final boolean chosen = layoutId.equals(curLayout);
+
+            LinearLayout optRow = new LinearLayout(act);
+            optRow.setOrientation(LinearLayout.HORIZONTAL);
+            optRow.setGravity(Gravity.CENTER_VERTICAL);
+            optRow.setPadding(p.px(12f), p.px(10f), p.px(12f), p.px(10f));
+            optRow.setClickable(true);
+
+            GradientDrawable optBg = new GradientDrawable();
+            optBg.setCornerRadius(p.dp * 12f);
+            optBg.setColor(chosen
+                    ? ((p.blue & 0x00FFFFFF) | (p.dark ? 0x2E000000 : 0x16000000))
+                    : (p.dark ? 0xFF28282D : 0xFFF2F2F7));
+            if (chosen) {
+                optBg.setStroke(Math.max(1, p.px(1.5f)), p.blue);
+            }
+            optRow.setBackground(optBg);
+
+            LinearLayout col = new LinearLayout(act);
+            col.setOrientation(LinearLayout.VERTICAL);
+            col.addView(AppleHigUi.label(
+                    act, layoutLabel, 15.5f, chosen ? p.blue : p.label, chosen ? 1 : 0));
+            TextView descTv = AppleHigUi.label(
+                    act, describeKoKeyboardLayout(layoutId), 12f, p.secondaryLabel, 0);
+            descTv.setPadding(0, p.px(2f), p.px(6f), 0);
+            col.addView(descTv);
+            optRow.addView(col, new LinearLayout.LayoutParams(0, AppleHigUi.WRAP, 1f));
+
+            if (chosen) {
+                AppleHigUi.VectorGlyphView chk = new AppleHigUi.VectorGlyphView(
+                        act, AppleHigUi.ICON_CHECK, p.blue);
+                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(p.px(18f), p.px(18f));
+                clp.leftMargin = p.px(8f);
+                optRow.addView(chk, clp);
+            }
+
+            optRow.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    BramsSound.playFx(act, BramsSound.FX_SWITCH);
+                    GBramsSmartEngine.setKoKeyboardLayout(act, layoutId);
+                    GBramsSmartEngine.selectActiveLanguageTag(act, "ko-KR");
+                    dlg.dismiss();
+                    if (onSelectedCallback != null) onSelectedCallback.run();
+                    GBramsTypingUi.onActivityResume();
+                    Toast.makeText(act, "Đã chọn bố cục Tiếng Hàn: " + layoutLabel, Toast.LENGTH_SHORT).show();
+                }
+            });
+
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP);
+            if (i > 0) rlp.topMargin = p.px(8f);
+            card.addView(optRow, rlp);
+        }
+
         TextView closeBtn = AppleHigUi.label(act, "Đóng", 15f, p.blue, 1);
         closeBtn.setGravity(Gravity.CENTER);
         closeBtn.setPadding(p.px(12f), p.px(12f), p.px(12f), p.px(4f));
@@ -214,7 +576,113 @@ public final class GBramsLanguageUi {
         AppleHigUi.mountInsetCard(p, viMethodWrap, methodCard);
         host.addView(viMethodWrap, new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP));
 
-        // 3. CHỌN NGÔN NGỮ BÀN PHÍM (Tìm nhanh + Bật/tắt 1 hoặc nhiều ngôn ngữ)
+        // 3. QUY TẮC BỎ DẤU & TỐC KÝ TIẾNG VIỆT — placed directly below Kiểu gõ Tiếng Việt so it is never buried under 44 languages!
+        final LinearLayout viRulesWrap = new LinearLayout(ctx);
+        viRulesWrap.setOrientation(LinearLayout.VERTICAL);
+        AppleHigUi.addSectionHeader(p, viRulesWrap, "Quy tắc bỏ dấu & Gõ nhanh");
+        LinearLayout rulesCard = AppleHigUi.createInsetCard(p);
+
+        AppleHigUi.addSwitchRow(
+                p, rulesCard, AppleHigUi.IOS_BLUE, AppleHigUi.ICON_KEYBOARD,
+                "Bỏ dấu tự do",
+                "Cho phép đặt dấu thanh ở bất kỳ vị trí nào trong âm tiết",
+                GBramsSmartEngine.isViMarkAnywhere(ctx),
+                new AppleHigUi.ToggleListener() {
+                    @Override
+                    public void onToggle(boolean checked) {
+                        GBramsSmartEngine.setViMarkAnywhere(ctx, checked);
+                    }
+                });
+
+        AppleHigUi.addSwitchRow(
+                p, rulesCard, AppleHigUi.IOS_INDIGO, AppleHigUi.ICON_FONT,
+                "Đặt dấu kiểu mới (oà, uý)",
+                "Dùng hoà, thuý thay cho quy tắc cũ hòa, thúy",
+                GBramsSmartEngine.isViModernStyle(ctx),
+                new AppleHigUi.ToggleListener() {
+                    @Override
+                    public void onToggle(boolean checked) {
+                        GBramsSmartEngine.setViModernStyle(ctx, checked);
+                    }
+                });
+
+        AppleHigUi.addSwitchRow(
+                p, rulesCard, AppleHigUi.IOS_GREEN, AppleHigUi.ICON_MAGIC,
+                "Tự khôi phục phím từ nước ngoài",
+                "Tự trả lại chuỗi phím gốc khi từ không hợp âm tiết Tiếng Việt",
+                GBramsSmartEngine.isViAutoRecover(ctx),
+                new AppleHigUi.ToggleListener() {
+                    @Override
+                    public void onToggle(boolean checked) {
+                        GBramsSmartEngine.setViAutoRecover(ctx, checked);
+                    }
+                });
+
+        final AppleHigUi.HigSwitchView viEnhancedSw = AppleHigUi.addSwitchRow(
+                p, rulesCard, AppleHigUi.IOS_TEAL, AppleHigUi.ICON_SPARKLE,
+                "Telex tốc ký phụ âm kép (cc=ch, kk=kh)",
+                "Cho phép gõ cc=ch, gg=gi, kk=kh, nn=ng, pp=ph, qq=qu, tt=th, uu=ươ",
+                GBramsSmartEngine.isViEnhancedTelex(ctx),
+                new AppleHigUi.ToggleListener() {
+                    @Override
+                    public void onToggle(boolean checked) {
+                        GBramsSmartEngine.setViEnhancedTelex(ctx, checked);
+                        GBramsTypingUi.onActivityResume();
+                    }
+                });
+
+        AppleHigUi.addSwitchRow(
+                p, rulesCard, AppleHigUi.IOS_ORANGE, AppleHigUi.ICON_HAND_TAP,
+                "Gõ nhanh phụ âm đầu",
+                "Gõ f, j, w thay cho ph, gi, qu (ví dụ: wá → quá)",
+                GBramsSmartEngine.isViQuickPrefix(ctx),
+                new AppleHigUi.ToggleListener() {
+                    @Override
+                    public void onToggle(boolean checked) {
+                        GBramsSmartEngine.setViQuickPrefix(ctx, checked);
+                    }
+                });
+
+        AppleHigUi.addSwitchRow(
+                p, rulesCard, AppleHigUi.IOS_PURPLE, AppleHigUi.ICON_HAND_TAP,
+                "Gõ nhanh phụ âm cuối",
+                "Gõ g, h, k thay cho ng, nh, ch (ví dụ: ảh → ảnh)",
+                GBramsSmartEngine.isViQuickSuffix(ctx),
+                new AppleHigUi.ToggleListener() {
+                    @Override
+                    public void onToggle(boolean checked) {
+                        GBramsSmartEngine.setViQuickSuffix(ctx, checked);
+                    }
+                });
+
+        AppleHigUi.mountInsetCard(p, viRulesWrap, rulesCard);
+        host.addView(viRulesWrap, new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP));
+
+        // 3b. BỐ CỤC BÀN PHÍM TIẾNG NHẬT (QWERTY ROMAJI / 12 PHÍM KANA / GODAN / 50 ÂM / VIẾT TAY)
+        final LinearLayout jaLayoutWrap = new LinearLayout(ctx);
+        jaLayoutWrap.setOrientation(LinearLayout.VERTICAL);
+        AppleHigUi.addSectionHeader(p, jaLayoutWrap, "Bố cục bàn phím Tiếng Nhật");
+        final LinearLayout jaLayoutCard = AppleHigUi.createInsetCard(p);
+        final LinearLayout jaLayoutBox = new LinearLayout(ctx);
+        jaLayoutBox.setOrientation(LinearLayout.VERTICAL);
+        jaLayoutBox.setPadding(p.px(16f), p.px(12f), p.px(14f), p.px(12f));
+        jaLayoutCard.addView(jaLayoutBox, new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP));
+        AppleHigUi.mountInsetCard(p, jaLayoutWrap, jaLayoutCard);
+        host.addView(jaLayoutWrap, new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP));
+
+        // 3c. BỐ CỤC BÀN PHÍM TIẾNG HÀN (2-BULSIK 두벌식 / ĐƠN ÂM 단모음 / 10 PHÍM 10키)
+        final LinearLayout koLayoutWrap = new LinearLayout(ctx);
+        koLayoutWrap.setOrientation(LinearLayout.VERTICAL);
+        AppleHigUi.addSectionHeader(p, koLayoutWrap, "Bố cục bàn phím Tiếng Hàn");
+        final LinearLayout koLayoutCard = AppleHigUi.createInsetCard(p);
+        final LinearLayout koLayoutBox = new LinearLayout(ctx);
+        koLayoutBox.setOrientation(LinearLayout.VERTICAL);
+        koLayoutBox.setPadding(p.px(16f), p.px(12f), p.px(14f), p.px(12f));
+        koLayoutCard.addView(koLayoutBox, new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP));
+        AppleHigUi.mountInsetCard(p, koLayoutWrap, koLayoutCard);
+        host.addView(koLayoutWrap, new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP));
+
+        // 4. CHỌN NGÔN NGỮ BÀN PHÍM (Tìm nhanh + Bật/tắt 1 hoặc nhiều ngôn ngữ)
         AppleHigUi.addSectionHeader(p, host, "Chọn ngôn ngữ bàn phím");
         LinearLayout catalogCard = AppleHigUi.createInsetCard(p);
 
@@ -322,6 +790,10 @@ public final class GBramsLanguageUi {
                     GBramsTypingUi.onActivityResume();
                     if (checked && shouldOfferViMethodPicker(tag)) {
                         showVietnameseMethodDialog(act, rebuildAllRef[0]);
+                    } else if (checked && shouldOfferJaLayoutPicker(tag)) {
+                        showJapaneseLayoutDialog(act, rebuildAllRef[0]);
+                    } else if (checked && shouldOfferKoLayoutPicker(tag)) {
+                        showKoreanLayoutDialog(act, rebuildAllRef[0]);
                     }
                 }
             });
@@ -342,6 +814,14 @@ public final class GBramsLanguageUi {
                         BramsSound.playFx(ctx, BramsSound.FX_SWITCH);
                         GBramsSmartEngine.selectActiveLanguageTag(ctx, tag);
                         showVietnameseMethodDialog(act, rebuildAllRef[0]);
+                    } else if (shouldOfferJaLayoutPicker(tag) && GBramsSmartEngine.getEnabledLanguages(ctx).contains(tag)) {
+                        BramsSound.playFx(ctx, BramsSound.FX_SWITCH);
+                        GBramsSmartEngine.selectActiveLanguageTag(ctx, tag);
+                        showJapaneseLayoutDialog(act, rebuildAllRef[0]);
+                    } else if (shouldOfferKoLayoutPicker(tag) && GBramsSmartEngine.getEnabledLanguages(ctx).contains(tag)) {
+                        BramsSound.playFx(ctx, BramsSound.FX_SWITCH);
+                        GBramsSmartEngine.selectActiveLanguageTag(ctx, tag);
+                        showKoreanLayoutDialog(act, rebuildAllRef[0]);
                     } else {
                         sw.toggleFromUser();
                     }
@@ -379,94 +859,20 @@ public final class GBramsLanguageUi {
             }
         });
 
-        // 4. QUY TẮC BỎ DẤU & TỐC KÝ TIẾNG VIỆT
-        final LinearLayout viRulesWrap = new LinearLayout(ctx);
-        viRulesWrap.setOrientation(LinearLayout.VERTICAL);
-        AppleHigUi.addSectionHeader(p, viRulesWrap, "Quy tắc bỏ dấu & Gõ nhanh");
-        LinearLayout rulesCard = AppleHigUi.createInsetCard(p);
-
-        AppleHigUi.addSwitchRow(
-                p, rulesCard, AppleHigUi.IOS_BLUE, AppleHigUi.ICON_KEYBOARD,
-                "Bỏ dấu tự do",
-                "Cho phép đặt dấu thanh ở bất kỳ vị trí nào trong âm tiết",
-                GBramsSmartEngine.isViMarkAnywhere(ctx),
-                new AppleHigUi.ToggleListener() {
-                    @Override
-                    public void onToggle(boolean checked) {
-                        GBramsSmartEngine.setViMarkAnywhere(ctx, checked);
-                    }
-                });
-
-        AppleHigUi.addSwitchRow(
-                p, rulesCard, AppleHigUi.IOS_INDIGO, AppleHigUi.ICON_FONT,
-                "Đặt dấu kiểu mới (oà, uý)",
-                "Dùng hoà, thuý thay cho quy tắc cũ hòa, thúy",
-                GBramsSmartEngine.isViModernStyle(ctx),
-                new AppleHigUi.ToggleListener() {
-                    @Override
-                    public void onToggle(boolean checked) {
-                        GBramsSmartEngine.setViModernStyle(ctx, checked);
-                    }
-                });
-
-        AppleHigUi.addSwitchRow(
-                p, rulesCard, AppleHigUi.IOS_GREEN, AppleHigUi.ICON_MAGIC,
-                "Tự khôi phục phím từ nước ngoài",
-                "Tự trả lại chuỗi phím gốc khi từ không hợp âm tiết Tiếng Việt",
-                GBramsSmartEngine.isViAutoRecover(ctx),
-                new AppleHigUi.ToggleListener() {
-                    @Override
-                    public void onToggle(boolean checked) {
-                        GBramsSmartEngine.setViAutoRecover(ctx, checked);
-                    }
-                });
-
-        AppleHigUi.addSwitchRow(
-                p, rulesCard, AppleHigUi.IOS_TEAL, AppleHigUi.ICON_SPARKLE,
-                "Telex tốc ký phụ âm kép",
-                "Cho phép gõ cc=ch, gg=gi, kk=kh, nn=ng, pp=ph, qq=qu, tt=th, uu=ươ",
-                GBramsSmartEngine.isViEnhancedTelex(ctx),
-                new AppleHigUi.ToggleListener() {
-                    @Override
-                    public void onToggle(boolean checked) {
-                        GBramsSmartEngine.setViEnhancedTelex(ctx, checked);
-                    }
-                });
-
-        AppleHigUi.addSwitchRow(
-                p, rulesCard, AppleHigUi.IOS_ORANGE, AppleHigUi.ICON_HAND_TAP,
-                "Gõ nhanh phụ âm đầu",
-                "Gõ f, j, w thay cho ph, gi, qu (ví dụ: wá → quá)",
-                GBramsSmartEngine.isViQuickPrefix(ctx),
-                new AppleHigUi.ToggleListener() {
-                    @Override
-                    public void onToggle(boolean checked) {
-                        GBramsSmartEngine.setViQuickPrefix(ctx, checked);
-                    }
-                });
-
-        AppleHigUi.addSwitchRow(
-                p, rulesCard, AppleHigUi.IOS_PURPLE, AppleHigUi.ICON_HAND_TAP,
-                "Gõ nhanh phụ âm cuối",
-                "Gõ g, h, k thay cho ng, nh, ch (ví dụ: ảh → ảnh)",
-                GBramsSmartEngine.isViQuickSuffix(ctx),
-                new AppleHigUi.ToggleListener() {
-                    @Override
-                    public void onToggle(boolean checked) {
-                        GBramsSmartEngine.setViQuickSuffix(ctx, checked);
-                    }
-                });
-
-        AppleHigUi.mountInsetCard(p, viRulesWrap, rulesCard);
-        host.addView(viRulesWrap, new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP));
-
         rebuildAllRef[0] = new Runnable() {
             @Override
             public void run() {
                 List<String> enabled = GBramsSmartEngine.syncFromGboardSubtypesIfAdded(ctx);
                 String activeTag = GBramsSmartEngine.getActiveLanguageTag(ctx);
-                boolean hasVi = enabled.contains("vi-VN");
+                boolean hasVi = anyVietnameseEnabled(enabled);
+                boolean hasJa = anyJapaneseEnabled(enabled);
+                boolean hasKo = anyKoreanEnabled(enabled);
                 String viMethodLabel = GBramsSmartEngine.getViInputMethodLabel(ctx);
+                String jaLayoutLabel = GBramsSmartEngine.getJaKeyboardLayoutLabel(ctx);
+                String koLayoutLabel = GBramsSmartEngine.getKoKeyboardLayoutLabel(ctx);
+                if (viEnhancedSw != null) {
+                    viEnhancedSw.setChecked(GBramsSmartEngine.isViEnhancedTelex(ctx), false);
+                }
 
                 suppressSwitchCallbacks[0] = true;
                 for (int i = 0; i < catCount; i++) {
@@ -476,6 +882,14 @@ public final class GBramsLanguageUi {
                     if (shouldOfferViMethodPicker(cTag) && catSubViews[i] != null) {
                         catSubViews[i].setText(isOn
                                 ? ("Đang chọn: " + viMethodLabel + " · Chạm vào dòng để đổi Telex / VNI")
+                                : GBramsSmartEngine.CATALOG_LANG_SUBTITLES_VI[i]);
+                    } else if (shouldOfferJaLayoutPicker(cTag) && catSubViews[i] != null) {
+                        catSubViews[i].setText(isOn
+                                ? ("Đang chọn: " + jaLayoutLabel + " · Chạm vào dòng để đổi QWERTY / Kana")
+                                : GBramsSmartEngine.CATALOG_LANG_SUBTITLES_VI[i]);
+                    } else if (shouldOfferKoLayoutPicker(cTag) && catSubViews[i] != null) {
+                        catSubViews[i].setText(isOn
+                                ? ("Đang chọn: " + koLayoutLabel + " · Chạm vào dòng để đổi 2-Bulsik / 단모음")
                                 : GBramsSmartEngine.CATALOG_LANG_SUBTITLES_VI[i]);
                     }
                 }
@@ -510,12 +924,70 @@ public final class GBramsLanguageUi {
                     methodBox.addView(methodSeg, new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP));
                 }
 
+                // Rebuild inline Japanese keyboard layout segmented card (QWERTY Romaji default!)
+                jaLayoutWrap.setVisibility(hasJa ? View.VISIBLE : View.GONE);
+                if (hasJa) {
+                    jaLayoutBox.removeAllViews();
+                    TextView jaTitle = AppleHigUi.label(ctx, "Kiểu bàn phím Tiếng Nhật (日本語)", 15f, p.label, 0);
+                    jaLayoutBox.addView(jaTitle);
+                    String curJaLayout = GBramsSmartEngine.getJaKeyboardLayout(ctx);
+                    final TextView jaDesc = AppleHigUi.label(
+                            ctx, describeJaKeyboardLayout(curJaLayout), 12.5f, p.secondaryLabel, 0);
+                    jaDesc.setPadding(0, p.px(3f), 0, p.px(9f));
+                    jaLayoutBox.addView(jaDesc);
+                    LinearLayout jaSeg = AppleHigUi.createSegmentedControl(
+                            p,
+                            GBramsSmartEngine.JA_LAYOUT_LABELS_VI,
+                            GBramsSmartEngine.jaLayoutIndexForId(curJaLayout),
+                            new AppleHigUi.SegmentListener() {
+                                @Override
+                                public void onSelect(int index) {
+                                    String chosen = GBramsSmartEngine.JA_LAYOUT_IDS[index];
+                                    GBramsSmartEngine.setJaKeyboardLayout(ctx, chosen);
+                                    jaDesc.setText(describeJaKeyboardLayout(chosen));
+                                    rebuildAllRef[0].run();
+                                    GBramsTypingUi.onActivityResume();
+                                }
+                            });
+                    jaLayoutBox.addView(jaSeg, new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP));
+                }
+
+                // Rebuild inline Korean keyboard layout segmented card (2-Bulsik / Đơn âm 단모음 / 10 phím)
+                koLayoutWrap.setVisibility(hasKo ? View.VISIBLE : View.GONE);
+                if (hasKo) {
+                    koLayoutBox.removeAllViews();
+                    TextView koTitle = AppleHigUi.label(ctx, "Kiểu bàn phím Tiếng Hàn (한국어)", 15f, p.label, 0);
+                    koLayoutBox.addView(koTitle);
+                    String curKoLayout = GBramsSmartEngine.getKoKeyboardLayout(ctx);
+                    final TextView koDesc = AppleHigUi.label(
+                            ctx, describeKoKeyboardLayout(curKoLayout), 12.5f, p.secondaryLabel, 0);
+                    koDesc.setPadding(0, p.px(3f), 0, p.px(9f));
+                    koLayoutBox.addView(koDesc);
+                    LinearLayout koSeg = AppleHigUi.createSegmentedControl(
+                            p,
+                            GBramsSmartEngine.KO_LAYOUT_LABELS_VI,
+                            GBramsSmartEngine.koLayoutIndexForId(curKoLayout),
+                            new AppleHigUi.SegmentListener() {
+                                @Override
+                                public void onSelect(int index) {
+                                    String chosen = GBramsSmartEngine.KO_LAYOUT_IDS[index];
+                                    GBramsSmartEngine.setKoKeyboardLayout(ctx, chosen);
+                                    koDesc.setText(describeKoKeyboardLayout(chosen));
+                                    rebuildAllRef[0].run();
+                                    GBramsTypingUi.onActivityResume();
+                                }
+                            });
+                    koLayoutBox.addView(koSeg, new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP));
+                }
+
                 enabledCard.removeAllViews();
                 final boolean multi = enabled.size() >= 2;
                 for (int i = 0; i < enabled.size(); i++) {
                     final String tag = enabled.get(i);
                     final boolean isActive = tag.equalsIgnoreCase(activeTag);
                     final boolean isViRow = shouldOfferViMethodPicker(tag);
+                    final boolean isJaRow = shouldOfferJaLayoutPicker(tag);
+                    final boolean isKoRow = shouldOfferKoLayoutPicker(tag);
                     if (i > 0) {
                         AppleHigUi.addInsetSeparator(p, enabledCard, true);
                     }
@@ -565,6 +1037,40 @@ public final class GBramsLanguageUi {
                             }
                         });
                         row.addView(viMethodPill, new LinearLayout.LayoutParams(AppleHigUi.WRAP, AppleHigUi.WRAP));
+                    } else if (isJaRow) {
+                        TextView jaLayoutPill = AppleHigUi.label(
+                                ctx, formatJaLayoutBadgeLabel(jaLayoutLabel), 12f, p.blue, 1);
+                        GradientDrawable pillBg = new GradientDrawable();
+                        pillBg.setCornerRadius(p.dp * 8f);
+                        pillBg.setColor((p.blue & 0x00FFFFFF) | (p.dark ? 0x2E000000 : 0x18000000));
+                        jaLayoutPill.setBackground(pillBg);
+                        jaLayoutPill.setPadding(p.px(8f), p.px(4f), p.px(8f), p.px(4f));
+                        jaLayoutPill.setOnClickListener(new View.OnClickListener() {
+                            @Override
+                            public void onClick(View v) {
+                                BramsSound.playFx(ctx, BramsSound.FX_SWITCH);
+                                GBramsSmartEngine.selectActiveLanguageTag(ctx, tag);
+                                showJapaneseLayoutDialog(act, rebuildAllRef[0]);
+                            }
+                        });
+                        row.addView(jaLayoutPill, new LinearLayout.LayoutParams(AppleHigUi.WRAP, AppleHigUi.WRAP));
+                    } else if (isKoRow) {
+                        TextView koLayoutPill = AppleHigUi.label(
+                                ctx, formatKoLayoutBadgeLabel(koLayoutLabel), 12f, p.blue, 1);
+                        GradientDrawable pillBg = new GradientDrawable();
+                        pillBg.setCornerRadius(p.dp * 8f);
+                        pillBg.setColor((p.blue & 0x00FFFFFF) | (p.dark ? 0x2E000000 : 0x18000000));
+                        koLayoutPill.setBackground(pillBg);
+                        koLayoutPill.setPadding(p.px(8f), p.px(4f), p.px(8f), p.px(4f));
+                        koLayoutPill.setOnClickListener(new View.OnClickListener() {
+                            @Override
+                            public void onClick(View v) {
+                                BramsSound.playFx(ctx, BramsSound.FX_SWITCH);
+                                GBramsSmartEngine.selectActiveLanguageTag(ctx, tag);
+                                showKoreanLayoutDialog(act, rebuildAllRef[0]);
+                            }
+                        });
+                        row.addView(koLayoutPill, new LinearLayout.LayoutParams(AppleHigUi.WRAP, AppleHigUi.WRAP));
                     } else if (isActive || multi) {
                         TextView statusPill = AppleHigUi.label(
                                 ctx,
@@ -621,6 +1127,10 @@ public final class GBramsLanguageUi {
                             GBramsTypingUi.onActivityResume();
                             if (isViRow) {
                                 showVietnameseMethodDialog(act, rebuildAllRef[0]);
+                            } else if (isJaRow) {
+                                showJapaneseLayoutDialog(act, rebuildAllRef[0]);
+                            } else if (isKoRow) {
+                                showKoreanLayoutDialog(act, rebuildAllRef[0]);
                             }
                         }
                     });

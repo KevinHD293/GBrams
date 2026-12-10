@@ -7,16 +7,26 @@ import android.content.res.Configuration;
 import android.content.res.Resources;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Outline;
 import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.RectF;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.DrawableContainer;
+import android.graphics.drawable.DrawableWrapper;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.LayerDrawable;
+import android.graphics.drawable.ShapeDrawable;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewParent;
 import android.view.Window;
+import android.widget.ImageView;
+import android.widget.TextView;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 
@@ -51,11 +61,21 @@ public final class LiquidBridge {
 
     // Lazily allocated render Scratch (never initialized in <clinit> so JVM unit tests run stub-free)
     private static Paint sFillPaint;
+    private static Paint sGlowPaint;
     private static Paint sRimPaint;
     private static Paint sLipPaint;
+    private static Outline sTmpOutline;
     private static Rect sTmpViewRect;
+    private static Rect sTmpOutlineRect;
+    private static Rect sTmpGdRect;
+    private static Rect sTmpPadRect;
+    private static Rect sTmpLabelRect;
     private static RectF sTmpCapRect;
     private static RectF sTmpInnerRect;
+    private static float[] sTmpClipBox;
+    private static float[] sTmpOriginXY;
+    private static boolean[] sTmpHasGdBounds;
+    private static float[] sTmpGdMaxRad;
     private static ArrayList<View> sFallbackKeys;
 
     private LiquidBridge() {}
@@ -155,6 +175,9 @@ public final class LiquidBridge {
                     com.bramsgboard.mod.GBramsToolsUi.isHideSuggestionDividersEnabled(subCtx),
                     false,
                     0);
+            if (inputView != null) {
+                com.bramsgboard.mod.BramsThemes.syncBlankKeysOnInputViewIfNeeded(inputView);
+            }
             if (inputView != null
                     && inputView.getTag(Glass.TAG_DONE) != null
                     && shouldAttachNow(inputView.isAttachedToWindow(), inputView.getWindowVisibility())) {
@@ -603,15 +626,714 @@ public final class LiquidBridge {
         if (sFillPaint == null) {
             sFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
             sFillPaint.setStyle(Paint.Style.FILL);
+            sGlowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            sGlowPaint.setStyle(Paint.Style.STROKE);
             sRimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
             sRimPaint.setStyle(Paint.Style.STROKE);
             sLipPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
             sLipPaint.setStyle(Paint.Style.STROKE);
+            sTmpOutline = new Outline();
             sTmpViewRect = new Rect();
+            sTmpOutlineRect = new Rect();
+            sTmpGdRect = new Rect();
+            sTmpPadRect = new Rect();
+            sTmpLabelRect = new Rect();
             sTmpCapRect = new RectF();
             sTmpInnerRect = new RectF();
+            sTmpClipBox = new float[4];
+            sTmpOriginXY = new float[2];
+            sTmpHasGdBounds = new boolean[1];
+            sTmpGdMaxRad = new float[1];
             sFallbackKeys = new ArrayList<View>(48);
         }
+    }
+
+    private static int clampAlpha(int a) {
+        return a < 0 ? 0 : (a > 255 ? 255 : a);
+    }
+
+    public static int computeStockGboardFillAlpha(
+            boolean dark, boolean rgbOn, boolean pressColorOn, float inten, float pressMix) {
+        if (rgbOn) {
+            return clampAlpha(Math.round((dark ? 22f : 15f) * inten + pressMix * (dark ? 42f : 32f)));
+        }
+        return clampAlpha(Math.round(
+                (pressColorOn && pressMix > 0.02f) ? (pressMix * (dark ? 64f : 50f)) : ((dark ? 16f : 12f) * inten)));
+    }
+
+    public static int computeStockGboardHaloAlpha(
+            boolean dark, boolean rgbOn, boolean pressColorOn, float inten, float pressMix) {
+        if (rgbOn) {
+            return Math.min(115, clampAlpha(Math.round((dark ? 54f : 38f) * inten + pressMix * 34f)));
+        }
+        return Math.min(115, clampAlpha(Math.round(
+                (pressColorOn && pressMix > 0.02f) ? (pressMix * 72f) : (26f * inten))));
+    }
+
+    public static int computeStockGboardRimAlpha(
+            boolean dark, boolean rgbOn, boolean pressColorOn, float inten, float pressMix) {
+        if (rgbOn) {
+            return Math.min(252, clampAlpha(Math.round((dark ? 218f : 196f) * inten + pressMix * 36f)));
+        }
+        return Math.min(252, clampAlpha(Math.round(
+                (pressColorOn && pressMix > 0.02f) ? (pressMix * 224f) : (105f * inten))));
+    }
+
+    /**
+     * Determines whether a Stock Gboard key should draw an explicit keycap border rim/cushion in post-draw lighting.
+     * When "Viền phím" (keyBorderEnabled) is OFF, borderless letter/modifier keys have NO keycap outline and must NEVER
+     * have synthetic rectangular rims painted around them (only pill keys like space/enter keep real cap surfaces).
+     */
+    public static boolean shouldDrawStockGboardKeyBorderRim(
+            boolean keyBorderEnabled,
+            String keyKind,
+            boolean hasRealCapDrawable,
+            boolean rgbOn,
+            boolean pressColorOn,
+            float pressMix) {
+        if (keyBorderEnabled) {
+            return true;
+        }
+        return "space".equals(keyKind) || "enter".equals(keyKind) || hasRealCapDrawable;
+    }
+
+    /**
+     * When "Viền phím" is OFF on Stock Gboard and neither RGB nor an active custom key-press color is firing,
+     * static backlight / functional-key opacity settings must not paint synthetic boxes over borderless keys.
+     */
+    public static boolean shouldSkipBorderlessStockGboardStaticLighting(
+            boolean keyBorderEnabled,
+            String keyKind,
+            boolean hasRealCapDrawable,
+            boolean rgbOn,
+            boolean pressColorOn,
+            float pressMix) {
+        if (keyBorderEnabled || "space".equals(keyKind) || "enter".equals(keyKind) || hasRealCapDrawable) {
+            return false;
+        }
+        return !rgbOn && !(pressColorOn && pressMix > 0.02f);
+    }
+
+    public static void drawStockGboardKeyLighting(
+            Canvas canvas,
+            RectF capRect,
+            float rad,
+            float dp,
+            boolean dark,
+            boolean rgbOn,
+            boolean pressColorOn,
+            int keyCol,
+            float inten,
+            float pressMix,
+            Paint fillPaint,
+            Paint glowPaint,
+            Paint cushionPaint,
+            Paint rimPaint,
+            RectF scratchRect) {
+        drawStockGboardKeyLighting(
+                canvas, capRect, rad, dp, dark, true, "key", true,
+                rgbOn, pressColorOn, keyCol, inten, pressMix,
+                fillPaint, glowPaint, cushionPaint, rimPaint, scratchRect);
+    }
+
+    public static void drawStockGboardKeyLighting(
+            Canvas canvas,
+            RectF capRect,
+            float rad,
+            float dp,
+            boolean dark,
+            boolean keyBorderEnabled,
+            String keyKind,
+            boolean hasRealCapDrawable,
+            boolean rgbOn,
+            boolean pressColorOn,
+            int keyCol,
+            float inten,
+            float pressMix,
+            Paint fillPaint,
+            Paint glowPaint,
+            Paint cushionPaint,
+            Paint rimPaint,
+            RectF scratchRect) {
+        if (shouldSkipBorderlessStockGboardStaticLighting(
+                keyBorderEnabled, keyKind, hasRealCapDrawable, rgbOn, pressColorOn, pressMix)) {
+            return;
+        }
+        boolean allowBorderRim = shouldDrawStockGboardKeyBorderRim(
+                keyBorderEnabled, keyKind, hasRealCapDrawable, rgbOn, pressColorOn, pressMix);
+        int fillA = computeStockGboardFillAlpha(dark, rgbOn, pressColorOn, inten, pressMix);
+        if (!allowBorderRim) {
+            fillA = Math.round(fillA * (pressMix > 0.05f ? 0.85f : 0.48f));
+        }
+        if (fillA > 2) {
+            fillPaint.setColor(withAlpha(keyCol, fillA));
+            canvas.drawRoundRect(capRect, rad, rad, fillPaint);
+        }
+        int haloA = computeStockGboardHaloAlpha(dark, rgbOn, pressColorOn, inten, pressMix);
+        if (!allowBorderRim) {
+            haloA = Math.round(haloA * 0.55f);
+        }
+        if (haloA > 3) {
+            scratchRect.set(capRect);
+            float haloInset = 0.30f * dp;
+            scratchRect.inset(haloInset, haloInset);
+            glowPaint.setStrokeWidth(Math.max(1.5f, 3.3f * dp));
+            glowPaint.setColor(withAlpha(keyCol, haloA));
+            float haloRad = Math.max(1f, rad - haloInset);
+            canvas.drawRoundRect(scratchRect, haloRad, haloRad, glowPaint);
+        }
+        if (!allowBorderRim) {
+            return;
+        }
+        int cushionA = Math.min(155, Math.round(haloA * 1.38f));
+        if (cushionA > 4 && capRect.width() > 6f * dp && capRect.height() > 6f * dp) {
+            scratchRect.set(capRect);
+            float cushInset = 1.15f * dp;
+            scratchRect.inset(cushInset, cushInset);
+            cushionPaint.setStrokeWidth(Math.max(1f, 1.85f * dp));
+            cushionPaint.setColor(withAlpha(keyCol, cushionA));
+            float cushRad = Math.max(1f, rad - cushInset);
+            canvas.drawRoundRect(scratchRect, cushRad, cushRad, cushionPaint);
+        }
+        int rimA = computeStockGboardRimAlpha(dark, rgbOn, pressColorOn, inten, pressMix);
+        if (rimA > 4) {
+            scratchRect.set(capRect);
+            float rimInset = 0.55f * dp;
+            scratchRect.inset(rimInset, rimInset);
+            int coreCol = dark
+                    ? com.bramsgboard.mod.BramsEffects.lerpColor(0.18f + pressMix * 0.14f, keyCol, 0xFFFFFFFF)
+                    : keyCol;
+            rimPaint.setStrokeWidth(Math.max(1f, 1.28f * dp));
+            rimPaint.setColor(withAlpha(coreCol, rimA));
+            float rimRad = Math.max(1f, rad - rimInset);
+            canvas.drawRoundRect(scratchRect, rimRad, rimRad, rimPaint);
+        }
+    }
+
+    /**
+     * Matches Stock Gboard inner keytop surface tags (e.g. ".keytop.for-action-key", ".keytop.for-modifier-key",
+     * ".keytop.for-capslock-key", ".keytop.for-space-bar", ".space_bar") while rejecting outer holder wrappers
+     * ("-holder"), transparent placeholders (".keytop.transparent"), and popup views ("-popup").
+     */
+    public static boolean isKeytopRoleTag(Object tagObj) {
+        if (!(tagObj instanceof String)) return false;
+        String t = (String) tagObj;
+        if (t.isEmpty()
+                || t.contains("-holder")
+                || t.contains(".popup-item")
+                || t.contains("keytop-popup")
+                || t.contains(".transparent")) {
+            return false;
+        }
+        return t.contains(".keytop") || t.contains(".space_bar");
+    }
+
+    public static boolean isValidLocalKeycapRect(int left, int top, int right, int bottom, int viewW, int viewH) {
+        if (viewW <= 0 || viewH <= 0) return false;
+        int w = right - left;
+        int h = bottom - top;
+        return w > 4 && h > 4
+                && left >= -2 && top >= -2
+                && right <= viewW + 2 && bottom <= viewH + 4;
+    }
+
+    /**
+     * Pure, allocation-free reconciler for Stock Gboard keycap local [L,T,R,B] & corner radius inside its surface View:
+     * 1. Excludes classic Lrqj bottom shadow when GradientDrawable face shares [L,T,R] with Outline but has smaller bottom.
+     * 2. Preserves Silk/M3 Lrom full outer Outline & stadium/pill radius (e.g. '?123' & '✓' Enter radius = min(w,h)/2).
+     * 3. Falls back cleanly to Drawable padding -> View padding -> inner-child full bounds -> asymmetric Gboard ratios.
+     */
+    public static float reconcileStockGboardKeycapLocalGeometry(
+            int viewW,
+            int viewH,
+            float dp,
+            boolean isInnerKeytopChild,
+            String keyKind,
+            boolean hasOutlineRect,
+            int outL,
+            int outT,
+            int outR,
+            int outB,
+            float outlineRad,
+            boolean hasGdBounds,
+            int gdL,
+            int gdT,
+            int gdR,
+            int gdB,
+            float gdMaxRad,
+            boolean hasBgPad,
+            int bgPadL,
+            int bgPadT,
+            int bgPadR,
+            int bgPadB,
+            int vPadL,
+            int vPadT,
+            int vPadR,
+            int vPadB,
+            boolean isSingleLetter,
+            float stdLetterW,
+            float labelCenterX,
+            RectF outLocalRect) {
+        float l;
+        float t;
+        float r;
+        float b;
+
+        boolean validOutline = hasOutlineRect && isValidLocalKeycapRect(outL, outT, outR, outB, viewW, viewH);
+        boolean validGd = hasGdBounds && isValidLocalKeycapRect(gdL, gdT, gdR, gdB, viewW, viewH);
+
+        if (validOutline && validGd) {
+            boolean bottomOnlyShadow = Math.abs(gdL - outL) <= 1
+                    && Math.abs(gdT - outT) <= 1
+                    && Math.abs(gdR - outR) <= 1
+                    && outB > gdB
+                    && (outB - gdB) <= Math.max(8, Math.round(4f * dp));
+            if (bottomOnlyShadow) {
+                l = gdL;
+                t = gdT;
+                r = gdR;
+                b = gdB;
+            } else {
+                l = outL;
+                t = outT;
+                r = outR;
+                b = outB;
+            }
+        } else if (validOutline) {
+            l = outL;
+            t = outT;
+            r = outR;
+            b = outB;
+        } else if (validGd) {
+            l = gdL;
+            t = gdT;
+            r = gdR;
+            b = gdB;
+        } else if (hasBgPad && ((bgPadL | bgPadT | bgPadR | bgPadB) != 0)
+                && isValidLocalKeycapRect(bgPadL, bgPadT, viewW - bgPadR, viewH - bgPadB, viewW, viewH)) {
+            l = bgPadL;
+            t = bgPadT;
+            r = viewW - bgPadR;
+            b = viewH - bgPadB;
+        } else if (((vPadL | vPadT | vPadR | vPadB) != 0)
+                && isValidLocalKeycapRect(vPadL, vPadT, viewW - vPadR, viewH - vPadB, viewW, viewH)) {
+            l = vPadL;
+            t = vPadT;
+            r = viewW - vPadR;
+            b = viewH - vPadB;
+        } else if (isInnerKeytopChild) {
+            l = 0f;
+            t = 0f;
+            r = viewW;
+            b = viewH;
+        } else {
+            float insetX = Math.min(3.0f * dp, viewW * 0.08f);
+            float insetTop = Math.min(1.5f * dp, viewH * 0.04f);
+            float insetBot = Math.min(6.5f * dp, viewH * 0.14f);
+            l = insetX;
+            t = insetTop;
+            r = viewW - insetX;
+            b = viewH - insetBot;
+            if (isSingleLetter && stdLetterW > 8f && viewW > stdLetterW * 1.25f && labelCenterX > 0f) {
+                float capW = Math.max(8f, stdLetterW - insetX * 2f);
+                float cl = Math.max(0f, Math.min(viewW - capW, labelCenterX - capW * 0.5f));
+                l = cl;
+                r = cl + capW;
+            }
+        }
+
+        if (l < 0f) l = 0f;
+        if (t < 0f) t = 0f;
+        if (r > viewW) r = viewW;
+        if (b > viewH) b = viewH;
+
+        outLocalRect.left = l;
+        outLocalRect.top = t;
+        outLocalRect.right = r;
+        outLocalRect.bottom = b;
+
+        float capW = r - l;
+        float capH = b - t;
+        if (capW <= 4f || capH <= 4f) {
+            return -1f;
+        }
+        float maxRad = Math.min(capW, capH) * 0.5f;
+        if (validOutline && outlineRad > 0.5f) {
+            return Math.min(outlineRad, maxRad);
+        }
+        if (gdMaxRad > 0.5f) {
+            return Math.min(gdMaxRad, maxRad);
+        }
+        if ("enter".equals(keyKind) || (isInnerKeytopChild && "layout".equals(keyKind))) {
+            return maxRad;
+        }
+        return Math.min(8.0f * dp, maxRad);
+    }
+
+    private static View findInnerKeytopChild(ViewGroup vg, int baseW, int baseH, int depth) {
+        if (vg == null || depth > 3) return null;
+        for (int i = 0, n = vg.getChildCount(); i < n; i++) {
+            View c = vg.getChildAt(i);
+            if (c == null || c.getVisibility() != View.VISIBLE) continue;
+            if (c instanceof TextView || c instanceof ImageView) continue;
+            int cw = c.getWidth();
+            int ch = c.getHeight();
+            if (cw <= 4 || ch <= 4) continue;
+            if (cw >= baseW * 0.45f && ch >= baseH * 0.45f && isKeytopRoleTag(c.getTag())
+                    && (c.getBackground() != null || vg.getBackground() == null)) {
+                return c;
+            }
+            if (c instanceof ViewGroup) {
+                View hit = findInnerKeytopChild((ViewGroup) c, baseW, baseH, depth + 1);
+                if (hit != null) return hit;
+            }
+        }
+        return null;
+    }
+
+    private static View resolveStockGboardKeytopView(View skv) {
+        if (!(skv instanceof ViewGroup)) return skv;
+        View base = skv;
+        View host = skv.findViewById(com.bramsgboard.mod.BramsThemes.ID_SOFTKEY_HOST);
+        if (host != null && host != skv && host.getVisibility() == View.VISIBLE
+                && host.getWidth() > 4 && host.getHeight() > 4) {
+            base = host;
+        }
+        if (base instanceof ViewGroup) {
+            View inner = findInnerKeytopChild((ViewGroup) base, base.getWidth(), base.getHeight(), 0);
+            if (inner != null) {
+                return inner;
+            }
+        }
+        return base;
+    }
+
+    public static Object unwrapDelegateFieldObject(Object wrapper) {
+        if (wrapper == null) return null;
+        try {
+            java.lang.reflect.Field f = wrapper.getClass().getDeclaredField("delegate");
+            f.setAccessible(true);
+            Object inner = f.get(wrapper);
+            if (inner != null && inner != wrapper) {
+                return inner;
+            }
+        } catch (Throwable ignore) {}
+        return wrapper;
+    }
+
+    public static Drawable unwrapDelegateDrawableField(Drawable d) {
+        if (d == null
+                || d instanceof GradientDrawable
+                || d instanceof LayerDrawable
+                || d instanceof DrawableWrapper
+                || d instanceof DrawableContainer
+                || d instanceof ShapeDrawable
+                || d instanceof ColorDrawable) {
+            return d;
+        }
+        Object inner = unwrapDelegateFieldObject(d);
+        return (inner instanceof Drawable) ? (Drawable) inner : d;
+    }
+
+    private static void extractDrawableGradientBoundsAndRadius(
+            Drawable d,
+            int viewW,
+            int viewH,
+            Rect outFirstBounds,
+            boolean[] hasFirstBounds,
+            float[] maxRadOut,
+            int depth) {
+        if (d == null || depth > 8) return;
+        if (d instanceof GradientDrawable) {
+            GradientDrawable gd = (GradientDrawable) d;
+            Rect b = gd.getBounds();
+            if (!hasFirstBounds[0] && b != null
+                    && isValidLocalKeycapRect(b.left, b.top, b.right, b.bottom, viewW, viewH)) {
+                outFirstBounds.set(b);
+                hasFirstBounds[0] = true;
+            }
+            float r = 0f;
+            try {
+                r = gd.getCornerRadius();
+            } catch (Throwable ignore) {}
+            if (r <= 0.5f) {
+                try {
+                    float[] radii = gd.getCornerRadii();
+                    if (radii != null && radii.length >= 8) {
+                        float sum = 0f;
+                        int cnt = 0;
+                        for (int k = 0; k < 8; k += 2) {
+                            if (radii[k] > 0f) {
+                                sum += radii[k];
+                                cnt++;
+                            }
+                        }
+                        if (cnt > 0) r = sum / cnt;
+                    }
+                } catch (Throwable ignore) {}
+            }
+            if (r > maxRadOut[0]) {
+                maxRadOut[0] = r;
+            }
+            return;
+        }
+        if (d instanceof ShapeDrawable || d instanceof ColorDrawable) {
+            if (!hasFirstBounds[0]) {
+                Rect b = d.getBounds();
+                if (b != null
+                        && (b.left > 0 || b.top > 0 || b.right < viewW || b.bottom < viewH)
+                        && isValidLocalKeycapRect(b.left, b.top, b.right, b.bottom, viewW, viewH)) {
+                    outFirstBounds.set(b);
+                    hasFirstBounds[0] = true;
+                }
+            }
+            return;
+        }
+        if (d instanceof DrawableWrapper) {
+            extractDrawableGradientBoundsAndRadius(
+                    ((DrawableWrapper) d).getDrawable(),
+                    viewW, viewH, outFirstBounds, hasFirstBounds, maxRadOut, depth + 1);
+            return;
+        }
+        if (d instanceof LayerDrawable) {
+            LayerDrawable ld = (LayerDrawable) d;
+            for (int i = 0, n = ld.getNumberOfLayers(); i < n; i++) {
+                extractDrawableGradientBoundsAndRadius(
+                        ld.getDrawable(i),
+                        viewW, viewH, outFirstBounds, hasFirstBounds, maxRadOut, depth + 1);
+            }
+            return;
+        }
+        if (d instanceof DrawableContainer) {
+            Drawable cur = d.getCurrent();
+            if (cur != null && cur != d) {
+                extractDrawableGradientBoundsAndRadius(
+                        cur, viewW, viewH, outFirstBounds, hasFirstBounds, maxRadOut, depth + 1);
+            }
+            return;
+        }
+        Drawable delegated = unwrapDelegateDrawableField(d);
+        if (delegated != null && delegated != d) {
+            extractDrawableGradientBoundsAndRadius(
+                    delegated, viewW, viewH, outFirstBounds, hasFirstBounds, maxRadOut, depth + 1);
+        }
+    }
+
+    private static boolean computeOriginAndClipInAncestor(
+            View child, View stopAtAncestor, float[] outOriginXY, float[] outClipBox) {
+        if (child == null) return false;
+        int cw = child.getWidth();
+        int ch = child.getHeight();
+        if (cw <= 0 || ch <= 0) return false;
+        outClipBox[0] = 0f;
+        outClipBox[1] = 0f;
+        outClipBox[2] = cw;
+        outClipBox[3] = ch;
+        float ox = 0f;
+        float oy = 0f;
+        View cur = child;
+        int guard = 0;
+        while (cur != stopAtAncestor && guard++ < 24) {
+            ViewParent vp = cur.getParent();
+            if (!(vp instanceof ViewGroup)) {
+                break;
+            }
+            ViewGroup vg = (ViewGroup) vp;
+            float dx = cur.getLeft() + cur.getTranslationX() - vg.getScrollX();
+            float dy = cur.getTop() + cur.getTranslationY() - vg.getScrollY();
+            ox += dx;
+            oy += dy;
+            boolean clip = vg.getClipChildren();
+            if (!com.bramsgboard.mod.BramsPrefs.intersectChildBoundsWithParent(
+                    outClipBox,
+                    cur.getLeft(),
+                    cur.getTop(),
+                    cur.getTranslationX(),
+                    cur.getTranslationY(),
+                    vg.getScrollX(),
+                    vg.getScrollY(),
+                    vg.getWidth(),
+                    vg.getHeight(),
+                    clip)) {
+                return false;
+            }
+            cur = vg;
+        }
+        if (!com.bramsgboard.mod.BramsPrefs.hasSufficientVisibleKeyArea(outClipBox, cw, ch)) {
+            return false;
+        }
+        outOriginXY[0] = ox;
+        outOriginXY[1] = oy;
+        return true;
+    }
+
+    private static float estimateStandardLetterWidth(ArrayList<View> keys, float boardW) {
+        float sum = 0f;
+        int cnt = 0;
+        float maxCandidate = boardW * 0.135f;
+        float minCandidate = boardW * 0.065f;
+        for (int i = 0, n = keys.size(); i < n; i++) {
+            View kv = keys.get(i);
+            if (kv == null || kv.getVisibility() != View.VISIBLE) continue;
+            View host = (kv instanceof ViewGroup)
+                    ? kv.findViewById(com.bramsgboard.mod.BramsThemes.ID_SOFTKEY_HOST)
+                    : null;
+            int w = (host != null && host.getVisibility() == View.VISIBLE && host.getWidth() > 4)
+                    ? host.getWidth()
+                    : kv.getWidth();
+            if (w >= minCandidate && w <= maxCandidate) {
+                sum += w;
+                cnt++;
+            }
+        }
+        return cnt >= 5 ? (sum / cnt) : (boardW * 0.10f);
+    }
+
+    /**
+     * Resolves exact keycap bounds in rootVg (InputView) coordinates & corner radius for both Liquid and Stock Gboard.
+     * Returns corner radius >= 0f on success, or -1f when invisible/clipped out.
+     */
+    private static float resolveOverlayKeycapGeometry(
+            View kv,
+            ViewGroup rootVg,
+            boolean isLiquid,
+            boolean isGboard,
+            float dp,
+            float stdLetterW,
+            String keyKind,
+            RectF outCapRect) {
+        if (isGboard) {
+            View surface = resolveStockGboardKeytopView(kv);
+            if (surface == null || surface.getVisibility() != View.VISIBLE) return -1f;
+            int sw = surface.getWidth();
+            int sh = surface.getHeight();
+            if (sw <= 4 || sh <= 4) return -1f;
+            if (!computeOriginAndClipInAncestor(surface, rootVg, sTmpOriginXY, sTmpClipBox)) {
+                return -1f;
+            }
+
+            View host = (kv instanceof ViewGroup)
+                    ? kv.findViewById(com.bramsgboard.mod.BramsThemes.ID_SOFTKEY_HOST)
+                    : null;
+            boolean isInnerKeytopChild = (surface != kv) && (surface != host);
+
+            Drawable bg = unwrapDelegateDrawableField(surface.getBackground());
+            boolean hasOutlineRect = false;
+            float outlineRad = 0f;
+            sTmpHasGdBounds[0] = false;
+            sTmpGdMaxRad[0] = 0f;
+            boolean hasBgPad = false;
+            sTmpPadRect.set(0, 0, 0, 0);
+
+            if (bg != null) {
+                try {
+                    sTmpOutline.setEmpty();
+                    bg.getOutline(sTmpOutline);
+                    hasOutlineRect = sTmpOutline.getRect(sTmpOutlineRect);
+                    outlineRad = sTmpOutline.getRadius();
+                } catch (Throwable ignore) {
+                    hasOutlineRect = false;
+                    outlineRad = 0f;
+                }
+                extractDrawableGradientBoundsAndRadius(
+                        bg, sw, sh, sTmpGdRect, sTmpHasGdBounds, sTmpGdMaxRad, 0);
+                if (!hasOutlineRect && !sTmpHasGdBounds[0]) {
+                    try {
+                        hasBgPad = bg.getPadding(sTmpPadRect);
+                    } catch (Throwable ignore) {
+                        hasBgPad = false;
+                    }
+                }
+            }
+
+            boolean singleLetter = false;
+            float labelCx = -1f;
+            if (!hasOutlineRect && !sTmpHasGdBounds[0] && !isInnerKeytopChild && sw > stdLetterW * 1.25f) {
+                TextView mtv = com.bramsgboard.mod.BramsPrefs.findMainText(surface);
+                if (mtv != null && mtv.getText() != null) {
+                    String s = mtv.getText().toString().trim();
+                    if (s.length() == 1 && Character.isLetter(s.charAt(0)) && surface instanceof ViewGroup) {
+                        singleLetter = true;
+                        sTmpLabelRect.set(0, 0, mtv.getWidth(), mtv.getHeight());
+                        ((ViewGroup) surface).offsetDescendantRectToMyCoords(mtv, sTmpLabelRect);
+                        labelCx = (sTmpLabelRect.left + sTmpLabelRect.right) * 0.5f;
+                    }
+                }
+            }
+
+            float rad = reconcileStockGboardKeycapLocalGeometry(
+                    sw, sh, dp, isInnerKeytopChild, keyKind,
+                    hasOutlineRect,
+                    sTmpOutlineRect.left, sTmpOutlineRect.top, sTmpOutlineRect.right, sTmpOutlineRect.bottom,
+                    outlineRad,
+                    sTmpHasGdBounds[0],
+                    sTmpGdRect.left, sTmpGdRect.top, sTmpGdRect.right, sTmpGdRect.bottom,
+                    sTmpGdMaxRad[0],
+                    hasBgPad,
+                    sTmpPadRect.left, sTmpPadRect.top, sTmpPadRect.right, sTmpPadRect.bottom,
+                    surface.getPaddingLeft(), surface.getPaddingTop(), surface.getPaddingRight(), surface.getPaddingBottom(),
+                    singleLetter, stdLetterW, labelCx,
+                    outCapRect);
+            if (rad < 0f) return -1f;
+
+            float capL = Math.max(sTmpClipBox[0], sTmpOriginXY[0] + outCapRect.left);
+            float capT = Math.max(sTmpClipBox[1], sTmpOriginXY[1] + outCapRect.top);
+            float capR = Math.min(sTmpClipBox[2], sTmpOriginXY[0] + outCapRect.right);
+            float capB = Math.min(sTmpClipBox[3], sTmpOriginXY[1] + outCapRect.bottom);
+            outCapRect.set(capL, capT, capR, capB);
+            if (outCapRect.width() <= 4f || outCapRect.height() <= 4f) return -1f;
+
+            float sx = kv.getScaleX()
+                    * ((host != null && host != kv) ? host.getScaleX() : 1f)
+                    * (isInnerKeytopChild ? surface.getScaleX() : 1f);
+            float sy = kv.getScaleY()
+                    * ((host != null && host != kv) ? host.getScaleY() : 1f)
+                    * (isInnerKeytopChild ? surface.getScaleY() : 1f);
+            if (Math.abs(sx - 1f) > 0.005f || Math.abs(sy - 1f) > 0.005f) {
+                float mcx = outCapRect.centerX();
+                float mcy = outCapRect.centerY();
+                float hw = outCapRect.width() * 0.5f * sx;
+                float hh = outCapRect.height() * 0.5f * sy;
+                outCapRect.set(mcx - hw, mcy - hh, mcx + hw, mcy + hh);
+            }
+            return Math.min(rad, Math.min(outCapRect.width(), outCapRect.height()) * 0.5f);
+        }
+
+        if (!com.bramsgboard.mod.BramsPrefs.computeClippedRectInAncestor(kv, rootVg, sTmpViewRect)) {
+            return -1f;
+        }
+        Object capObj = isLiquid ? kv.getTag(TAG_CAP_INLINED) : null;
+        if (capObj instanceof RectF) {
+            RectF cr = (RectF) capObj;
+            outCapRect.set(
+                    sTmpViewRect.left + cr.left,
+                    sTmpViewRect.top + cr.top,
+                    sTmpViewRect.left + cr.right,
+                    sTmpViewRect.top + cr.bottom);
+        } else {
+            float insetX = 3.0f * dp;
+            float insetY = 5.0f * dp;
+            outCapRect.set(
+                    sTmpViewRect.left + insetX,
+                    sTmpViewRect.top + insetY,
+                    sTmpViewRect.right - insetX,
+                    sTmpViewRect.bottom - insetY);
+        }
+        if (outCapRect.width() <= 4f || outCapRect.height() <= 4f) return -1f;
+
+        float sx = kv.getScaleX();
+        float sy = kv.getScaleY();
+        if (Math.abs(sx - 1f) > 0.005f || Math.abs(sy - 1f) > 0.005f) {
+            float mcx = outCapRect.centerX();
+            float mcy = outCapRect.centerY();
+            float hw = outCapRect.width() * 0.5f * sx;
+            float hh = outCapRect.height() * 0.5f * sy;
+            outCapRect.set(mcx - hw, mcy - hh, mcx + hw, mcy + hh);
+        }
+        Object radObj = isLiquid ? kv.getTag(TAG_CAP_R_INLINED) : null;
+        return (radObj instanceof Float)
+                ? ((Float) radObj).floatValue()
+                : Math.min(10.5f * dp, outCapRect.height() * 0.5f);
     }
 
     private static int resolveLiquidPressColor(Context ctx, boolean dark) {
@@ -647,12 +1369,28 @@ public final class LiquidBridge {
         }
     }
 
+    public static boolean canRunOverlayLightingForEngine(
+            boolean isLiquid, boolean isGboardStock, boolean liquidGlassOn) {
+        return canRunOverlayLightingForEngine(isLiquid, isGboardStock, false, liquidGlassOn);
+    }
+
+    public static boolean canRunOverlayLightingForEngine(
+            boolean isLiquid, boolean isGboardStock, boolean isMine, boolean liquidGlassOn) {
+        if (isMine) return false;
+        if (isGboardStock) return true;
+        return isLiquid && liquidGlassOn;
+    }
+
     @SuppressWarnings("unchecked")
     public static void renderLiquidLightingPost(final View inputView, Canvas canvas) {
         if (inputView == null || canvas == null || !(inputView instanceof ViewGroup)) return;
         if (!shouldAttachNow(inputView.isAttachedToWindow(), inputView.getWindowVisibility())) return;
         Context ctx = inputView.getContext();
-        if (ctx == null || !Prefs.b(ctx, Prefs.GLASS_ON)) return;
+        if (ctx == null) return;
+        boolean isGboard = com.bramsgboard.mod.BramsThemes.isGboardEngine(ctx);
+        boolean isLiquid = !isGboard && com.bramsgboard.mod.BramsThemes.isLiquidEngine(ctx);
+        boolean isMine = !isGboard && !isLiquid && com.bramsgboard.mod.BramsThemes.isMineEngine(ctx);
+        if (!canRunOverlayLightingForEngine(isLiquid, isGboard, isMine, Prefs.b(ctx, Prefs.GLASS_ON))) return;
 
         long now = SystemClock.uptimeMillis();
         String rgbMode = com.bramsgboard.mod.BramsEffects.getRgbMode(ctx);
@@ -666,17 +1404,23 @@ public final class LiquidBridge {
         if (!shouldRenderLiquidLighting(rgbMode, backlight, paintedOpacity, pressColorOn, activeDecay || activeRipples)) {
             return;
         }
+        if (com.bramsgboard.mod.BramsThemes.isActiveBodyUtilityPanel(inputView)) {
+            return;
+        }
+        if (inputView.willNotDraw()) {
+            inputView.setWillNotDraw(false);
+        }
 
         ensureRenderScratch();
         float dp = ctx.getResources().getDisplayMetrics().density;
-        boolean dark = isDark(ctx);
+        boolean dark = (isGboard || isMine) ? com.bramsgboard.mod.BramsThemes.isActiveBramsDark(ctx) : isDark(ctx);
         int rgbColor = com.bramsgboard.mod.BramsEffects.getRgbColor(ctx);
         int rgbSpeed = com.bramsgboard.mod.BramsEffects.getRgbSpeed(ctx);
         int reflPct = com.bramsgboard.mod.BramsEffects.getReflectionIntensity(ctx);
         int customPressCol = pressColorOn ? resolveLiquidPressColor(ctx, dark) : 0;
 
         ArrayList<View> keys = null;
-        Object tagged = inputView.getTag(TAG_KEYS_INLINED);
+        Object tagged = isLiquid ? inputView.getTag(TAG_KEYS_INLINED) : null;
         if (tagged instanceof ArrayList) {
             ArrayList<View> rawList = (ArrayList<View>) tagged;
             if (!rawList.isEmpty()) keys = rawList;
@@ -691,8 +1435,15 @@ public final class LiquidBridge {
 
         float boardW = Math.max(1f, inputView.getWidth());
         float boardH = Math.max(1f, inputView.getHeight());
-        float bodyTop = boardH * 0.14f;
-        float bodyH = Math.max(1f, boardH - bodyTop);
+        View bodyHolder = inputView.findViewById(com.bramsgboard.mod.BramsThemes.ID_BODY_HOLDER);
+        float bodyTop = (bodyHolder != null && bodyHolder.getVisibility() == View.VISIBLE && bodyHolder.getHeight() > 8)
+                ? Math.max(0f, bodyHolder.getTop())
+                : (boardH * 0.14f);
+        float bodyH = (bodyHolder != null && bodyHolder.getVisibility() == View.VISIBLE && bodyHolder.getHeight() > 8)
+                ? Math.max(1f, bodyHolder.getHeight())
+                : Math.max(1f, boardH - bodyTop);
+        float stdLetterW = isGboard ? estimateStandardLetterWidth(keys, boardW) : 0f;
+        boolean gboardKeyBorder = !isGboard || com.bramsgboard.mod.GBramsEnginePrefs.isGboardKeyBorderEnabled(ctx);
 
         sRimPaint.setStrokeWidth(Math.max(1f, 1.35f * dp));
         sLipPaint.setStrokeWidth(Math.max(1f, 2.2f * dp));
@@ -714,44 +1465,12 @@ public final class LiquidBridge {
             if (com.bramsgboard.mod.BramsPrefs.inHeader(kv) || com.bramsgboard.mod.BramsPrefs.isCandidate(kv)) {
                 continue;
             }
-            if (!com.bramsgboard.mod.BramsPrefs.computeClippedRectInAncestor(kv, rootVg, sTmpViewRect)) {
+            String kind = com.bramsgboard.mod.BramsPrefs.classifyKeyKind(kv);
+            float rad = resolveOverlayKeycapGeometry(
+                    kv, rootVg, isLiquid, isGboard, dp, stdLetterW, kind, sTmpCapRect);
+            if (rad < 0f) {
                 continue;
             }
-
-            Object capObj = kv.getTag(TAG_CAP_INLINED);
-            if (capObj instanceof RectF) {
-                RectF cr = (RectF) capObj;
-                sTmpCapRect.set(
-                        sTmpViewRect.left + cr.left,
-                        sTmpViewRect.top + cr.top,
-                        sTmpViewRect.left + cr.right,
-                        sTmpViewRect.top + cr.bottom);
-            } else {
-                float insetX = 3.0f * dp;
-                float insetY = 5.0f * dp;
-                sTmpCapRect.set(
-                        sTmpViewRect.left + insetX,
-                        sTmpViewRect.top + insetY,
-                        sTmpViewRect.right - insetX,
-                        sTmpViewRect.bottom - insetY);
-            }
-            if (sTmpCapRect.width() <= 4f || sTmpCapRect.height() <= 4f) continue;
-
-            // Follow Jelly scale & translation smoothly
-            float sx = kv.getScaleX();
-            float sy = kv.getScaleY();
-            if (Math.abs(sx - 1f) > 0.005f || Math.abs(sy - 1f) > 0.005f) {
-                float mcx = sTmpCapRect.centerX();
-                float mcy = sTmpCapRect.centerY();
-                float hw = sTmpCapRect.width() * 0.5f * sx;
-                float hh = sTmpCapRect.height() * 0.5f * sy;
-                sTmpCapRect.set(mcx - hw, mcy - hh, mcx + hw, mcy + hh);
-            }
-
-            Object radObj = kv.getTag(TAG_CAP_R_INLINED);
-            float rad = (radObj instanceof Float)
-                    ? ((Float) radObj).floatValue()
-                    : Math.min(10.5f * dp, sTmpCapRect.height() * 0.5f);
 
             float cx = sTmpCapRect.centerX();
             float cy = sTmpCapRect.centerY();
@@ -764,7 +1483,6 @@ public final class LiquidBridge {
                 react = Math.max(react, evalRippleAt(cx, cy, boardW, now));
             }
 
-            String kind = com.bramsgboard.mod.BramsPrefs.classifyKeyKind(kv);
             boolean isFunc = !"key".equals(kind) && !"space".equals(kind);
 
             int keyCol = computeLiquidKeyRgbColor(
@@ -784,23 +1502,34 @@ public final class LiquidBridge {
 
             if (inten > 0.02f) {
                 boolean rgbOn = rgbMode != null && !"off".equals(rgbMode);
-                int fillAlpha = rgbOn
-                        ? Math.round((dark ? 54f : 44f) * inten + pressMix * 38f)
-                        : Math.round((pressColorOn && pressMix > 0.02f) ? (pressMix * 68f) : (26f * inten));
-                int rimAlpha = rgbOn
-                        ? Math.round((dark ? 195f : 168f) * inten + pressMix * 48f)
-                        : Math.round((pressColorOn && pressMix > 0.02f) ? (pressMix * 210f) : (95f * inten));
+                if (isGboard) {
+                    boolean hasCapSurface = gboardKeyBorder || "space".equals(kind) || "enter".equals(kind);
+                    drawStockGboardKeyLighting(
+                            canvas, sTmpCapRect, rad, dp, dark,
+                            gboardKeyBorder, kind, hasCapSurface,
+                            rgbOn, pressColorOn,
+                            keyCol, inten, pressMix,
+                            sFillPaint, sGlowPaint, sLipPaint, sRimPaint, sTmpInnerRect);
+                } else {
+                    int fillAlpha = rgbOn
+                            ? Math.round((dark ? 54f : 44f) * inten + pressMix * 38f)
+                            : Math.round((pressColorOn && pressMix > 0.02f) ? (pressMix * 68f) : (26f * inten));
+                    int rimAlpha = rgbOn
+                            ? Math.round((dark ? 195f : 168f) * inten + pressMix * 48f)
+                            : Math.round((pressColorOn && pressMix > 0.02f) ? (pressMix * 210f) : (95f * inten));
 
-                if (fillAlpha > 2) {
-                    sFillPaint.setColor(withAlpha(keyCol, fillAlpha));
-                    canvas.drawRoundRect(sTmpCapRect, rad, rad, sFillPaint);
-                }
-                if (rimAlpha > 4) {
-                    sTmpInnerRect.set(sTmpCapRect);
-                    sTmpInnerRect.inset(0.65f * dp, 0.65f * dp);
-                    float innerRad = Math.max(1f, rad - 0.65f * dp);
-                    sRimPaint.setColor(withAlpha(keyCol, rimAlpha));
-                    canvas.drawRoundRect(sTmpInnerRect, innerRad, innerRad, sRimPaint);
+                    if (fillAlpha > 2) {
+                        sFillPaint.setColor(withAlpha(keyCol, fillAlpha));
+                        canvas.drawRoundRect(sTmpCapRect, rad, rad, sFillPaint);
+                    }
+                    if (rimAlpha > 4) {
+                        sTmpInnerRect.set(sTmpCapRect);
+                        sTmpInnerRect.inset(0.65f * dp, 0.65f * dp);
+                        float innerRad = Math.max(1f, rad - 0.65f * dp);
+                        sRimPaint.setStrokeWidth(Math.max(1f, 1.35f * dp));
+                        sRimPaint.setColor(withAlpha(keyCol, rimAlpha));
+                        canvas.drawRoundRect(sTmpInnerRect, innerRad, innerRad, sRimPaint);
+                    }
                 }
             }
 
@@ -814,8 +1543,9 @@ public final class LiquidBridge {
             }
         }
 
-        // Cast directional edge reflection onto neighbor glass keycaps around the pressed key
+        // Cast directional edge reflection onto neighbor glass/stock keycaps around the pressed key
         if (reflectionsOn && emitStrength > 0.08f && reflPct > 0) {
+            sLipPaint.setStrokeWidth(Math.max(1f, (isGboard ? 1.75f : 2.2f) * dp));
             float reflScale = (reflPct / 100f) * emitStrength;
             float reach = (emitHalfW + emitHalfH) + 38f * dp;
             for (int i = 0; i < n; i++) {
@@ -824,23 +1554,11 @@ public final class LiquidBridge {
                 View kv = (View) obj;
                 if (kv.getVisibility() != View.VISIBLE || kv.getWidth() <= 0 || kv.getHeight() <= 0) continue;
                 if (com.bramsgboard.mod.BramsPrefs.inHeader(kv) || com.bramsgboard.mod.BramsPrefs.isCandidate(kv)) continue;
-                if (!com.bramsgboard.mod.BramsPrefs.computeClippedRectInAncestor(kv, rootVg, sTmpViewRect)) {
+                String kind = com.bramsgboard.mod.BramsPrefs.classifyKeyKind(kv);
+                float rad = resolveOverlayKeycapGeometry(
+                        kv, rootVg, isLiquid, isGboard, dp, stdLetterW, kind, sTmpCapRect);
+                if (rad < 0f) {
                     continue;
-                }
-                Object capObj = kv.getTag(TAG_CAP_INLINED);
-                if (capObj instanceof RectF) {
-                    RectF cr = (RectF) capObj;
-                    sTmpCapRect.set(
-                            sTmpViewRect.left + cr.left,
-                            sTmpViewRect.top + cr.top,
-                            sTmpViewRect.left + cr.right,
-                            sTmpViewRect.top + cr.bottom);
-                } else {
-                    sTmpCapRect.set(
-                            sTmpViewRect.left + 3f * dp,
-                            sTmpViewRect.top + 5f * dp,
-                            sTmpViewRect.right - 3f * dp,
-                            sTmpViewRect.bottom - 5f * dp);
                 }
                 float dx = sTmpCapRect.centerX() - emitCx;
                 float dy = sTmpCapRect.centerY() - emitCy;
@@ -849,10 +1567,6 @@ public final class LiquidBridge {
                 float falloff = 1f - (dist / reach);
                 int rAlpha = Math.round(145f * reflScale * falloff * falloff);
                 if (rAlpha <= 4) continue;
-                Object radObj = kv.getTag(TAG_CAP_R_INLINED);
-                float rad = (radObj instanceof Float)
-                        ? ((Float) radObj).floatValue()
-                        : Math.min(10.5f * dp, sTmpCapRect.height() * 0.5f);
                 sTmpInnerRect.set(sTmpCapRect);
                 sTmpInnerRect.inset(dp, dp);
                 sLipPaint.setColor(withAlpha(emitCol, rAlpha));

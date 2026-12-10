@@ -354,7 +354,13 @@ public final class BramsPrefs {
     public static boolean isPunctuationMainKey(String primaryText, boolean hasPrimaryIcon) {
         if (hasPrimaryIcon || primaryText == null) return false;
         String t = primaryText.trim();
-        return ",".equals(t) || ".".equals(t) || "\u060C".equals(t);
+        return ",".equals(t)
+                || ".".equals(t)
+                || "\u060C".equals(t)
+                || "\u3001".equals(t)
+                || "\u3002".equals(t)
+                || "\u30fb".equals(t)
+                || "\u30fc".equals(t);
     }
 
     private static int extractPrimaryIconResId(Object skd) {
@@ -416,6 +422,10 @@ public final class BramsPrefs {
                 || ",".equals(pay)
                 || ".".equals(pay)
                 || "\u060C".equals(pay)
+                || "\u3001".equals(pay)
+                || "\u3002".equals(pay)
+                || "\u30fb".equals(pay)
+                || "\u30fc".equals(pay)
                 || isPunctuationMainKey(txt, hasVisibleIcon)) {
             return null;
         }

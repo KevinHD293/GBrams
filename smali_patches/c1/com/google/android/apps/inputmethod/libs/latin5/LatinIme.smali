@@ -26611,6 +26611,17 @@
 .method public y(Landroid/view/inputmethod/EditorInfo;Lypu;)Z
     .registers 13
 
+    invoke-static {p0}, LBramsLatinBridge;->isNativeAutoCorrectionBlocked(Lcom/google/android/apps/inputmethod/libs/latin5/LatinIme;)Z
+
+    move-result v0
+
+    if-eqz v0, :cond_brams_allow_native_ac
+
+    const/4 v0, 0x0
+
+    return v0
+
+    :cond_brams_allow_native_ac
     .line 1
     iget-object v0, p0, Lcom/google/android/apps/inputmethod/libs/latin5/LatinIme;->F:Lcom/google/android/libraries/inputmethod/metadata/ImeDef;
 

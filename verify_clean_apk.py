@@ -85,6 +85,15 @@ for disabled_feat in (
     meta_block = manifest_tree[pos:pos + 220]
     assert "android:value(0x01010024)=false" in meta_block, f"{disabled_feat} still enabled in AndroidManifest.xml:\n{meta_block}"
 
+for enabled_feat in (
+    "dev.jason.gboardpatches.feature.key_press_effects",
+    "dev.jason.gboardpatches.feature.symbol_footer_order",
+    "dev.jason.gboardpatches.feature.custom_symbols",
+):
+    pos = manifest_tree.index(f'"{enabled_feat}"')
+    meta_block = manifest_tree[pos:pos + 220]
+    assert "android:value(0x01010024)=true" in meta_block, f"{enabled_feat} not enabled in AndroidManifest.xml:\n{meta_block}"
+
 def extract_manifest_component(tree: str, cls_name: str) -> str:
     pos = tree.index(f'"{cls_name}"')
     start = tree.rfind("E: ", 0, pos)
@@ -104,6 +113,9 @@ q_end = manifest_tree.find("\n  E: application", q_pos)
 queries_block = manifest_tree[q_pos:q_end if q_end != -1 else len(manifest_tree)]
 assert "android.intent.category.LAUNCHER" in queries_block, (
     f"Missing MAIN/LAUNCHER <queries> intent in AndroidManifest.xml:\n{queries_block}"
+)
+assert "android.speech.RecognitionService" in queries_block, (
+    f"Missing RecognitionService <queries> intent in AndroidManifest.xml:\n{queries_block}"
 )
 
 for disabled_bg in (
@@ -206,24 +218,25 @@ with zipfile.ZipFile(APK, "r") as z:
             data_offset = wi.header_offset + 30 + fn_len + ex_len
             assert data_offset % 4 == 0, f"{wi.filename} data offset {data_offset} not 4-byte aligned!"
 
-        assert "lib/arm64-v8a/libsmart_ime_core.so" in names, "Missing lib/arm64-v8a/libsmart_ime_core.so!"
-        smart_so_info = z.getinfo("lib/arm64-v8a/libsmart_ime_core.so")
-        assert smart_so_info.compress_type == zipfile.ZIP_STORED, "libsmart_ime_core.so must be ZIP_STORED!"
-        raw_fp.seek(smart_so_info.header_offset)
-        so_lhdr = raw_fp.read(30)
-        so_sig, _, _, _, _, _, _, _, _, so_fn_len, so_ex_len = struct.unpack("<IHHHHHIIIHH", so_lhdr)
-        assert so_sig == 0x04034B50
-        so_data_offset = smart_so_info.header_offset + 30 + so_fn_len + so_ex_len
-        assert so_data_offset % 16384 == 0, (
-            f"libsmart_ime_core.so data offset {so_data_offset} is NOT 16KB page aligned!"
-        )
+        for req_so in ("lib/arm64-v8a/libsmart_ime_core.so", "lib/arm64-v8a/libdictation_jni.so"):
+            assert req_so in names, f"Missing {req_so}!"
+            so_info = z.getinfo(req_so)
+            assert so_info.compress_type == zipfile.ZIP_STORED, f"{req_so} must be ZIP_STORED!"
+            raw_fp.seek(so_info.header_offset)
+            so_lhdr = raw_fp.read(30)
+            so_sig, _, _, _, _, _, _, _, _, so_fn_len, so_ex_len = struct.unpack("<IHHHHHIIIHH", so_lhdr)
+            assert so_sig == 0x04034B50
+            so_data_offset = so_info.header_offset + 30 + so_fn_len + so_ex_len
+            assert so_data_offset % 16384 == 0, (
+                f"{req_so} data offset {so_data_offset} is NOT 16KB page aligned!"
+            )
 
         assert "assets/smart_ime/smart_dict_pack.bin" in names, "Missing assets/smart_ime/smart_dict_pack.bin!"
         smart_pack_info = z.getinfo("assets/smart_ime/smart_dict_pack.bin")
         assert smart_pack_info.file_size == 2228234, (
             f"Unexpected smart_dict_pack.bin size: {smart_pack_info.file_size}"
         )
-print("   PASS: 231 4-byte aligned WAVs + 16KB-aligned libsmart_ime_core.so + smart_dict_pack.bin + assets/brams_res.apk verified.")
+print("   PASS: 231 4-byte aligned WAVs + 16KB-aligned libsmart_ime_core.so & libdictation_jni.so + smart_dict_pack.bin + assets/brams_res.apk verified.")
 
 print("7. Checking zero duplicate classes across classes*.dex & joint D8 linkage verification...")
 shutil.rmtree(f"{CLEAN}/verify_dex", ignore_errors=True)
@@ -274,6 +287,7 @@ for req_cls in (
     "Lcom/bramsgboard/mod/GBramsTypingUi;",
     "Lcom/bramsgboard/mod/GBramsToolsUi;",
     "Lcom/bramsgboard/mod/GBramsLanguageUi;",
+    "Lcom/bramsgboard/mod/GBramsDonateUi;",
     "Lcom/bramsgboard/mod/BramsPrefs;",
     "Lcom/bramsgboard/mod/BramsResContext;",
     "Lcom/bramsgboard/mod/BramsCanvasView;",
@@ -293,6 +307,8 @@ for req_cls in (
     "Lcom/bramsgboard/mod/BramsSpacebarController;",
     "Lcom/bramsgboard/mod/GBramsPowerController;",
     "Lcom/bramsgboard/mod/GBramsSmartEngine;",
+    "Lcom/bramsgboard/mod/GBramsSuggestionBar;",
+    "Lcom/bramsgboard/mod/GBramsMineTheme;",
     "Lcom/bramsgboard/smart/SmartNativeBridge;",
     "Lcom/brams/orig/L1/N;",
     "Lcom/brams/orig/L1/K;",
@@ -339,24 +355,28 @@ for rel_src, syms in [
     ("com/bramsgboard/mod/AppleHigUi.java", ("HigSwitchView", "createSegmentedControl", "createInsetCard", "addSwitchRow", "computeHeaderTopInsetPx", "shouldShowStickyTop", "shouldKeepBackdropBehindIme")),
     ("com/bramsgboard/mod/GBramsEnginePrefs.java", ("setDigitHintsUnified", "setSwitchKeyMode", "openGboardSubPage", "openAdvancedExtensions")),
     ("com/bramsgboard/mod/GBramsTypingUi.java", ("populateTypingTab", "setDigitHintsUnified", "setSwitchKeyMode", "checkManual")),
-    ("com/bramsgboard/mod/BramsSettingsActivity.java", ("TAB_LABELS", "openSubPage", "closeSubPage", "stickyTopHost", "prepareStickyTop", "installWindowInsetsHandling", "setLiquidBackdropActive", "checkOnAppOpen", "shouldInterceptBackNavigation", "shouldTriggerEdgeSwipeBack", "canSwipeBetweenTabs", "resolveTabSwipeTarget", "OnBackInvokedCallback", "onAppSearchQueryChanged")),
+    ("com/bramsgboard/mod/BramsSettingsActivity.java", ("TAB_LABELS", "openSubPage", "closeSubPage", "stickyTopHost", "prepareStickyTop", "installWindowInsetsHandling", "setLiquidBackdropActive", "checkOnAppOpen", "shouldInterceptBackNavigation", "shouldTriggerEdgeSwipeBack", "canSwipeBetweenTabs", "resolveTabSwipeTarget", "OnBackInvokedCallback", "onAppSearchQueryChanged", "shouldInvalidateCachedTabPanel")),
     ("com/bramsgboard/mod/GBramsSearch.java", ("normalizeText", "buildCatalog", "search", "populateSearchResults")),
     ("com/bramsgboard/mod/BramsSpacebarController.java", ("HOLD_TIMEOUT_MS", "QUICK_SWIPE_SLOP_DP", "STEP_X_DP", "STEP_Y_DP", "onTouchMove", "onPointerUp", "isRtlContext")),
     ("com/bramsgboard/mod/BramsHook.java", ("onImeWindowShown", "onImeWindowHidden", "onImeStartInputView", "finishComposingForSpacebar")),
-    ("com/bramsgboard/mod/BramsThemesUi.java", ("prepareStickyTop", "createInteractivePreviewCard", "ENGINE_LABELS", "populateCustomKeysPage")),
+    ("com/bramsgboard/mod/BramsThemesUi.java", ("prepareStickyTop", "createInteractivePreviewCard", "ENGINE_LABELS", "populateCustomKeysPage", "toBlankPreviewLayout")),
     ("com/bramsgboard/mod/BramsCustomKeysUi.java", ("populateCustomKeysPage", "toggleOrAssignKeycap", "parseAppliedMap", "formatSummary")),
     ("com/bramsgboard/mod/LiquidThemesUi.java", ("populateLiquidTab", "GLASS_SLIDERS", "LiquidBlobBackdrop")),
-    ("com/liquidglass/kb/LiquidBridge.java", ("syncMasterEngine", "releaseForceNight", "isHonorAvailable", "applyHonorPanel", "shouldAttachNow", "shouldForceOpaqueInputView", "ensureAttachedAndRevealed", "restyleSubtree", "popupWindow", "popupWindowOff", "createPopupBlur", "shouldUsePerKeyRenderEffect", "shouldIgnoreAdaptiveTintSample", "onLiquidSoftKeyBound", "onKeyboardWindowHidden")),
-    ("com/bramsgboard/mod/BramsThemes.java", ("renderInputViewPre", "BRAMS_RENDER_LOCK", "shouldUseBrandTypeface", "syncBramsTypefaces", "BramsCanvasView", "gboardThemeResForEngine", "needsSubtreeLiquidRestore", "restoreViewIfBramsMutated", "onSystemConfigChanged", "canSkipSoftKeyTreeSync", "setCustomKeysApplied", "shouldTriggerWindowEntrance", "onKeyboardWindowShown", "setSpaceTrackpadActive", "setSpaceRulerState", "suspendForBackground", "isDockedKeyboardAreaTag", "shouldExtendChassisToInputBottom", "resolveImeNavigationBarColor")),
+    ("com/liquidglass/kb/LiquidBridge.java", ("syncMasterEngine", "releaseForceNight", "isHonorAvailable", "applyHonorPanel", "shouldAttachNow", "shouldForceOpaqueInputView", "ensureAttachedAndRevealed", "restyleSubtree", "popupWindow", "popupWindowOff", "createPopupBlur", "shouldUsePerKeyRenderEffect", "shouldIgnoreAdaptiveTintSample", "onLiquidSoftKeyBound", "onKeyboardWindowHidden", "canRunOverlayLightingForEngine")),
+    ("com/bramsgboard/mod/BramsThemes.java", ("renderInputViewPre", "BRAMS_RENDER_LOCK", "shouldUseBrandTypeface", "syncBramsTypefaces", "BramsCanvasView", "gboardThemeResForEngine", "needsSubtreeLiquidRestore", "restoreViewIfBramsMutated", "onSystemConfigChanged", "canSkipSoftKeyTreeSync", "setCustomKeysApplied", "shouldTriggerWindowEntrance", "onKeyboardWindowShown", "setSpaceTrackpadActive", "setSpaceRulerState", "suspendForBackground", "isDockedKeyboardAreaTag", "shouldExtendChassisToInputBottom", "resolveImeNavigationBarColor", "setBlankKeys", "toBlankBramsKeyDef", "shouldBlankSoftKeyContent", "syncBlankKeysOnInputViewIfNeeded", "computeUntranslatedPosInAncestor", "shouldKeepGraphicIconForSpaceKey", "shouldKeepGraphicIconForModeKey", "isCachedIconBindingValid")),
     ("com/bramsgboard/mod/BramsCanvasView.java", ("isSpaceRulerAnimating", "shouldAllowContinuousFrame", "clampContinuousDelayMs", "classifyFrameSchedule", "pauseAndReleaseTransient")),
     ("com/bramsgboard/mod/BramsSound.java", ("shouldReleaseStandbyPool", "onKeyboardDeactivate", "suspendForBackground")),
     ("com/bramsgboard/mod/GBramsPowerController.java", ("isKeyboardOrUiActive", "shouldAllowWorkManagerJob", "shouldAllowSuperpacksJob", "shouldAllowTrainingJob", "shouldSuspendNow", "onApplicationCreate", "onImeWindowShown", "onImeWindowHidden", "interceptWorkManagerJob", "schedulePeriodicSuperpacksJob", "scheduleOneShotSuperpacksJob", "scheduleBlockedTrainingJob")),
-    ("com/bramsgboard/mod/GBramsSmartEngine.java", ("processComposingKey", "commitActiveComposingOnSeparator", "resolveEffectiveLang", "queryCandidates", "tryRevertOnBackspace", "tryExpandCommittedShortcutOnSeparator", "armRecomposeAfterBackspace", "armRecomposeOnSelection", "clearLearnedHabits", "getLearnedHabitStats", "extractPrevContext")),
-    ("com/bramsgboard/mod/GBramsToolsUi.java", ("routeForGboardHeader", "openUnifiedSubPageByRoute", "populateHabitStatsPage", "populateDictionaryPage", "parseShortcutsJson", "encodeShortcutsJson", "loadTextShortcutsEntries", "saveTextShortcutsEntries")),
-    ("com/bramsgboard/mod/GBramsLanguageUi.java", ("populateLanguagePage", "describeViInputMethod", "showVietnameseMethodDialog", "shouldOfferViMethodPicker")),
+    ("com/bramsgboard/mod/GBramsSmartEngine.java", ("processComposingKey", "commitActiveComposingOnSeparator", "resolveEffectiveLang", "queryCandidates", "tryRevertOnBackspace", "tryExpandCommittedShortcutOnSeparator", "armRecomposeAfterBackspace", "armRecomposeOnSelection", "clearLearnedHabits", "getLearnedHabitStats", "onCommittedBackspace", "queryLearnedHabitDetails", "removeLearnedHabitItem", "extractPrevContext", "KO_LAYOUT_SINGLE_VOWEL", "normalizeKoKeyboardLayout", "getKoKeyboardLayout", "setKoKeyboardLayout", "classifyPersonalIdentityPure", "isNativeAutoCorrectionBlockedPure", "shouldHighlightDefaultCandidatePure")),
+    ("com/bramsgboard/mod/GBramsSuggestionBar.java", ("resolvePalettePure", "computeOverlayGeometryPure", "evaluateMathCandidate", "onNativeToolbarOrVoiceCodeObserved", "detectForeignClipboardLanguage", "parseGtxTranslateResponse")),
+    ("com/bramsgboard/mod/GBramsMineTheme.java", ("resolveMineStylePure", "sanitizeChassisBoundsPure", "computeInSampleSizePure", "computeCenterCropRectPure", "computeCustomCropRectPure", "applyDragDeltaToPanPure", "isBackgroundIconTagPure", "computeCenteredBaselineYPure", "reconcileMineKeycapBoundsPure", "applyKeyboardFramePinchScalePure", "applyKeyboardFramePanDeltaPure", "applyKeyboardFrameCornerDragPure", "openPhotoCropSubPage", "renderInputViewPre", "restoreTreeFromMine", "populateMineTab")),
+    ("com/bramsgboard/mod/GBramsToolsUi.java", ("routeForGboardHeader", "openUnifiedSubPageByRoute", "populateHabitStatsPage", "populateHabitDetailSubPage", "isSuggestionCalculatorEnabled", "populateDictionaryPage", "parseShortcutsJson", "encodeShortcutsJson", "loadTextShortcutsEntries", "saveTextShortcutsEntries", "hasRecordAudioPermission", "ensureClipboardDefaultsMigrated", "populateClipboardManagerSubPage")),
+    ("com/bramsgboard/mod/GBramsLanguageUi.java", ("populateLanguagePage", "describeViInputMethod", "showVietnameseMethodDialog", "shouldOfferViMethodPicker", "shouldOfferKoLayoutPicker", "showKoreanLayoutDialog", "describeKoKeyboardLayout")),
+    ("com/bramsgboard/mod/GBramsDonateUi.java", ("BANK_SHORT", "ACCOUNT_HOLDER", "ACCOUNT_NUMBER", "VIETQR_PAYLOAD", "isQrDarkModule", "resolveQrColors", "populateDonatePage", "copyAccountNumber", "saveQrCardToGallery")),
+    ("com/bramsgboard/mod/GBramsGboardPatchesUi.java", ("populateGboardPatchesTab", "shouldAllowGboardKeyEffects", "onStockKeyMotionTouchDown", "cleanupKeyEffectsTree", "readFooterOrder", "invalidateFooterOrderRuntime")),
     ("com/bramsgboard/mod/GBramsBackupManager.java", ("exportToJson", "restoreFromJson", "encodeStoresToJson", "decodeJsonToStores")),
-    ("defpackage/BramsLatinBridge.java", ("onKeyEvent", "onPostKeyCommitted", "onUnhandledKeyFallback", "onRequestCandidates", "onSelectCandidate", "onKeyboardDeactivated", "shouldDeferTextShortcutsToSmartEngine", "shouldSuppressSpaceWave", "shouldSuppressSpaceWaveGesture")),
-    ("defpackage/GBramsDefaultBridge.java", ("getBoolean", "putBoolean", "getStringInt", "putStringInt")),
+    ("defpackage/BramsLatinBridge.java", ("onRootImeEventObserved", "onKeyEvent", "onPostKeyCommitted", "onUnhandledKeyFallback", "onRequestCandidates", "onSelectCandidate", "onKeyboardDeactivated", "shouldDeferTextShortcutsToSmartEngine", "shouldSuppressSpaceWave", "shouldSuppressSpaceWaveGesture", "isNativeAutoCorrectionBlocked")),
+    ("defpackage/GBramsDefaultBridge.java", ("getBoolean", "putBoolean", "getStringInt", "putStringInt", "resolveClipboardTtlMs")),
 ]:
     p_src = f"{CLEAN}/verify_jadx/sources/{rel_src}"
     assert os.path.isfile(p_src), f"Missing JADX output {p_src}"
@@ -376,6 +396,10 @@ for dex_f, single_cls, expected_sym, strict_zero in [
     (f"{CLEAN}/verify_dex/classes5.dex", "com.google.android.libraries.inputmethod.widgets.SoftKeyView", "onSoftKeyBackground", True),
     (f"{CLEAN}/verify_dex/classes5.dex", "com.google.android.apps.inputmethod.libs.theme.listing.ThemeListingFragment", "createEmbeddedThemesView", True),
     (f"{CLEAN}/verify_dex/classes5.dex", "com.google.android.apps.inputmethod.latin.preference.SettingsActivity", "maybeRedirectSettings", True),
+    (f"{CLEAN}/verify_dex/classes5.dex", "dev.jason.gboardpatches.extension.keyeffects.GboardKeyEffectsRuntime", "shouldAllowGboardKeyEffects", False),
+    (f"{CLEAN}/verify_dex/classes5.dex", "dev.jason.gboardpatches.extension.advancedvoice.GboardAdvancedVoiceStockPolicy", "enable_nga", True),
+    (f"{CLEAN}/verify_dex/classes5.dex", "dev.jason.gboardpatches.extension.advancedvoice.GboardAdvancedVoiceRuntimeSettings", "shouldEnableAgenticDictation", True),
+    (f"{CLEAN}/verify_dex/classes6.dex", "dev.jason.gboardpatches.extension.rambler.GboardRamblerStockPolicy", "shouldEnableAgenticDictation", True),
     (f"{CLEAN}/verify_dex/classes5.dex", "phr", "onImeWindowShown", False),
     (f"{CLEAN}/verify_dex/classes5.dex", "qin", "62", True),
     (f"{CLEAN}/verify_dex/classes1.dex" if os.path.isfile(f"{CLEAN}/verify_dex/classes1.dex") else f"{CLEAN}/verify_dex/classes.dex", "com.google.android.libraries.inputmethod.motioneventhandler.scrubmove.ScrubMoveMotionEventHandler", "return false", True),
@@ -385,6 +409,8 @@ for dex_f, single_cls, expected_sym, strict_zero in [
     (f"{CLEAN}/verify_dex/classes.dex", "com.google.android.apps.inputmethod.libs.latin5.handler.LatinGestureMotionEventHandler", "shouldSuppressSpaceWaveGesture", True),
     (f"{CLEAN}/verify_dex/classes2.dex", "com.google.android.apps.inputmethod.libs.gestureui.GestureOverlayView", "shouldSuppressActiveGestureWaveOverlay", True),
     (f"{CLEAN}/verify_dex/classes2.dex", "com.google.android.libraries.inputmethod.widgets.ChordTrackOverlayView", "shouldSuppressChordTrackOverlay", True),
+    (f"{CLEAN}/verify_dex/classes2.dex", "fqr", "resolveClipboardTtlMs", True),
+    (f"{CLEAN}/verify_dex/classes5.dex", "dev.jason.gboardpatches.extension.clipboard.GboardClipboardClearAllButton", "Không có mục chưa ghim nào để xoá", True),
     (f"{CLEAN}/verify_dex/classes6.dex", "dev.jason.gboardpatches.extension.textshortcuts.GboardTextShortcutsRuntime", "shouldDeferTextShortcutsToSmartEngine", False),
     (f"{CLEAN}/verify_dex/classes6.dex", "dev.jason.gboardpatches.extension.settings.GboardPatchesSettingsActivity", "maybeRedirectPatchesSettings", False),
     (f"{CLEAN}/verify_dex/classes6.dex", "dev.jason.gboardpatches.extension.settings.GboardSupportCoffeeFeature", "return false", True),
@@ -400,6 +426,7 @@ for dex_f, single_cls, expected_sym, strict_zero in [
     (f"{CLEAN}/verify_dex/classes.dex", "lyp", "scheduleBlockedTrainingJob", False),
     (f"{CLEAN}/verify_dex/classes.dex", "lwo", "scheduleBlockedTrainingJob", True),
     (f"{CLEAN}/verify_dex/classes.dex", "ddg", "public final void run() {\n    }", True),
+    (f"{CLEAN}/verify_dex/classes.dex", "uou", "this.i = true;", True),
     (f"{CLEAN}/verify_dex/classes2.dex", "com.google.android.gms.learning.internal.training.InAppJobService", "return false", True),
 ]:
     out_java = f"{CLEAN}/verify_jadx/{single_cls.replace('.', '_')}.java"

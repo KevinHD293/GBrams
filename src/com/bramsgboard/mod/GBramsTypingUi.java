@@ -202,6 +202,37 @@ public final class GBramsTypingUi {
                     }
                 });
 
+        AppleHigUi.addSliderRow(
+                p, layoutCard, AppleHigUi.IOS_ORANGE, AppleHigUi.ICON_FONT,
+                "Cỡ chữ trên phím", "%", 75, 130, BramsThemes.getLegendScalePct(ctx), null,
+                new AppleHigUi.SliderListener() {
+                    @Override
+                    public void onProgress(int value, boolean fromUser) {
+                        if (fromUser) {
+                            BramsThemes.previewIntPref(BramsThemes.PREF_LEGEND_SCALE, value);
+                        }
+                    }
+
+                    @Override
+                    public void onStop(int value) {
+                        BramsThemes.setLegendScalePct(ctx, value);
+                        act.onCrossTabAppearanceMutated();
+                    }
+                });
+
+        final AppleHigUi.HigSwitchView blankKeysSw = AppleHigUi.addSwitchRow(
+                p, layoutCard, AppleHigUi.IOS_GRAY, AppleHigUi.ICON_KEYBOARD,
+                "Phím trống",
+                "Ẩn toàn bộ chữ, số và biểu tượng trên phím ở cả 4 chế độ",
+                BramsThemes.isBlankKeys(ctx),
+                new AppleHigUi.ToggleListener() {
+                    @Override
+                    public void onToggle(boolean checked) {
+                        BramsThemes.setBlankKeys(ctx, checked);
+                        act.onCrossTabAppearanceMutated();
+                    }
+                });
+
         // Unified 3-Way Switch Key Control (replaces Gboard's 2 conflicting toggles!)
         AppleHigUi.addInsetSeparator(p, layoutCard, true);
         LinearLayout swKeyBox = new LinearLayout(ctx);
@@ -279,6 +310,18 @@ public final class GBramsTypingUi {
                     @Override
                     public void onToggle(boolean checked) {
                         GBramsSmartEngine.setHabitLearningEnabled(ctx, checked);
+                    }
+                });
+
+        final AppleHigUi.HigSwitchView viEnhTypingSw = AppleHigUi.addSwitchRow(
+                p, smartCard, AppleHigUi.IOS_TEAL, AppleHigUi.ICON_SPARKLE,
+                "Telex tốc ký phụ âm kép (cc=ch, kk=kh)",
+                "Cho phép gõ cc=ch, gg=gi, kk=kh, nn=ng, pp=ph, qq=qu, tt=th, uu=ươ",
+                GBramsSmartEngine.isViEnhancedTelex(ctx),
+                new AppleHigUi.ToggleListener() {
+                    @Override
+                    public void onToggle(boolean checked) {
+                        GBramsSmartEngine.setViEnhancedTelex(ctx, checked);
                     }
                 });
 
@@ -499,7 +542,7 @@ public final class GBramsTypingUi {
 
         AppleHigUi.mountInsetCard(p, host, toolsCard);
 
-        // 5. SAO LƯU & KHÔI PHỤC CÀI ĐẶT (100% Full GBrams + Engine State)
+        // 5. SAO LƯU & KHÔI PHỤC CÀI ĐẶT (100% Full GBrams + Liquid + Engine State)
         AppleHigUi.addSectionHeader(p, host, "Sao lưu & Khôi phục cài đặt");
         LinearLayout backupCard = AppleHigUi.createInsetCard(p);
 
@@ -530,7 +573,7 @@ public final class GBramsTypingUi {
         AppleHigUi.mountInsetCard(p, host, backupCard);
         AppleHigUi.addSectionFooter(
                 p, host,
-                "Tệp sao lưu chứa trọn vẹn cài đặt Brams 3D, Gboard gốc, bộ switch, đèn RGB, kiểu gõ Tiếng Việt và bố cục phím.");
+                "Tệp sao lưu chứa trọn vẹn cài đặt Brams 3D, kính lỏng Liquid, giao diện Của tôi, mục ghim bảng nhớ tạm, bộ switch, đèn RGB, kiểu gõ Tiếng Việt và bố cục phím.");
 
         // 6. HỆ THỐNG & QUYỀN RIÊNG TƯ
         AppleHigUi.addSectionHeader(p, host, "Hệ thống & Quyền riêng tư");
@@ -582,6 +625,22 @@ public final class GBramsTypingUi {
 
         AppleHigUi.mountInsetCard(p, host, sysCard);
 
+        // 7. ỦNG HỘ TÁC GIẢ (HIG-Synchronized MBBank VietQR & Humorous Coffee Station)
+        AppleHigUi.addSectionHeader(p, host, "Ủng hộ tác giả");
+        LinearLayout donateCard = AppleHigUi.createInsetCard(p);
+        AppleHigUi.addNavigationRow(
+                p, donateCard, AppleHigUi.IOS_ORANGE, AppleHigUi.ICON_COFFEE,
+                "Nuôi tác giả ly cà phê ☕",
+                "App 0đ, 0 quảng cáo — tiếp thêm caffeine để ra bản mới đều tay",
+                GBramsDonateUi.BANK_SHORT,
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        act.openDonateSubPage();
+                    }
+                });
+        AppleHigUi.mountInsetCard(p, host, donateCard);
+
         // Clean Apple HIG Product Footer
         TextView about = AppleHigUi.label(
                 ctx,
@@ -590,6 +649,13 @@ public final class GBramsTypingUi {
         about.setGravity(Gravity.CENTER);
         about.setLineSpacing(p.px(2f), 1.0f);
         about.setPadding(p.px(16f), p.px(20f), p.px(16f), p.px(12f));
+        about.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                BramsSound.playFx(ctx, BramsSound.FX_SWITCH);
+                act.openDonateSubPage();
+            }
+        });
         host.addView(about, new LinearLayout.LayoutParams(AppleHigUi.MATCH, AppleHigUi.WRAP));
 
         final Runnable refreshDynamic = new Runnable() {
@@ -601,6 +667,12 @@ public final class GBramsTypingUi {
                 if (habitStatsValRef[0] != null) {
                     habitStatsValRef[0].setText(GBramsToolsUi.formatHabitSummaryBadge(ctx));
                     habitStatsValRef[0].setVisibility(View.VISIBLE);
+                }
+                if (blankKeysSw != null) {
+                    blankKeysSw.setChecked(BramsThemes.isBlankKeys(ctx), false);
+                }
+                if (viEnhTypingSw != null) {
+                    viEnhTypingSw.setChecked(GBramsSmartEngine.isViEnhancedTelex(ctx), false);
                 }
                 populateSetupBannerIfNeeded(p, setupHost);
             }

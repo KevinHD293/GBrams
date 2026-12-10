@@ -1918,6 +1918,17 @@
 
     .line 209
     :cond_15
+    invoke-static {}, LBramsLatinBridge;->shouldDeferTextShortcutsToSmartEngine()Z
+
+    move-result v0
+
+    if-eqz v0, :cond_brams_allow_chip
+
+    invoke-static {}, Ldev/jason/gboardpatches/extension/textshortcuts/GboardTextShortcutsRuntime;->hideSuggestionChip()V
+
+    return-void
+
+    :cond_brams_allow_chip
     sget-object v0, Ldev/jason/gboardpatches/extension/textshortcuts/GboardTextShortcutsRuntime;->activeServiceRef:Ljava/lang/ref/WeakReference;
 
     invoke-virtual {v0}, Ljava/lang/ref/WeakReference;->get()Ljava/lang/Object;
@@ -2038,6 +2049,12 @@
     move-result-object v2
 
     check-cast v2, Ljava/lang/String;
+
+    if-nez v2, :cond_7f
+
+    invoke-static {v0, v3}, Lcom/bramsgboard/mod/GBramsSmartEngine;->lookupTextShortcutFallback(Landroid/content/Context;Ljava/lang/String;)Ljava/lang/String;
+
+    move-result-object v2
 
     if-nez v2, :cond_7f
 
@@ -2696,6 +2713,17 @@
 
     .line 438
     :cond_15
+    invoke-static {}, LBramsLatinBridge;->shouldDeferTextShortcutsToSmartEngine()Z
+
+    move-result v0
+
+    if-eqz v0, :cond_brams_allow_chip
+
+    invoke-static {}, Ldev/jason/gboardpatches/extension/textshortcuts/GboardTextShortcutsRuntime;->hideSuggestionChip()V
+
+    return-void
+
+    :cond_brams_allow_chip
     sget-object v0, Ldev/jason/gboardpatches/extension/textshortcuts/GboardTextShortcutsRuntime;->activeServiceRef:Ljava/lang/ref/WeakReference;
 
     invoke-virtual {v0}, Ljava/lang/ref/WeakReference;->get()Ljava/lang/Object;
@@ -3106,6 +3134,14 @@
     move-result-object p1
 
     check-cast p1, Ljava/lang/String;
+
+    if-nez p1, :cond_27
+
+    const/4 p1, 0x0
+
+    invoke-static {p1, v1}, Lcom/bramsgboard/mod/GBramsSmartEngine;->lookupTextShortcutFallback(Landroid/content/Context;Ljava/lang/String;)Ljava/lang/String;
+
+    move-result-object p1
 
     if-nez p1, :cond_27
 

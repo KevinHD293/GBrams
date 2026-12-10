@@ -207,6 +207,26 @@ public final class LiquidThemesUi {
                     });
         }
 
+        AppleHigUi.addSliderRow(
+                p, lookCard, AppleHigUi.IOS_ORANGE, AppleHigUi.ICON_FONT,
+                "Cỡ chữ trên phím", "%", 75, 130, BramsThemes.getLegendScalePct(ctx), null,
+                new AppleHigUi.SliderListener() {
+                    @Override
+                    public void onProgress(int value, boolean fromUser) {
+                        if (fromUser) {
+                            BramsThemes.previewIntPref(BramsThemes.PREF_LEGEND_SCALE, value);
+                            syncPreview.run();
+                        }
+                    }
+
+                    @Override
+                    public void onStop(int value) {
+                        BramsThemes.setLegendScalePct(ctx, value);
+                        act.onCrossTabAppearanceMutated();
+                        syncPreview.run();
+                    }
+                });
+
         AppleHigUi.addSwitchRow(
                 p, lookCard, AppleHigUi.IOS_INDIGO, AppleHigUi.ICON_FONT,
                 "Phông chữ hệ thống",
@@ -216,6 +236,20 @@ public final class LiquidThemesUi {
                     @Override
                     public void onToggle(boolean checked) {
                         GBramsEnginePrefs.setSystemFontUnified(ctx, checked);
+                        act.onSearchToggleMutated();
+                        syncPreview.run();
+                    }
+                });
+
+        AppleHigUi.addSwitchRow(
+                p, lookCard, AppleHigUi.IOS_GRAY, AppleHigUi.ICON_KEYBOARD,
+                "Phím trống",
+                "Ẩn toàn bộ chữ, số, ký hiệu và biểu tượng trên phím",
+                BramsThemes.isBlankKeys(ctx),
+                new AppleHigUi.ToggleListener() {
+                    @Override
+                    public void onToggle(boolean checked) {
+                        BramsThemes.setBlankKeys(ctx, checked);
                         act.onSearchToggleMutated();
                         syncPreview.run();
                     }
@@ -868,13 +902,29 @@ public final class LiquidThemesUi {
                         canvas.drawRoundRect(rect, kr, kr, strokeP);
                     }
 
-                    txtP.setColor(dark ? 0xF2FFFFFF : 0xDE15161C);
-                    if ("GBrams".equals(lbl) || "?123".equals(lbl)) {
-                        txtP.setTextSize(9.5f * dp);
-                    } else {
-                        txtP.setTextSize(11f * dp);
+                    if (!BramsThemes.isBlankKeys(ctx)) {
+                        int glyphCol = dark ? 0xF2FFFFFF : 0xDE15161C;
+                        if ("\uD83C\uDF10".equals(lbl)) {
+                            float gr = Math.min(kw, rowH) * 0.24f;
+                            strokeP.setStyle(Paint.Style.STROKE);
+                            strokeP.setStrokeWidth(Math.max(1.0f, 1.15f * dp));
+                            strokeP.setColor(glyphCol);
+                            canvas.drawCircle(cx, cy, gr, strokeP);
+                            inner.set(cx - gr * 0.50f, cy - gr, cx + gr * 0.50f, cy + gr);
+                            canvas.drawOval(inner, strokeP);
+                            canvas.drawLine(cx - gr, cy, cx + gr, cy, strokeP);
+                        } else {
+                            txtP.setColor(glyphCol);
+                            float fontMul = BramsThemes.getLegendScalePct(ctx) / 100.0f;
+                            if ("GBrams".equals(lbl) || "?123".equals(lbl)) {
+                                txtP.setTextSize(9.5f * dp * fontMul);
+                            } else {
+                                txtP.setTextSize(11f * dp * fontMul);
+                            }
+                            float baseline = cy - (txtP.descent() + txtP.ascent()) * 0.5f;
+                            canvas.drawText(lbl, cx, baseline, txtP);
+                        }
                     }
-                    canvas.drawText(lbl, cx, cy + 3.6f * dp, txtP);
                     curX += kw + gapX;
                 }
             }
